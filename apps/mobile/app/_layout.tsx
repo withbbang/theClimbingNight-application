@@ -8,6 +8,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
 
+import { autoplayPrefStore } from '@/hooks/use-autoplay-pref';
 import { usePush } from '@/hooks/use-push';
 import { useSession } from '@/hooks/use-session';
 import { useSyncColorScheme } from '@/hooks/use-sync-color-scheme';
@@ -78,6 +79,8 @@ export default function RootLayout() {
 
   useEffect(() => {
     void sessionStore.load();
+    // 피드가 뜨기 전에 영상 자동 재생 설정을 읽어 둔다.
+    void autoplayPrefStore.load();
   }, []);
 
   if (session.status === 'loading') {

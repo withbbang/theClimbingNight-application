@@ -14,6 +14,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
+import { useFeedVideoReport } from '@/components/feed/FeedVideoProvider';
 import { LikeButton } from '@/components/feed/LikeButton';
 import { MediaCarousel } from '@/components/feed/MediaCarousel';
 import { PostMenu } from '@/components/feed/PostMenu';
@@ -143,6 +144,7 @@ export function PostCard({
   const commentPress = usePressScale(0.88);
   const signedIn = useSession().status === 'authenticated';
   const { setLiked } = useLikePost();
+  const reportPage = useFeedVideoReport()?.reportPage;
   const [celebrate, setCelebrate] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const showMedia = !hideMedia && post.media.length > 0;
@@ -230,6 +232,7 @@ export function PostCard({
         <MediaCarousel
           media={post.media}
           onPress={onOpen}
+          onPageChange={reportPage ? (index) => reportPage(post.id, index) : undefined}
           onDoubleTap={
             signedIn && !likeBlocked
               ? () => {

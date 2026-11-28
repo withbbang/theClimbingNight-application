@@ -19,21 +19,9 @@ import { usePressScale } from '@/hooks/use-press-scale';
 import { useTheme } from '@/hooks/use-theme';
 import { MAX_VIDEOS } from '@/lib/prepare-video';
 import type { PreparedMedia } from '@/lib/upload-media';
+import { formatDuration, spokenDuration } from '@/lib/video-duration';
 
 const TILE = 104;
-
-/** 161,000ms → "2:41". 초는 반올림한다. */
-export function formatDuration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-/** 스크린 리더용. 161,000ms → "2분 41초". */
-function spokenDuration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  const [m, s] = [Math.floor(seconds / 60), seconds % 60];
-  return [m > 0 ? `${m}분` : '', s > 0 || m === 0 ? `${s}초` : ''].filter(Boolean).join(' ');
-}
 
 /** 영상 칸의 바탕. 포스터를 만들지 못했으면 필름 아이콘을 둔다. */
 function VideoFace({ posterUri, durationMs }: { posterUri: string | null; durationMs: number }) {

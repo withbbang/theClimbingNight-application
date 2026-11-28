@@ -71,4 +71,23 @@ describe('useAutoplayPref', () => {
     await act(async () => resolve('true'));
     expect(result.current.autoplayOnCellular).toBe(false);
   });
+
+  it('reports not loaded until the stored value has been read', async () => {
+    let resolve!: (v: string | null) => void;
+    store.getItemAsync.mockReturnValue(new Promise((r) => (resolve = r)));
+    const { useAutoplayPref } = load();
+    const { result } = await renderHook(() => useAutoplayPref());
+    expect(result.current.loaded).toBe(false);
+    await act(async () => resolve('false'));
+    expect(result.current.loaded).toBe(true);
+    expect(result.current.autoplayOnCellular).toBe(false);
+  });
+
+  it('reports loaded even when reading fails', async () => {
+    store.getItemAsync.mockRejectedValue(new Error('disk'));
+    const { useAutoplayPref } = load();
+    const { result } = await renderHook(() => useAutoplayPref());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.autoplayOnCellular).toBe(true);
+  });
 });

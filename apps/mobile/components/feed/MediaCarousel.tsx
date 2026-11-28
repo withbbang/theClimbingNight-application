@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Image } from 'expo-image';
@@ -17,15 +17,23 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { useFeedVideo } from '@/components/feed/FeedVideoProvider';
 import { HeartBurst } from '@/components/feed/HeartBurst';
+import { VideoSlide } from '@/components/feed/VideoSlide';
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/hooks/use-theme';
+import { spokenDuration } from '@/lib/video-duration';
 import type { PostMediaResponse } from '@/types/api/post';
 
 /** 세로 1:1.25부터 가로 1.91:1까지. 벗어나면 잘라서 보여 준다. */
 const MIN_RATIO = 0.8;
 const MAX_RATIO = 1.91;
 const DOT = 6;
+/**
+ * 탭으로 볼 손가락 이동 한계. Android에서 영상 장을 빠르게 튕겨 스크롤하면 목록이 탭을 취소하지 못해
+ * 상세로 넘어갔다. 움직였으면 탭이 아니다.
+ */
+const TAP_SLOP = 10;
 
 export function mediaRatio(first: PostMediaResponse | undefined): number {
   if (!first || first.width <= 0 || first.height <= 0) {
@@ -38,6 +46,10 @@ interface SlideProps {
   item: PostMediaResponse;
   index: number;
   count: number;
+  /** 글에 영상이 섞여 있어 "사진·영상"으로 센다. */
+  mixed: boolean;
+  /** 이 영상 장을 지금 재생한다. */
+  active: boolean;
   width: number;
   offset: SharedValue<number>;
   onPress?: () => void;
@@ -45,10 +57,27 @@ interface SlideProps {
 }
 
 /** 옆 사진으로 넘기는 동안 떠나는 사진은 조금 작아지고 흐려진다. */
-function Slide({ item, index, count, width, offset, onPress, onDoubleTap }: SlideProps) {
+function Slide({
+  item,
+  index,
+  count,
+  mixed,
+  active,
+  width,
+  offset,
+  onPress,
+  onDoubleTap,
+}: SlideProps) {
   const { colors, space } = useTheme();
   const reduced = useReducedMotion();
-  const label = `사진 ${count}장 중 ${index + 1}번째`;
+  const isVideo = item.type === 'VIDEO';
+  const position = mixed ? `사진·영상 ${count}개 중 ${index + 1}번째` : `사진 ${count}장 중 ${index + 1}번째`;
+  const label =
+    isVideo && item.durationMs !== null
+      ? `${position}, 영상 ${spokenDuration(item.durationMs)}`
+      : isVideo
+        ? `${position}, 영상`
+        : position;
 
   const animated = useAnimatedStyle(() => {
     if (reduced) {
@@ -61,7 +90,7 @@ function Slide({ item, index, count, width, offset, onPress, onDoubleTap }: Slid
     };
   });
 
-  const content = item.url ? (
+  const content = !item.url ? null : isVideo ? null : (
     <Image
       source={item.url}
       placeholder={item.thumbnailUrl}
@@ -72,14 +101,15 @@ function Slide({ item, index, count, width, offset, onPress, onDoubleTap }: Slid
       accessibilityLabel={label}
       style={styles.fill}
     />
-  ) : (
+  );
+  const pending = item.url ? null : (
     <View
       accessible
       accessibilityLabel={`${label}, 정리 중`}
       style={[styles.fill, styles.pending, { backgroundColor: colors.holdOff, padding: space(4) }]}
     >
       <AppText variant="caption" tone="muted">
-        사진을 정리하고 있어요
+        {isVideo ? '영상을 정리하고 있어요' : '사진을 정리하고 있어요'}
       </AppText>
     </View>
   );
@@ -89,31 +119,48 @@ function Slide({ item, index, count, width, offset, onPress, onDoubleTap }: Slid
   const doubleTap = useTapGesture({
     enabled: Boolean(onDoubleTap),
     numberOfTaps: 2,
+    maxDistance: TAP_SLOP,
     runOnJS: true,
     testID: 'photo-double-tap',
     onActivate: () => onDoubleTap?.(),
   });
   const singleTap = useTapGesture({
     enabled: Boolean(onPress),
+    maxDistance: TAP_SLOP,
     runOnJS: true,
     testID: 'photo-single-tap',
     onActivate: () => onPress?.(),
   });
   const gesture = useExclusiveGestures(doubleTap, singleTap);
 
-  return (
-    <Animated.View style={[{ width }, styles.fill, animated]}>
+  function surface(children: ReactNode, style: object) {
+    return (
       <GestureDetector gesture={gesture}>
         <View
-          accessible={Boolean(onPress)}
+          accessible={Boolean(onPress) || isVideo}
           accessibilityRole={onPress ? 'imagebutton' : undefined}
-          accessibilityLabel={onPress ? `${label}, 게시물 열기` : undefined}
+          accessibilityLabel={onPress ? `${label}, 게시물 열기` : isVideo ? label : undefined}
           onAccessibilityTap={onPress}
-          style={styles.fill}
+          style={style}
         >
-          {content}
+          {children}
         </View>
       </GestureDetector>
+    );
+  }
+
+  return (
+    <Animated.View style={[{ width }, styles.fill, animated]}>
+      {pending ? (
+        surface(pending, styles.fill)
+      ) : isVideo ? (
+        // 영상은 포스터·플레이어 위에 투명한 누르기 층을 깔고, 소리 버튼은 그 위에 둔다.
+        <VideoSlide item={item} active={active}>
+          {surface(null, StyleSheet.absoluteFill)}
+        </VideoSlide>
+      ) : (
+        surface(content, styles.fill)
+      )}
     </Animated.View>
   );
 }
@@ -143,10 +190,19 @@ interface MediaCarouselProps {
   onPress?: () => void;
   /** 주면 사진을 두 번 탭할 때 부르고 큰 하트를 터뜨린다. 한 번 탭(onPress)과 겹치지 않는다. */
   onDoubleTap?: () => void;
+  /** 넘겨서 멈춘 장 번호. 처음 그릴 때 0으로 한 번 알린다. */
+  onPageChange?: (index: number) => void;
 }
 
-export function MediaCarousel({ media, onPress, onDoubleTap }: MediaCarouselProps) {
+export function MediaCarousel({ media, onPress, onDoubleTap, onPageChange }: MediaCarouselProps) {
   const { colors, space } = useTheme();
+  const activeId = useFeedVideo()?.activeId ?? null;
+  const mixed = media.some((item) => item.type === 'VIDEO');
+  const reportFirstPage = useEffectEvent(() => onPageChange?.(0));
+  // 재활용으로 다시 그려지면 첫 장부터 시작하므로 그 사실을 알린다.
+  useEffect(() => {
+    reportFirstPage();
+  }, []);
   const [width, setWidth] = useState(0);
   const [current, setCurrent] = useState(0);
   const [burst, setBurst] = useState(0);
@@ -172,15 +228,20 @@ export function MediaCarousel({ media, onPress, onDoubleTap }: MediaCarouselProp
             showsHorizontalScrollIndicator={false}
             onScroll={onScroll}
             scrollEventThrottle={16}
-            onMomentumScrollEnd={(event) =>
-              setCurrent(Math.round(event.nativeEvent.contentOffset.x / width))
-            }
+            testID="media-pages"
+            onMomentumScrollEnd={(event) => {
+              const page = Math.round(event.nativeEvent.contentOffset.x / width);
+              setCurrent(page);
+              onPageChange?.(page);
+            }}
             getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
             renderItem={({ item, index }) => (
               <Slide
                 item={item}
                 index={index}
                 count={media.length}
+                mixed={mixed}
+                active={item.id === activeId}
                 width={width}
                 offset={offset}
                 onPress={onPress}
@@ -201,7 +262,11 @@ export function MediaCarousel({ media, onPress, onDoubleTap }: MediaCarouselProp
       {media.length > 1 ? (
         <View
           accessible
-          accessibilityLabel={`${media.length}장 중 ${current + 1}번째 사진`}
+          accessibilityLabel={
+            mixed
+              ? `${media.length}개 중 ${current + 1}번째`
+              : `${media.length}장 중 ${current + 1}번째 사진`
+          }
           style={[styles.dots, { gap: space(3), paddingTop: space(3) }]}
         >
           {media.map((item, index) => (

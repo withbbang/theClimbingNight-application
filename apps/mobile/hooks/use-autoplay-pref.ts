@@ -6,17 +6,23 @@ export const AUTOPLAY_PREF_KEY = 'pref.autoplayOnCellular';
 
 export function createAutoplayPrefStore() {
   let value = true;
+  /** 저장된 값을 읽었거나 사용자가 직접 바꿨다. 그 전에는 값을 믿지 않는다. */
   let loaded = false;
   let loading: Promise<void> | null = null;
   const listeners = new Set<() => void>();
 
+  function emit() {
+    listeners.forEach((listener) => listener());
+  }
+
   function set(next: boolean) {
     value = next;
-    listeners.forEach((listener) => listener());
+    emit();
   }
 
   return {
     get: () => value,
+    isLoaded: () => loaded,
     /** 테스트에서 처음 상태로 돌린다. */
     reset() {
       value = true;
@@ -40,7 +46,10 @@ export function createAutoplayPrefStore() {
         })
         .catch(() => {})
         .finally(() => {
-          loaded = true;
+          if (!loaded) {
+            loaded = true;
+            emit();
+          }
         });
       return loading;
     },
@@ -63,11 +72,14 @@ export const autoplayPrefStore = createAutoplayPrefStore();
 
 export function useAutoplayPref(): {
   autoplayOnCellular: boolean;
+  /** false인 동안 autoplayOnCellular는 아직 기본값이다. */
+  loaded: boolean;
   setAutoplayOnCellular: (v: boolean) => Promise<void>;
 } {
   const autoplayOnCellular = useSyncExternalStore(autoplayPrefStore.subscribe, autoplayPrefStore.get);
+  const loaded = useSyncExternalStore(autoplayPrefStore.subscribe, autoplayPrefStore.isLoaded);
   useEffect(() => {
     void autoplayPrefStore.load();
   }, []);
-  return { autoplayOnCellular, setAutoplayOnCellular: autoplayPrefStore.save };
+  return { autoplayOnCellular, loaded, setAutoplayOnCellular: autoplayPrefStore.save };
 }

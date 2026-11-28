@@ -35,3 +35,25 @@ jest.mock('react-native-compressor', () => ({
   getVideoMetaData: jest.fn(),
   createVideoThumbnail: jest.fn(),
 }));
+
+// jest-expo의 expo-network mock은 useNetworkState가 undefined를 돌려준다. 와이파이에 연결된 기본값을 둔다.
+jest.mock('expo-network', () => {
+  const NetworkStateType = {
+    NONE: 'NONE',
+    UNKNOWN: 'UNKNOWN',
+    CELLULAR: 'CELLULAR',
+    WIFI: 'WIFI',
+    BLUETOOTH: 'BLUETOOTH',
+    ETHERNET: 'ETHERNET',
+    WIMAX: 'WIMAX',
+    VPN: 'VPN',
+    OTHER: 'OTHER',
+  };
+  const state = { type: NetworkStateType.WIFI, isConnected: true, isInternetReachable: true };
+  return {
+    NetworkStateType,
+    useNetworkState: jest.fn(() => state),
+    getNetworkStateAsync: jest.fn(async () => state),
+    addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+  };
+});

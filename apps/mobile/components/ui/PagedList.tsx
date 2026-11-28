@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListProps } from '@shopify/flash-list';
 import type { UseInfiniteQueryResult } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/Button';
@@ -22,6 +22,9 @@ interface PagedListProps<T> {
   footer?: ReactElement | null;
   /** false면 끝에 닿아도 더 받지 않는다. */
   canLoadMore?: boolean;
+  /** FlashList로 그대로 넘긴다. 중간에 바꾸지 않는다. */
+  onViewableItemsChanged?: FlashListProps<T>['onViewableItemsChanged'];
+  viewabilityConfig?: FlashListProps<T>['viewabilityConfig'];
 }
 
 /** 끝에 닿으면 다음 페이지를 이어 받는 목록. */
@@ -34,6 +37,8 @@ export function PagedList<T>({
   header,
   footer = null,
   canLoadMore = true,
+  onViewableItemsChanged,
+  viewabilityConfig,
 }: PagedListProps<T>) {
   const { space } = useTheme();
   const { fetchNextPage, isFetching } = query;
@@ -59,6 +64,8 @@ export function PagedList<T>({
             data={items}
             keyExtractor={(item) => String(keyOf(item))}
             renderItem={({ item, index }) => renderItem(item, index)}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={viewabilityConfig}
             onEndReached={() => {
               if (query.isFetchingNextPage) {
                 return;

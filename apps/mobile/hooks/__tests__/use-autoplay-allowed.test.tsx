@@ -14,11 +14,17 @@ jest.mock('expo-network', () => ({
 }));
 jest.mock('@/hooks/use-autoplay-pref', () => ({ useAutoplayPref: jest.fn() }));
 
-async function setup(reduced: boolean, type: NetworkStateType | undefined, pref: boolean) {
+async function setup(
+  reduced: boolean,
+  type: NetworkStateType | undefined,
+  pref: boolean,
+  loaded = true,
+) {
   jest.mocked(useReducedMotion).mockReturnValue(reduced);
   jest.mocked(useNetworkState).mockReturnValue({ type } as never);
   jest.mocked(useAutoplayPref).mockReturnValue({
     autoplayOnCellular: pref,
+    loaded,
     setAutoplayOnCellular: jest.fn(),
   });
   return (await renderHook(() => useAutoplayAllowed())).result.current;
@@ -43,5 +49,9 @@ describe('useAutoplayAllowed', () => {
 
   it('is true when the connection type is unknown', async () => {
     expect(await setup(false, undefined, false)).toBe(true);
+  });
+
+  it('is false until the stored setting has been read', async () => {
+    expect(await setup(false, NetworkStateType.CELLULAR, true, false)).toBe(false);
   });
 });
