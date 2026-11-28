@@ -117,6 +117,10 @@ function NewPostForm() {
       return preparePhoto(asset);
     }
     await checkVideoAsset(asset);
+    if (left.current) {
+      // 길이를 확인하는 사이 화면을 떠났다. 압축과 화면 켜 두기를 시작하지 않는다.
+      throw new Error('left');
+    }
     const release = keepWorking('prepare-video', { background: true });
     try {
       return await prepareVideo(
@@ -127,6 +131,11 @@ function NewPostForm() {
           }
         },
         (id) => {
+          if (left.current) {
+            // 취소 id를 받기 전에 떠났으면 정리 효과가 취소하지 못했다. 여기서 멈춘다.
+            Video.cancelCompression(id);
+            return;
+          }
           cancelId.current = id;
         },
       );

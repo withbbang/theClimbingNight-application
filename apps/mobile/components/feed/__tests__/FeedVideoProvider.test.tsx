@@ -6,7 +6,11 @@ import { useVideoPlayer } from 'expo-video';
 
 import { act, render, screen } from '@testing-library/react-native';
 
-import { FeedVideoProvider, resetFeedMuted, useFeedVideo } from '@/components/feed/FeedVideoProvider';
+import {
+  FeedVideoProvider,
+  resetFeedMuted,
+  useFeedVideo,
+} from '@/components/feed/FeedVideoProvider';
 import { useAutoplayAllowed } from '@/hooks/use-autoplay-allowed';
 import { media, post } from '@/test-utils/posts';
 import type { PostResponse } from '@/types/api/post';
@@ -81,10 +85,12 @@ beforeEach(() => {
   resetFeedMuted();
   player.play.mockReset();
   player.pause.mockReset();
-  player.replaceAsync.mockReset().mockImplementation(
-    (url: string | null) =>
-      new Promise<void>((resolve, reject) => replaces.push({ url, resolve, reject })),
-  );
+  player.replaceAsync
+    .mockReset()
+    .mockImplementation(
+      (url: string | null) =>
+        new Promise<void>((resolve, reject) => replaces.push({ url, resolve, reject })),
+    );
   jest.mocked(useVideoPlayer).mockImplementation((_source, setup) => {
     setup?.(player as never);
     return player as never;
@@ -172,6 +178,36 @@ it('resumes without reloading when the same video comes back', async () => {
   // then
   expect(player.replaceAsync).toHaveBeenCalledTimes(1);
   expect(player.play).toHaveBeenCalledTimes(2);
+});
+
+it('reloads the same video when it comes back with a new address', async () => {
+  // given: 불러온 영상이 숨김 → 복원으로 새 공개 키를 받음(예전 파일은 지워짐)
+  const view = await show();
+  await see(1);
+  await settle(0);
+  const restored = [
+    post({
+      id: 1,
+      media: [
+        media(11, { type: 'VIDEO', url: 'https://media.test/p/99/v.mp4', durationMs: 5_000 }),
+      ],
+    }),
+    ...posts.slice(1),
+  ];
+
+  // when
+  await view.rerender(
+    <FeedVideoProvider posts={restored}>
+      <Probe />
+    </FeedVideoProvider>,
+  );
+  await settle(1);
+
+  // then
+  expect(player.replaceAsync).toHaveBeenCalledTimes(2);
+  expect(player.replaceAsync).toHaveBeenLastCalledWith('https://media.test/p/99/v.mp4');
+  expect(player.play).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('active:11 loaded:11 failed:-')).toBeOnTheScreen();
 });
 
 it('does not play a load that was overtaken by a pause', async () => {
@@ -301,5 +337,4 @@ it('offers nothing outside the provider', async () => {
 
   // then
   expect(latest.current).toBeNull();
-
 });

@@ -76,6 +76,8 @@ export function DetailVideoProvider({
   const [loadedId, setLoadedId] = useState<number | null>(null);
   const [failedId, setFailedId] = useState<number | null>(null);
   const loadedRef = useRef<number | null>(null);
+  // 숨김 → 복원이면 같은 미디어 id에 새 주소(새 공개 키, 예전 파일은 지워짐)가 온다. 주소까지 같아야 다시 쓴다.
+  const loadedUrlRef = useRef<string | null>(null);
   const requestedRef = useRef<number | null>(null);
   const tokenRef = useRef(0);
 
@@ -110,7 +112,7 @@ export function DetailVideoProvider({
       return;
     }
     requestedRef.current = targetId;
-    if (loadedRef.current === targetId) {
+    if (loadedRef.current === targetId && loadedUrlRef.current === targetUrl) {
       if (resumeRef.current) {
         player.play();
       }
@@ -130,6 +132,7 @@ export function DetailVideoProvider({
           return;
         }
         loadedRef.current = targetId;
+        loadedUrlRef.current = targetUrl;
         setLoadedId(targetId);
         if (allowedRef.current) {
           autoDecidedRef.current = true;

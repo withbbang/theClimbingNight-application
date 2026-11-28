@@ -287,7 +287,9 @@ it('sends me to the feed instead of retrying when the post may already be up', a
   await press('올리기');
 
   // then: 다시 올리지 않고 피드에서 확인하게 한다. 본문을 고쳐도 그대로다.
-  expect(screen.getByText('올라갔는지 확인하지 못했어요. 피드에서 먼저 확인해 주세요.')).toBeOnTheScreen();
+  expect(
+    screen.getByText('올라갔는지 확인하지 못했어요. 피드에서 먼저 확인해 주세요.'),
+  ).toBeOnTheScreen();
   await type('본문', '고친 본문');
   expect(button('다시 시도')).toBeNull();
   expect(upload()).toBeNull();
@@ -402,7 +404,13 @@ describe('videos', () => {
     jest.mocked(uploadMedia).mockImplementation(
       (_uploads, _media, onProgress) =>
         new Promise<void>(() => {
-          onProgress({ sentBytes: 3150, totalBytes: 7002, fileIndex: 2, fileCount: 3, fromBytes: true });
+          onProgress({
+            sentBytes: 3150,
+            totalBytes: 7002,
+            fileIndex: 2,
+            fileCount: 3,
+            fromBytes: true,
+          });
         }),
     );
     await renderApp('/posts/new');
@@ -433,7 +441,13 @@ describe('videos', () => {
       (_uploads, _media, onProgress) =>
         new Promise<void>(() => {
           report = onProgress;
-          onProgress({ sentBytes: 0, totalBytes: 7002, fileIndex: 1, fileCount: 3, fromBytes: false });
+          onProgress({
+            sentBytes: 0,
+            totalBytes: 7002,
+            fileIndex: 1,
+            fileCount: 3,
+            fromBytes: false,
+          });
         }),
     );
     await renderApp('/posts/new');
@@ -490,9 +504,9 @@ describe('videos', () => {
     mockServer({});
     pickMedia('v');
     let reject = (_: Error) => {};
-    jest.mocked(checkVideoAsset).mockImplementationOnce(
-      () => new Promise<number>((_resolve, fail) => (reject = fail)),
-    );
+    jest
+      .mocked(checkVideoAsset)
+      .mockImplementationOnce(() => new Promise<number>((_resolve, fail) => (reject = fail)));
     await renderApp('/posts/new');
     await press('사진·영상 고르기');
 
@@ -628,7 +642,9 @@ describe('videos', () => {
     // when
     await act(async () => router.dismissTo('/feed'));
     await flush();
-    await act(async () => reject(new VideoError('영상을 준비하지 못했어요. 다른 영상을 골라 주세요.')));
+    await act(async () =>
+      reject(new VideoError('영상을 준비하지 못했어요. 다른 영상을 골라 주세요.')),
+    );
     await flush();
 
     // then
@@ -637,21 +653,83 @@ describe('videos', () => {
     expect(screen.queryByText('영상을 준비하지 못했어요. 다른 영상을 골라 주세요.')).toBeNull();
   });
 
+  it('does not start compressing when I leave while the video length is checked', async () => {
+    // given: 길이 확인이 끝나기 전에 떠난다.
+    pickMedia('v');
+    let resolveCheck = (_: number) => {};
+    jest
+      .mocked(checkVideoAsset)
+      .mockImplementationOnce(() => new Promise<number>((resolve) => (resolveCheck = resolve)));
+    mockServer({
+      '/posts?size=10': ok({ items: [], nextCursor: null }),
+      '/posts/mine/in-progress': ok([]),
+    });
+    const app = await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await act(async () => router.dismissTo('/feed'));
+    await flush();
+    await act(async () => resolveCheck(161_000));
+    await flush();
+
+    // then
+    expect(app.getPathname()).toBe('/feed');
+    expect(prepareVideo).not.toHaveBeenCalled();
+    expect(activateKeepAwakeAsync).not.toHaveBeenCalled();
+    expect(Video.activateBackgroundTask).not.toHaveBeenCalled();
+  });
+
+  it('cancels the compression whose id arrives after I leave', async () => {
+    // given: 압축기가 취소 id를 돌려주기 전에 떠난다.
+    pickMedia('v');
+    let giveId = (_: string) => {};
+    let reject = (_: Error) => {};
+    jest.mocked(prepareVideo).mockImplementationOnce(
+      (_asset, _onProgress, onCancelId) =>
+        new Promise<PreparedVideo>((_resolve, fail) => {
+          giveId = onCancelId;
+          reject = fail;
+        }),
+    );
+    mockServer({
+      '/posts?size=10': ok({ items: [], nextCursor: null }),
+      '/posts/mine/in-progress': ok([]),
+    });
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await act(async () => router.dismissTo('/feed'));
+    await flush();
+    expect(Video.cancelCompression).not.toHaveBeenCalled();
+    await act(async () => giveId('job-late'));
+    await act(async () => reject(new Error('cancelled')));
+    await flush();
+
+    // then
+    expect(Video.cancelCompression).toHaveBeenCalledWith('job-late');
+  });
+
   it('says the preparation stopped when it fails after leaving the app', async () => {
     // given
     appState().mockClear();
     mockServer({});
     pickMedia('v');
     let reject = (_: Error) => {};
-    jest.mocked(prepareVideo).mockImplementationOnce(
-      () => new Promise<PreparedVideo>((_resolve, fail) => (reject = fail)),
-    );
+    jest
+      .mocked(prepareVideo)
+      .mockImplementationOnce(
+        () => new Promise<PreparedVideo>((_resolve, fail) => (reject = fail)),
+      );
     await renderApp('/posts/new');
     await press('사진·영상 고르기');
 
     // when
     await leaveAndReturn();
-    await act(async () => reject(new VideoError('영상을 준비하지 못했어요. 다른 영상을 골라 주세요.')));
+    await act(async () =>
+      reject(new VideoError('영상을 준비하지 못했어요. 다른 영상을 골라 주세요.')),
+    );
     await flush();
 
     // then

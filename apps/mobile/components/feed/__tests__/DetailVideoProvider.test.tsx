@@ -97,10 +97,14 @@ it('does not autoplay again when the user started and paused playback', async ()
   jest.mocked(useAutoplayAllowed).mockReturnValue(false);
   const { rerender } = await render(ui());
   await act(async () => {});
-  const call = jest.mocked(useEventListener).mock.calls.find((c) => c[1] === 'playingChange');
+  // 앞선 테스트의 등록도 남아 있으니 지금 화면의 마지막 등록을 쓴다.
+  const call = jest
+    .mocked(useEventListener)
+    .mock.calls.filter((c) => c[1] === 'playingChange')
+    .at(-1);
   const onPlaying = call![2] as unknown as (e: { isPlaying: boolean }) => void;
-  act(() => onPlaying({ isPlaying: true }));
-  act(() => onPlaying({ isPlaying: false }));
+  await act(async () => onPlaying({ isPlaying: true }));
+  await act(async () => onPlaying({ isPlaying: false }));
 
   // when: 허용이 켜짐
   jest.mocked(useAutoplayAllowed).mockReturnValue(true);
@@ -108,4 +112,28 @@ it('does not autoplay again when the user started and paused playback', async ()
 
   // then
   expect(player.play).not.toHaveBeenCalled();
+});
+
+it('reloads the same video when it comes back with a new address', async () => {
+  // given: 불러온 영상
+  jest.mocked(useAutoplayAllowed).mockReturnValue(true);
+  const { rerender } = await render(ui());
+  await act(async () => {});
+  const restored = media(11, {
+    type: 'VIDEO',
+    url: 'https://media.test/p/99/v.mp4',
+    durationMs: 5_000,
+  });
+
+  // when: 숨김 → 복원으로 같은 id에 새 주소가 옴
+  await rerender(
+    <DetailVideoProvider media={[restored]}>
+      <Text>x</Text>
+    </DetailVideoProvider>,
+  );
+  await act(async () => {});
+
+  // then
+  expect(player.replaceAsync).toHaveBeenCalledTimes(2);
+  expect(player.replaceAsync).toHaveBeenLastCalledWith('https://media.test/p/99/v.mp4');
 });
