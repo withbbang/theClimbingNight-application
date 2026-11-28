@@ -337,7 +337,7 @@ app_settings                         -- 앱 업데이트 없이 바꾸는 값
 
 ```
 posts          id, author_id, body, status(DRAFT, PENDING, VISIBLE, FAILED, HIDDEN_PENDING, HIDDEN),
-               like_count, comment_count, published_at, deleted_at
+               like_count, comment_count, published_at, submitted_at(게시 요청 시각, 하루 영상 상한), deleted_at
 post_media     id, post_id, type(IMAGE, VIDEO), status(UPLOADING, PROCESSING, READY, FAILED), sort_order,
                upload_key, original_path(NAS 상대 경로), display_key, thumb_key, width, height, byte_size,
                duration_ms(영상만, nullable)

@@ -43,7 +43,7 @@
 - 미디어 1~10개, 그중 `VIDEO` 0~3개. 넘으면 `COMMON_VALIDATION_FAILED`(400). 앱은 고를 때 막는다.
 - 순서는 사용자가 고른 순서. 대표 썸네일(프로필 격자, 처리 중 띠)은 지금처럼 **첫 미디어의 `t.webp`**다. 첫 미디어가 영상이면 그 영상의 포스터에서 만든 썸네일이 쓰인다.
 - 프로필 격자 칸: 미디어 중 영상이 하나라도 있으면 오른쪽 위에 재생 아이콘, 아니고 2개 이상이면 지금의 겹친 아이콘. 둘 다면 재생 아이콘을 우선한다.
-- 하루 상한 (설계자 제안): 한 사용자가 최근 24시간 동안 **게시한**(DRAFT를 벗어난) 글의 영상과 이번 요청의 영상을 합쳐 10개를 넘으면 `POST_VIDEO_DAILY_LIMIT`(429)로 거절한다. 지운 글의 영상도 센다. 버려진 초안은 세지 않는다. 업로드가 공개 버킷에 닿지 않고 1일 수명 주기로 지워지므로 상한의 목적(`media-public` 용량)과 무관하고, 세면 회선 문제로 "다시 올리기"를 반복한 정상 사용자가 막힌다. (검토 뒤 수정, 설계자 결정)
+- 하루 상한 (설계자 제안): 한 사용자가 최근 24시간 동안 **게시한**(DRAFT를 벗어난) 글의 영상과 이번 요청의 영상을 합쳐 10개를 넘으면 `POST_VIDEO_DAILY_LIMIT`(429)로 거절한다. "최근 24시간"은 글을 게시한 시각(`posts.submitted_at`, DRAFT를 벗어날 때 정함)으로 센다. 초안을 만든 시각으로 세면 하루 전에 만들어 둔 초안을 나중에 게시해 상한을 넘길 수 있고, `published_at`은 처음 보일 때 정해져 처리 중인 글이 빠진다. 지운 글의 영상도 센다. 버려진 초안은 세지 않는다. 업로드가 공개 버킷에 닿지 않고 1일 수명 주기로 지워지므로 상한의 목적(`media-public` 용량)과 무관하고, 세면 회선 문제로 "다시 올리기"를 반복한 정상 사용자가 막힌다. (검토 뒤 수정, 설계자 결정)
   - 검사는 초안 만들기와 게시 확정 두 곳에서 한다(초안을 여러 개 만들어 두고 한꺼번에 게시하는 경우를 막으려고). 게시 확정 쪽은 사용자 행을 잠근 뒤 센다(동시 게시).
   - 429가 압축을 끝낸 뒤에야 나오는 것은 받아들인다. 하루 10개는 정상 사용에서 드물어서 압축 전 남은 개수 조회 API는 만들지 않는다. 앱은 429면 고른 미디어와 본문을 남기고 문구만 보인다.
 
@@ -167,6 +167,7 @@
 post_media   type: IMAGE | VIDEO (값 추가), + duration_ms INT NULL
 media_jobs   + lane VARCHAR(8) NOT NULL DEFAULT 'MAIN'
              인덱스 idx_media_jobs_claim → (status, lane, priority, next_run_at)
+posts        + submitted_at DATETIME(6) NULL   -- V12. 게시 요청 시각(하루 상한), 기존 글은 COALESCE(published_at, created_at)
 ```
 
 - `PostMedia.video(...)` 정적 생성자, `PostMedia.publicKeys()`: 사진이면 `[d.webp, t.webp]`, 영상이면 `[v.mp4, d.webp, t.webp]`. `QUARANTINE`·`RELEASE`·`DELETE_MEDIA` 처리기와 실패 정리(`deletePublicQuietly`)는 지금의 두 키 대신 이 목록을 돈다. 캐시 비우기 URL도 이 목록.
@@ -270,7 +271,7 @@ media_jobs   + lane VARCHAR(8) NOT NULL DEFAULT 'MAIN'
   3. 영상 게시물 탈퇴·삭제: `DELETE_MEDIA` + 30일 `PURGE_ORIGINAL`이 생기고 처리기가 `v.mp4`까지 지움.
   4. 종료 중단: VIDEO 작업이 시도 횟수 그대로 `QUEUED`로 돌아감.
   5. 숨김 → 복원: 격리본 세 개가 MAIN 줄에서 새 키로 공개되고 예전 키는 지워짐. 격리본이 없으면 VIDEO 줄 `RELEASE`가 하나 생기고 그 작업이 다시 변환해 공개함.
-  6. 하루 상한: 버려진 초안의 영상은 세지 않고, 게시한 글(지운 글 포함)의 영상은 셈.
+  6. 하루 상한: 버려진 초안의 영상은 세지 않고, 게시한 글(지운 글 포함)의 영상은 셈. 25시간 전에 만든 초안을 1시간 전에 게시했으면 셈.
 - 벌크 `@Modifying`(`lane` 조건이 붙는 `findClaimable`은 조회라 해당 없음, `cancelQueued`·`requeueStale` 등)은 `clearAutomatically`를 쓰지 않는다(지금 `claim`·`requeueStale`에 남아 있는 `clearAutomatically = true`는 이번에 건드리는 쿼리면 규칙대로 뺀다).
 - 앱(jest-expo): 영상 고르기 검증(길이·개수·크기 문구), 업로드 진행률 표시, 중단 뒤 다시 올리기, 셀룰러 설정에 따른 자동 재생 여부, 재생 미디어 선택 로직(보이는 카드·넘긴 장)은 순수 함수로 빼서 단위 테스트(React Compiler 메모 문제를 피하려고).
 - 수동: 워커 이미지로 실제 세로·가로·HEVC·소리 없는 영상을 변환해 보기. iOS·Android 실기기에서 피드 스크롤 재생·소리 버튼·셀룰러 설정 확인(확인용 기기 따로, 개발 서버 8090, `CLAUDE.local.md`).

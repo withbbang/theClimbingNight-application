@@ -180,7 +180,7 @@ class WithdrawalDataIntegrationTest {
 
 	private Post visiblePost(long authorId) {
 		Post post = Post.draft(authorId);
-		post.publish("본문");
+		post.publish("본문", java.time.Instant.now());
 		post.markVisible(NOW);
 		return postRepository.save(post);
 	}

@@ -33,7 +33,7 @@ class PostProfileGridRepositoryTest {
 
 	private Post visible(long authorId, Instant publishedAt) {
 		Post post = Post.draft(authorId);
-		post.publish("본문");
+		post.publish("본문", java.time.Instant.now());
 		post.markVisible(publishedAt);
 		return posts.saveAndFlush(post);
 	}
@@ -49,10 +49,10 @@ class PostProfileGridRepositoryTest {
 		hidden(author, T0.minusSeconds(1), false);
 		hidden(author, T0.minusSeconds(2), true);
 		Post pending = Post.draft(author);
-		pending.publish("대기");
+		pending.publish("대기", java.time.Instant.now());
 		posts.saveAndFlush(pending);
 		Post failed = Post.draft(author);
-		failed.publish("실패");
+		failed.publish("실패", java.time.Instant.now());
 		failed.markFailed();
 		posts.saveAndFlush(failed);
 		posts.saveAndFlush(Post.draft(author));

@@ -32,7 +32,7 @@ class CommentRepositoryTest {
 
 	private long post(long authorId) {
 		Post post = Post.draft(authorId);
-		post.publish("본문");
+		post.publish("본문", java.time.Instant.now());
 		post.markVisible(T0);
 		return posts.saveAndFlush(post).getId();
 	}

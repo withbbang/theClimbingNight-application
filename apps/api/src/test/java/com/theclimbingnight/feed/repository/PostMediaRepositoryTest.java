@@ -27,10 +27,10 @@ class PostMediaRepositoryTest {
 
 	private int seq;
 
-	private long postOf(long authorId, boolean published, boolean deleted) {
+	private long postOf(long authorId, Instant submittedAt, boolean deleted) {
 		Post post = Post.draft(authorId);
-		if (published) {
-			post.publish("본문");
+		if (submittedAt != null) {
+			post.publish("본문", submittedAt);
 		}
 		if (deleted) {
 			post.softDelete(Instant.now());
@@ -45,26 +45,42 @@ class PostMediaRepositoryTest {
 	}
 
 	@Test
-	void countRecentPublishedVideosSkipsDrafts() {
+	void countRecentPublishedVideosSkipsDraftsAndOldPublishes() {
 		// given
+		Instant now = Instant.now();
 		long author = users.saveAndFlush(User.create("작성자")).getId();
-		video(postOf(author, false, false), 3);
-		video(postOf(author, true, false), 2);
-		video(postOf(author, true, true), 1);
-		long old = postOf(author, true, false);
+		video(postOf(author, null, false), 3);
+		video(postOf(author, now.minus(1, ChronoUnit.HOURS), false), 2);
+		video(postOf(author, now.minus(2, ChronoUnit.HOURS), true), 1);
+		long old = postOf(author, now.minus(25, ChronoUnit.HOURS), false);
 		video(old, 1);
-		PostMedia image = media.saveAndFlush(PostMedia.image(old, 99, "uploads/i.jpg", "p/i"));
-		PostMedia oldVideo = media.findAllByPostIdOrderBySortOrder(old).stream()
-				.filter(m -> m.getType() == com.theclimbingnight.feed.entity.MediaType.VIDEO).findFirst().orElseThrow();
-		em.createNativeQuery("update post_media set created_at = dateadd(HOUR, -25, created_at) where id = ?")
-				.setParameter(1, oldVideo.getId()).executeUpdate();
+		media.saveAndFlush(PostMedia.image(postOf(author, now, false), 0, "uploads/i.jpg", "p/i"));
 		em.clear();
 
 		// when
-		long count = media.countRecentPublishedVideos(author, Instant.now().minus(24, ChronoUnit.HOURS));
+		long count = media.countRecentPublishedVideos(author, now.minus(24, ChronoUnit.HOURS));
 
 		// then
 		assertThat(count).isEqualTo(3);
-		assertThat(image.getId()).isNotNull();
+	}
+
+	@Test
+	void 오래전에_만든_초안을_방금_게시하면_센다() {
+		// given: 25시간 전에 만든 초안을 1시간 전에 게시
+		Instant now = Instant.now();
+		long author = users.saveAndFlush(User.create("작성자")).getId();
+		long post = postOf(author, now.minus(1, ChronoUnit.HOURS), false);
+		video(post, 2);
+		em.createNativeQuery("update post_media set created_at = dateadd(HOUR, -25, created_at) where post_id = ?")
+				.setParameter(1, post).executeUpdate();
+		em.createNativeQuery("update posts set created_at = dateadd(HOUR, -25, created_at) where id = ?")
+				.setParameter(1, post).executeUpdate();
+		em.clear();
+
+		// when
+		long count = media.countRecentPublishedVideos(author, now.minus(24, ChronoUnit.HOURS));
+
+		// then
+		assertThat(count).isEqualTo(2);
 	}
 }

@@ -411,7 +411,7 @@ class VideoFlowPersistenceTest {
 		return tx.execute(s -> {
 			Post post = Post.draft(authorId);
 			if (status != PostStatus.DRAFT) {
-				post.publish("본문");
+				post.publish("본문", java.time.Instant.now());
 			}
 			if (status == PostStatus.VISIBLE || status == PostStatus.HIDDEN) {
 				post.markVisible(clock.instant());

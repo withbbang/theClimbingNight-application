@@ -305,6 +305,7 @@ class PostCommandServiceTest {
 		// then
 		assertThat(draft.getStatus()).isEqualTo(PostStatus.PENDING);
 		assertThat(draft.getBody()).isEqualTo("오늘의 완등");
+		assertThat(draft.getSubmittedAt()).isEqualTo(NOW);
 		assertThat(a.getStatus()).isEqualTo(PostMediaStatus.PROCESSING);
 		assertThat(b.getStatus()).isEqualTo(PostMediaStatus.PROCESSING);
 		verify(scheduler).enqueueProcess(List.of(a, b));

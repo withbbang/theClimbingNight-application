@@ -33,7 +33,7 @@ class PostRepositoryTest {
 
 	private Post visible(long authorId, Instant publishedAt) {
 		Post post = Post.draft(authorId);
-		post.publish("본문");
+		post.publish("본문", java.time.Instant.now());
 		post.markVisible(publishedAt);
 		return posts.saveAndFlush(post);
 	}
@@ -47,7 +47,7 @@ class PostRepositoryTest {
 		Post middle = visible(author, T0.minusSeconds(10));
 		Post draft = posts.saveAndFlush(Post.draft(author));
 		Post pending = Post.draft(author);
-		pending.publish("대기");
+		pending.publish("대기", java.time.Instant.now());
 		posts.saveAndFlush(pending);
 		Post hidden = visible(author, T0.plusSeconds(5));
 		hidden.hide(false);
@@ -145,19 +145,19 @@ class PostRepositoryTest {
 		long me = user("나");
 		long other = user("남");
 		Post pending = Post.draft(me);
-		pending.publish("대기");
+		pending.publish("대기", java.time.Instant.now());
 		posts.saveAndFlush(pending);
 		Post failed = Post.draft(me);
-		failed.publish("실패");
+		failed.publish("실패", java.time.Instant.now());
 		failed.markFailed();
 		posts.saveAndFlush(failed);
 		visible(me, T0);
 		posts.saveAndFlush(Post.draft(me));
 		Post othersPending = Post.draft(other);
-		othersPending.publish("남의 글");
+		othersPending.publish("남의 글", java.time.Instant.now());
 		posts.saveAndFlush(othersPending);
 		Post deleted = Post.draft(me);
-		deleted.publish("삭제");
+		deleted.publish("삭제", java.time.Instant.now());
 		deleted.softDelete(T0);
 		posts.saveAndFlush(deleted);
 

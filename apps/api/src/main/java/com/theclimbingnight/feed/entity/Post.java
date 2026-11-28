@@ -46,6 +46,11 @@ public class Post extends BaseTimeEntity {
 	@Column(name = "published_at")
 	private Instant publishedAt;
 
+	/** 게시 요청(DRAFT를 벗어난) 시각. 하루 영상 상한을 센다. */
+	@JdbcTypeCode(SqlTypes.TIMESTAMP)
+	@Column(name = "submitted_at")
+	private Instant submittedAt;
+
 	@JdbcTypeCode(SqlTypes.TIMESTAMP)
 	@Column(name = "deleted_at")
 	private Instant deletedAt;
@@ -59,9 +64,10 @@ public class Post extends BaseTimeEntity {
 	}
 
 	/** DRAFT에서 게시한다. 사진 처리가 끝날 때까지 PENDING이다. */
-	public void publish(String body) {
+	public void publish(String body, Instant now) {
 		this.body = body;
 		this.status = PostStatus.PENDING;
+		this.submittedAt = now;
 	}
 
 	/** 처음 보이게 될 때만 게시 시각을 정한다. 복원 뒤 다시 보여도 피드 위치는 그대로다. */

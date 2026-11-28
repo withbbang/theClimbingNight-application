@@ -113,7 +113,7 @@ public class PostCommandService {
 				throw new BusinessException(ErrorCode.POST_UPLOAD_INCOMPLETE);
 			}
 		}
-		post.publish(body == null ? "" : body);
+		post.publish(body == null ? "" : body, clock.instant());
 		media.forEach(PostMedia::markProcessing);
 		scheduler.enqueueProcess(media);
 		return toResponse(post, media, userId);

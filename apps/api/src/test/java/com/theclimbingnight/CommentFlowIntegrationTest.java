@@ -86,7 +86,7 @@ class CommentFlowIntegrationTest {
 
 	private long visiblePost(User author) {
 		Post post = Post.draft(author.getId());
-		post.publish("오늘 완등");
+		post.publish("오늘 완등", java.time.Instant.now());
 		post.markVisible(Instant.now());
 		return postRepository.saveAndFlush(post).getId();
 	}
