@@ -47,8 +47,33 @@ describe('useAutoplayAllowed', () => {
     expect(await setup(false, NetworkStateType.WIFI, false)).toBe(true);
   });
 
-  it('is true when the connection type is unknown', async () => {
-    expect(await setup(false, undefined, false)).toBe(true);
+  it('is true when the connection type is UNKNOWN', async () => {
+    expect(await setup(false, NetworkStateType.UNKNOWN, false)).toBe(true);
+  });
+
+  it('is false until the connection type is known', async () => {
+    expect(await setup(false, undefined, true)).toBe(false);
+  });
+
+  it('follows the connection type as it resolves', async () => {
+    // given: 설정은 읽었고 연결 종류는 아직 모름
+    jest.mocked(useReducedMotion).mockReturnValue(false);
+    jest.mocked(useNetworkState).mockReturnValue({} as never);
+    jest.mocked(useAutoplayPref).mockReturnValue({
+      autoplayOnCellular: false,
+      loaded: true,
+      setAutoplayOnCellular: jest.fn(),
+    });
+    const { result, rerender } = await renderHook(() => useAutoplayAllowed());
+    expect(result.current).toBe(false);
+
+    // when / then: 셀룰러로 정해져도 설정이 꺼져 있으면 false, 와이파이면 true
+    jest.mocked(useNetworkState).mockReturnValue({ type: NetworkStateType.CELLULAR } as never);
+    await rerender({});
+    expect(result.current).toBe(false);
+    jest.mocked(useNetworkState).mockReturnValue({ type: NetworkStateType.WIFI } as never);
+    await rerender({});
+    expect(result.current).toBe(true);
   });
 
   it('is false until the stored setting has been read', async () => {

@@ -45,9 +45,15 @@ export function DetailVideoProvider({
   const muted = useSyncExternalStore(videoSound.subscribe, videoSound.detailMuted);
   const allowed = useAutoplayAllowed();
   const allowedRef = useRef(allowed);
+  // 자동 재생으로 시작한 재생. 사용자가 누른 재생과 구분해, 허용이 꺼지면 자동 재생만 멈춘다.
+  const autoPlayingRef = useRef(false);
   useEffect(() => {
     allowedRef.current = allowed;
-  }, [allowed]);
+    if (!allowed && autoPlayingRef.current) {
+      autoPlayingRef.current = false;
+      player.pause();
+    }
+  }, [allowed, player]);
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [page, setPage] = useState(0);
@@ -94,6 +100,7 @@ export function DetailVideoProvider({
       return;
     }
     resumeRef.current = false;
+    autoPlayingRef.current = false;
     loadedRef.current = null;
     setLoadedId(null);
     setFailedId(null);
@@ -107,6 +114,7 @@ export function DetailVideoProvider({
         loadedRef.current = targetId;
         setLoadedId(targetId);
         if (allowedRef.current) {
+          autoPlayingRef.current = true;
           player.play();
         }
       })
