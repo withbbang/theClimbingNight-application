@@ -2,6 +2,7 @@ import { Text } from 'react-native';
 
 import { useIsFocused } from 'expo-router';
 import { useVideoPlayer } from 'expo-video';
+import { useEventListener } from 'expo';
 
 import { act, render } from '@testing-library/react-native';
 
@@ -23,6 +24,7 @@ const player = {
   play: jest.fn(),
   pause: jest.fn(),
   replaceAsync: jest.fn(),
+  playing: false,
 };
 
 function ui() {
@@ -36,6 +38,7 @@ function ui() {
 beforeEach(() => {
   player.play.mockReset();
   player.pause.mockReset();
+  player.playing = false;
   player.replaceAsync.mockReset().mockResolvedValue(undefined);
   jest.mocked(useVideoPlayer).mockImplementation((_source, setup) => {
     setup?.(player as never);
@@ -72,4 +75,37 @@ it('pauses an autoplaying video when allowed turns off', async () => {
 
   // then
   expect(player.pause).toHaveBeenCalledTimes(1);
+});
+
+it('autoplays when allowed turns on after the video is already loaded', async () => {
+  // given: 연결 종류를 모를 때 로드가 먼저 끝남
+  jest.mocked(useAutoplayAllowed).mockReturnValue(false);
+  const { rerender } = await render(ui());
+  await act(async () => {});
+  expect(player.play).not.toHaveBeenCalled();
+
+  // when: 연결 종류가 확인되어 허용이 켜짐
+  jest.mocked(useAutoplayAllowed).mockReturnValue(true);
+  await rerender(ui());
+
+  // then
+  expect(player.play).toHaveBeenCalledTimes(1);
+});
+
+it('does not autoplay again when the user started and paused playback', async () => {
+  // given: 허용이 꺼진 채 로드, 사용자가 직접 재생
+  jest.mocked(useAutoplayAllowed).mockReturnValue(false);
+  const { rerender } = await render(ui());
+  await act(async () => {});
+  const call = jest.mocked(useEventListener).mock.calls.find((c) => c[1] === 'playingChange');
+  const onPlaying = call![2] as unknown as (e: { isPlaying: boolean }) => void;
+  act(() => onPlaying({ isPlaying: true }));
+  act(() => onPlaying({ isPlaying: false }));
+
+  // when: 허용이 켜짐
+  jest.mocked(useAutoplayAllowed).mockReturnValue(true);
+  await rerender(ui());
+
+  // then
+  expect(player.play).not.toHaveBeenCalled();
 });

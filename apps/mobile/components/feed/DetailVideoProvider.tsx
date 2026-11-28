@@ -47,13 +47,8 @@ export function DetailVideoProvider({
   const allowedRef = useRef(allowed);
   // 자동 재생으로 시작한 재생. 사용자가 누른 재생과 구분해, 허용이 꺼지면 자동 재생만 멈춘다.
   const autoPlayingRef = useRef(false);
-  useEffect(() => {
-    allowedRef.current = allowed;
-    if (!allowed && autoPlayingRef.current) {
-      autoPlayingRef.current = false;
-      player.pause();
-    }
-  }, [allowed, player]);
+  // 이번에 싣은 영상에 대해 자동 재생을 이미 판단했거나 사용자가 재생을 시작했다. 다시 자동 재생하지 않는다.
+  const autoDecidedRef = useRef(false);
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [page, setPage] = useState(0);
@@ -84,6 +79,28 @@ export function DetailVideoProvider({
   const requestedRef = useRef<number | null>(null);
   const tokenRef = useRef(0);
 
+  // 허용이 바뀌면 다시 판단한다. Android는 replaceAsync가 연결 종류를 알기 전에 끝나 허용이 늦게 켜진다.
+  useEffect(() => {
+    allowedRef.current = allowed;
+    if (!allowed) {
+      if (autoPlayingRef.current) {
+        autoPlayingRef.current = false;
+        player.pause();
+      }
+      return;
+    }
+    if (
+      targetIdRef.current !== null &&
+      loadedRef.current === targetIdRef.current &&
+      !autoDecidedRef.current &&
+      !player.playing
+    ) {
+      autoDecidedRef.current = true;
+      autoPlayingRef.current = true;
+      player.play();
+    }
+  }, [allowed, player]);
+
   useEffect(() => {
     const token = ++tokenRef.current;
     targetIdRef.current = targetId;
@@ -101,6 +118,7 @@ export function DetailVideoProvider({
     }
     resumeRef.current = false;
     autoPlayingRef.current = false;
+    autoDecidedRef.current = false;
     loadedRef.current = null;
     setLoadedId(null);
     setFailedId(null);
@@ -114,6 +132,7 @@ export function DetailVideoProvider({
         loadedRef.current = targetId;
         setLoadedId(targetId);
         if (allowedRef.current) {
+          autoDecidedRef.current = true;
           autoPlayingRef.current = true;
           player.play();
         }
@@ -140,6 +159,10 @@ export function DetailVideoProvider({
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     clearTimeout(pauseTimerRef.current ?? undefined);
     if (isPlaying) {
+      if (!autoPlayingRef.current) {
+        // 앱이 건 재생이 아니다. 사용자가 시작했으니 자동 재생으로 되살리지 않는다.
+        autoDecidedRef.current = true;
+      }
       if (watchingRef.current) {
         resumeRef.current = true;
       }
