@@ -383,6 +383,81 @@ class MediaJobProcessorTest {
 		assertThat(Thread.interrupted()).as("표시를 켜서 루프를 멈춘다(다음 테스트를 위해 여기서 지운다)").isTrue();
 	}
 
+	@Test
+	void 가져온_뒤_불러오는_중에_종료_신호가_오면_시도_횟수_그대로_QUEUED다() throws Exception {
+		// given: claim은 커밋됐고, findById 중 인터럽트(JDBC가 감싸 던짐)
+		MediaJob job = givenClaimed(WorkerFixtures.job(MediaJobKind.PROCESS, MediaJobLane.VIDEO, 11L, 1));
+		markRunning(job);
+		AtomicReference<Boolean> flagDuringRequeue = new AtomicReference<>();
+		AtomicBoolean first = new AtomicBoolean(true);
+		given(jobs.findById(job.getId())).willAnswer(inv -> {
+			if (first.getAndSet(false)) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("커넥션 얻기 중단", new InterruptedException());
+			}
+			flagDuringRequeue.set(Thread.currentThread().isInterrupted());
+			return Optional.of(job);
+		});
+
+		// when
+		boolean worked = processor.runNext(MediaJobLane.VIDEO);
+
+		// then
+		assertThat(worked).isFalse();
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
+		assertThat(job.getAttempts()).isEqualTo(1);
+		assertThat(job.getLockedAt()).isNull();
+		assertThat(flagDuringRequeue.get()).isFalse();
+		verify(processHandler, never()).handle(any());
+		assertThat(Thread.interrupted()).as("루프가 멈추도록 표시를 되살린다").isTrue();
+	}
+
+	@Test
+	void 시도_횟수_초과_기록_중에_종료_신호가_오면_FAILED로_만들지_않고_QUEUED로_되돌린다() throws Exception {
+		// given: 시도 횟수를 다 쓴 작업, 실패 기록의 findById에서 인터럽트
+		MediaJob job = givenClaimed(MediaJobKind.PROCESS, 3);
+		markRunning(job);
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		given(jobs.findById(job.getId())).willAnswer(inv -> {
+			if (calls.incrementAndGet() == 2) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("중단", new InterruptedException());
+			}
+			return Optional.of(job);
+		});
+
+		// when
+		boolean worked = processor.runNext(MediaJobLane.MAIN);
+
+		// then
+		assertThat(worked).isFalse();
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
+		assertThat(job.getAttempts()).isEqualTo(3);
+		assertThat(Thread.interrupted()).isTrue();
+	}
+
+	@Test
+	void claim_커밋_중에_종료_신호가_오면_RUNNING일_때만_되돌린다() {
+		// given: claim이 커밋된 뒤 인터럽트로 예외
+		MediaJob job = WorkerFixtures.job(MediaJobKind.PROCESS, MediaJobLane.VIDEO, 11L, 2);
+		given(jobs.findClaimable(NOW, MediaJobLane.VIDEO, PageRequest.of(0, 1))).willReturn(List.of(job.getId()));
+		given(jobs.claim(job.getId(), NOW)).willAnswer(inv -> {
+			markRunning(job);
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("커밋 중단", new InterruptedException());
+		});
+		given(jobs.findById(job.getId())).willReturn(Optional.of(job));
+
+		// when
+		boolean worked = processor.runNext(MediaJobLane.VIDEO);
+
+		// then
+		assertThat(worked).isFalse();
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
+		assertThat(job.getAttempts()).isEqualTo(2);
+		assertThat(Thread.interrupted()).isTrue();
+	}
+
 	private static void markRunning(MediaJob job) {
 		org.springframework.test.util.ReflectionTestUtils.setField(job, "status", MediaJobStatus.RUNNING);
 		org.springframework.test.util.ReflectionTestUtils.setField(job, "lockedAt", NOW);

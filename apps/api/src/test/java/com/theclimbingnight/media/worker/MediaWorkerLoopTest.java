@@ -171,4 +171,65 @@ class MediaWorkerLoopTest {
 		releaseMain.countDown();
 		assertThat(mainStopped.await(2, TimeUnit.SECONDS)).isTrue();
 	}
+	private static ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> captureLogs() {
+		ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+				.getLogger(MediaWorkerLoop.class);
+		ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+		return appender;
+	}
+
+	private static boolean warnedUnexpectedInterrupt(
+			ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender) {
+		return appender.list.stream().anyMatch(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN
+				&& e.getFormattedMessage().contains("종료 신호 없이"));
+	}
+
+	private MediaWorkerLoop idleVideoLoop(CountDownLatch polled) {
+		WorkerProperties slow = new WorkerProperties(true, Duration.ofSeconds(30), Duration.ofSeconds(30),
+				Duration.ofSeconds(30), null, null, null, Path.of("build"));
+		given(processor.runNext(MediaJobLane.VIDEO)).willAnswer(inv -> {
+			polled.countDown();
+			return false;
+		});
+		loop = new MediaWorkerLoop(processor, jobs, WorkerFixtures.tx(), slow, Clock.fixed(NOW, ZoneOffset.UTC),
+				MediaJobLane.VIDEO, true);
+		return loop;
+	}
+
+	@Test
+	void 쉬는_중에_정상_종료하면_예상_밖_중단_경고를_남기지_않는다() throws Exception {
+		// given: 할 일이 없어 30초 쉬는 영상 루프
+		var appender = captureLogs();
+		CountDownLatch polled = new CountDownLatch(1);
+		idleVideoLoop(polled).start();
+		assertThat(polled.await(2, TimeUnit.SECONDS)).isTrue();
+		Thread.sleep(50);
+
+		// when: running=false 뒤 인터럽트(notify보다 인터럽트가 먼저 잡힐 수 있다)
+		loop.stop();
+
+		// then
+		assertThat(loop.isRunning()).isFalse();
+		assertThat(warnedUnexpectedInterrupt(appender)).isFalse();
+	}
+
+	@Test
+	void 종료_신호_없이_인터럽트되면_경고를_남기고_멈춘다() throws Exception {
+		// given
+		var appender = captureLogs();
+		CountDownLatch polled = new CountDownLatch(1);
+		idleVideoLoop(polled).start();
+		assertThat(polled.await(2, TimeUnit.SECONDS)).isTrue();
+		Thread worker = (Thread) org.springframework.test.util.ReflectionTestUtils.getField(loop, "thread");
+
+		// when
+		worker.interrupt();
+		worker.join(2_000);
+
+		// then
+		assertThat(worker.isAlive()).isFalse();
+		assertThat(warnedUnexpectedInterrupt(appender)).isTrue();
+	}
 }

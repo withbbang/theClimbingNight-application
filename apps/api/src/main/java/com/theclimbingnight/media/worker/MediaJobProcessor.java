@@ -8,6 +8,7 @@ import com.theclimbingnight.media.job.MediaJob;
 import com.theclimbingnight.media.job.MediaJobKind;
 import com.theclimbingnight.media.job.MediaJobRepository;
 import com.theclimbingnight.media.job.MediaJobScheduler;
+import com.theclimbingnight.media.job.MediaJobStatus;
 import com.theclimbingnight.media.job.MediaTargetType;
 import com.theclimbingnight.profile.entity.ProfileImage;
 import com.theclimbingnight.profile.entity.ProfileImageStatus;
@@ -79,10 +80,34 @@ public class MediaJobProcessor {
 			return false;
 		}
 		long id = ids.get(0);
-		Integer claimed = tx.execute(s -> jobs.claim(id, now));
+		Integer claimed;
+		try {
+			claimed = tx.execute(s -> jobs.claim(id, now));
+		} catch (RuntimeException e) {
+			// claim 커밋 중 종료 신호면 커밋됐는지 모른다. RUNNING이면 되돌린다(아니면 그대로).
+			if (Interrupts.isInterrupt(e)) {
+				requeue(id);
+				return false;
+			}
+			throw e;
+		}
 		if (claimed == null || claimed == 0) {
 			return true;
 		}
+		// 가져온 뒤의 모든 단계(불러오기·시도 횟수 초과 기록·처리기)에서 종료 신호가 오면 시도 횟수 그대로 되돌린다.
+		// 놓치면 RUNNING으로 남아 15분 뒤 requeueStale이 시도 횟수를 하나 쓴다.
+		try {
+			return runClaimed(id);
+		} catch (RuntimeException e) {
+			if (Interrupts.isInterrupt(e)) {
+				requeue(id);
+				return false;
+			}
+			throw e;
+		}
+	}
+
+	private boolean runClaimed(long id) {
 		MediaJob job = tx.execute(s -> jobs.findById(id).orElse(null));
 		if (job == null) {
 			return true;
@@ -99,7 +124,7 @@ public class MediaJobProcessor {
 			handler.handle(job);
 		} catch (Exception e) {
 			if (Interrupts.isInterrupt(e)) {
-				requeue(job);
+				requeue(id);
 				return false;
 			}
 			if (e instanceof UnprocessableMediaException) {
@@ -120,13 +145,15 @@ public class MediaJobProcessor {
 		return true;
 	}
 
-	/** 종료 신호로 중단된 작업. 인터럽트 표시를 내린 채 따로 기록하고 다시 켠다(루프가 멈추게). */
-	private void requeue(MediaJob job) {
-		log.info("종료 신호로 미디어 작업을 되돌림 id={} kind={} target={} attempts={}", job.getId(), job.getKind(),
-				job.getTargetId(), job.getAttempts());
-		Thread.interrupted();
+	/**
+	 * 종료 신호로 중단된 작업. 인터럽트 표시를 내린 채 RUNNING이면 시도 횟수 그대로 QUEUED로 기록하고, 표시를 다시
+	 * 켠다(루프가 멈추게). 원인 사슬에만 InterruptedException이 있던 경우에도 표시를 켠다.
+	 */
+	private void requeue(long jobId) {
+		log.info("종료 신호로 미디어 작업을 되돌림 id={}", jobId);
 		try {
-			tx.executeWithoutResult(s -> jobs.findById(job.getId()).ifPresent(MediaJob::requeueWithoutAttempt));
+			Interrupts.runUninterrupted(() -> tx.executeWithoutResult(s -> jobs.findById(jobId)
+					.filter(j -> j.getStatus() == MediaJobStatus.RUNNING).ifPresent(MediaJob::requeueWithoutAttempt)));
 		} finally {
 			Thread.currentThread().interrupt();
 		}

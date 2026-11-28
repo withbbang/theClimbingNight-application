@@ -166,9 +166,13 @@ public class MediaWorkerLoop implements SmartLifecycle {
 				monitor.wait(delay.toMillis());
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
-				// 종료 신호(running=false)보다 먼저 인터럽트가 오면 종료가 아닌 예상 밖 중단이다.
-				log.warn("미디어 워커(lane={})가 종료 신호 없이 인터럽트되어 멈춥니다.", lane);
+				// signalStop은 running=false를 먼저 쓰고 인터럽트한다. 정상 종료에서도 notify보다 인터럽트가 먼저 잡힐 수
+				// 있으니, 인터럽트 시점에 running이 아직 true였을 때만 종료 신호 없는 예상 밖 중단으로 본다.
+				boolean wasRunning = running;
 				running = false;
+				if (wasRunning) {
+					log.warn("미디어 워커(lane={})가 종료 신호 없이 인터럽트되어 멈춥니다.", lane);
+				}
 			}
 		}
 	}
