@@ -3,6 +3,7 @@ package com.theclimbingnight.feed.service;
 import com.theclimbingnight.feed.dto.PostAuthorResponse;
 import com.theclimbingnight.feed.dto.PostMediaResponse;
 import com.theclimbingnight.feed.dto.PostResponse;
+import com.theclimbingnight.feed.entity.MediaType;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
 import com.theclimbingnight.feed.entity.PostMediaStatus;
@@ -36,9 +37,12 @@ public class PostResponseMapper {
 
 	private PostMediaResponse toMedia(PostMedia media, boolean hidden) {
 		boolean visible = media.getStatus() == PostMediaStatus.READY && !hidden;
-		return new PostMediaResponse(media.getId(), media.getType().name(),
-				visible ? mediaUrls.publicUrl(media.displayKey()) : null,
-				visible ? mediaUrls.publicUrl(media.thumbKey()) : null,
-				media.getWidth() == null ? 0 : media.getWidth(), media.getHeight() == null ? 0 : media.getHeight());
+		boolean video = media.getType() == MediaType.VIDEO;
+		String url = visible ? mediaUrls.publicUrl(video ? media.videoKey() : media.displayKey()) : null;
+		String poster = visible && video ? mediaUrls.publicUrl(media.displayKey()) : null;
+		return new PostMediaResponse(media.getId(), media.getType().name(), url,
+				visible ? mediaUrls.publicUrl(media.thumbKey()) : null, poster,
+				media.getWidth() == null ? 0 : media.getWidth(), media.getHeight() == null ? 0 : media.getHeight(),
+				video ? media.getDurationMs() : null);
 	}
 }

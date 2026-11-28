@@ -130,6 +130,23 @@ class ProfileQueryServiceTest {
 	}
 
 	@Test
+	void gridMarksPostsWithVideo() {
+		// given
+		given(users.findById(OTHER)).willReturn(Optional.of(user(OTHER, true)));
+		given(posts.findProfileGrid(eq(OTHER), anyCollection(), isNull(), isNull(), any(Pageable.class)))
+				.willReturn(List.of(post(1, OTHER, PostStatus.VISIBLE), post(2, OTHER, PostStatus.VISIBLE)));
+		given(mediaRepository.findAllByPostIdInOrderBySortOrder(anyCollection())).willReturn(List.of(
+				media(11, 1, 0), PostMedia.video(1, 1, "uploads/v.mp4", "p/v"), media(12, 2, 0)));
+
+		// when
+		List<GridPostResponse> items = service.posts(ME, OTHER, null, 18).items();
+
+		// then
+		assertThat(items).extracting(GridPostResponse::hasVideo).containsExactly(true, false);
+		assertThat(items.get(0).mediaCount()).isEqualTo(2);
+	}
+
+	@Test
 	void blockedByViewerIs404() {
 		// given: 내가 차단한 사람 (existsBetween은 어느 방향이든 true)
 		given(users.findById(OTHER)).willReturn(Optional.of(user(OTHER, true)));

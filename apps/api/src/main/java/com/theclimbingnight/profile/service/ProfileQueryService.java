@@ -4,6 +4,7 @@ import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.CursorResponse;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.feed.Cursor;
+import com.theclimbingnight.feed.entity.MediaType;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
 import com.theclimbingnight.feed.entity.PostStatus;
@@ -80,7 +81,8 @@ public class ProfileQueryService {
 			boolean visible = post.getStatus() == PostStatus.VISIBLE;
 			String thumbnail = visible && !files.isEmpty() ? urls.publicUrl(files.get(0).thumbKey()) : null;
 			String status = mine ? post.getStatus().name() : null;
-			return new GridPostResponse(post.getId(), thumbnail, files.size(), status);
+			boolean hasVideo = files.stream().anyMatch(m -> m.getType() == MediaType.VIDEO);
+			return new GridPostResponse(post.getId(), thumbnail, files.size(), hasVideo, status);
 		}).toList();
 		return new CursorResponse<>(items, nextCursor);
 	}
