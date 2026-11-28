@@ -21,6 +21,7 @@ paths:
 - 애니메이션은 Reanimated로 `transform`·`opacity`만 움직이고, `useReducedMotion`이면 끝 상태로 둔다.
 - 미디어 업로드: API에서 presigned URL을 받아 R2로 직접 PUT. 업로드 전에 앱에서 리사이즈·압축한다. API 서버로 파일 본문을 보내지 않는다.
 - 영상 재생(`expo-video`): 화면마다 `useVideoPlayer(null)` 플레이어 하나만 만들고, 재생할 미디어가 바뀔 때 `replaceAsync`로 바꾼다. 카드·장마다 플레이어를 만들지 않는다.
+- 디스크 업로드(`expo-file-system/legacy` `createUploadTask`): `httpMethod: 'PUT'`(기본 POST)·`sessionType: FOREGROUND`(BACKGROUND는 iOS 시뮬레이터에서 앱이 죽음)를 명시한다. iOS 시뮬레이터에서는 바이트 진행률 콜백이 오지 않는다.
 - 이미지 표시는 `expo-image` (캐시·placeholder). 피드 같은 긴 목록은 `FlatList`가 아닌 FlashList를 쓴다.
 - FlashList 안의 `expo-image`에는 `recyclingKey`를 주고 `transition`(크로스페이드)은 기본으로 끈다. 등장 애니메이션은 한 번 나온 항목 id를 기억해, 재활용으로 다시 마운트될 때는 끝 상태에서 시작한다.
 - 내 글을 만들거나 지우는 변경은 `['posts']`와 함께 `['users', 내 id]` 접두 키(프로필·격자)도 무효화한다.
