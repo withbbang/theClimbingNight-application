@@ -60,6 +60,7 @@
 - 의존성: `react-native-compressor` + peer `react-native-nitro-modules`(>=0.35, 현재 0.37.2). 둘 다 SDK 58 호환 목록(`expo/bundledNativeModules.json`)에 없는 외부 패키지라 `pnpm add`로 넣는다. 네이티브 코드라 개발 빌드를 새로 한다.
 - config plugin: `app.plugin.js`가 아무것도 하지 않는다(`config => config`). 넣지 않아도 되지만 넣어도 해가 없다. 넣지 않는다 (설계자 결정).
 - **계획 첫 단계의 확인(스파이크)**: RN 0.88·New Architecture에서 iOS·Android 개발 빌드가 되는지, iPhone HEVC·HDR(10-bit) 원본이 H.264로 바뀌는지와 색이 바래지 않는지, 세로 영상 회전이 맞는지, `preserveMetadata: false`가 회전 정보까지 지우지는 않는지.
+  - **확인 결과 (2026-11-28, 통과)**: RN 0.88·New Arch에서 iOS 시뮬레이터·Android 에뮬레이터 개발 빌드 성공. 출력은 모두 H.264 720×1280(긴 변 1280), 회전은 화면에 맞게 픽셀로 돌려 저장(회전 행렬 없음), `location`·`ISO6709` 태그 없음(`creation_time`만 남음), 3분 HEVC HDR 원본(274MB) → 81.6MB·약 40초(시뮬레이터). iOS는 HDR 원본을 8-bit H.264로 바꾸되 BT.2020/HLG 색 태그를 그대로 남긴다. Android 10-bit HEVC는 에뮬레이터에 Main10 디코더가 없어 확인하지 못했다(압축이 오류로 끝남, 실기기 확인 필요).
 - **확인이 실패하면 (결정: A안)**: 계획을 두 갈래로 나눈다. API·워커·재생은 앱 압축과 무관하게 진행하고, 앱의 압축·업로드 단계만 이 확인을 관문으로 둔다. 실패하면 그 단계에서 멈추고 이 장(앱 압축)만 사용자에게 다시 받는다. 위치 정보를 누가 지우는지, 150MB 상한과 presigned 유효 시간, 개인정보처리방침 문구도 그때 함께 다시 정한다. 워커는 어떤 MP4든 검사하고 다시 변환하므로(7장) 서버 쪽은 바뀌지 않는다. 대안을 미리 설계하지 않는다.
 
 ### 값
