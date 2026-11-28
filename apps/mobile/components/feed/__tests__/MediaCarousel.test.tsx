@@ -111,4 +111,6 @@ it('leaves touches on a video slide to the native controls in the detail', async
 
   // then: 영상 위에 누르기 층이 없다
   expect(screen.queryByLabelText(/게시물 열기/)).toBeNull();
+  // 슬라이드 라벨은 남는다
+  expect(screen.getByLabelText('사진·영상 1개 중 1번째, 영상 1분 1초')).toBeOnTheScreen();
 });

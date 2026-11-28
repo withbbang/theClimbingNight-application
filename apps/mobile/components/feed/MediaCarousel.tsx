@@ -158,9 +158,19 @@ function Slide({
         surface(pending, styles.fill)
       ) : isVideo ? (
         // 영상은 포스터·플레이어 위에 투명한 누르기 층을 깔고, 소리 버튼은 그 위에 둔다.
-        // 기본 재생 버튼을 쓰는 상세에서는 층을 깔지 않는다. 깔면 재생·탐색을 누를 수 없다.
+        // 기본 재생 버튼을 쓰는 상세에서는 누르기 층을 깔지 않는다. 깔면 재생·탐색을 누를 수 없다.
+        // 라벨만 터치를 가로채지 않는 층에 둔다.
         <VideoSlide item={item} active={active}>
-          {controls ? null : surface(null, StyleSheet.absoluteFill)}
+          {controls ? (
+            <View
+              accessible
+              accessibilityLabel={label}
+              pointerEvents="box-none"
+              style={StyleSheet.absoluteFill}
+            />
+          ) : (
+            surface(null, StyleSheet.absoluteFill)
+          )}
         </VideoSlide>
       ) : (
         surface(content, styles.fill)

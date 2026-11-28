@@ -149,6 +149,15 @@ describe('prepareVideo', () => {
     expect(deleteAsync).toHaveBeenCalledWith('file:///cache/out.mp4', { idempotent: true });
   });
 
+  it('rejects and deletes a compressed result that is too long', async () => {
+    // given: 압축본 길이가 상한을 넘음
+    metaData.mockResolvedValue({ size: 5_000_000, duration: 181, width: 720, height: 1280 });
+
+    // when / then
+    await expect(prepareVideo(asset(), jest.fn(), jest.fn())).rejects.toThrow(TOO_LONG);
+    expect(deleteAsync).toHaveBeenCalledWith('file:///cache/out.mp4', { idempotent: true });
+  });
+
   it('keeps the compressed file when it is ready', async () => {
     await prepareVideo(asset(), jest.fn(), jest.fn());
     expect(deleteAsync).not.toHaveBeenCalled();

@@ -112,6 +112,10 @@ async function finish(uri: string): Promise<PreparedVideo> {
   if (!(durationMs > 0)) {
     throw new VideoError(VIDEO_PREPARE_FAILED);
   }
+  // 압축기가 잘라 내지는 않지만, 고른 시점의 길이와 압축본의 길이가 어긋나는 경우를 막는다.
+  if (durationMs > MAX_VIDEO_DURATION_MS) {
+    throw new VideoError(VIDEO_TOO_LONG);
+  }
 
   let posterUri: string | null = null;
   try {
