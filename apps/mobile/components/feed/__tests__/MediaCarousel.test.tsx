@@ -68,3 +68,14 @@ it('opens the post when the video slide is tapped', async () => {
   // then
   expect(onPress).toHaveBeenCalledTimes(1);
 });
+
+it('limits finger travel for a single tap but not for a double tap', async () => {
+  // given / when
+  await show({ onPress: jest.fn(), onDoubleTap: jest.fn() });
+
+  // then: 튕겨 스크롤해도 한 번 탭이 되지 않고, 두 번째 탭이 조금 비껴 떨어져도 두 번 탭이 된다
+  const config = (id: string) =>
+    (getByGestureTestId(id) as unknown as { config: { maxDist?: number } }).config;
+  expect(config('photo-single-tap').maxDist).toBe(10);
+  expect(config('photo-double-tap').maxDist).toBeUndefined();
+});
