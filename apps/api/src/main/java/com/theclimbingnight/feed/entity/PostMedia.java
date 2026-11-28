@@ -93,8 +93,17 @@ public class PostMedia extends BaseTimeEntity {
 
 	/** 공개 폴더에 올라가는 모든 키. 영상이면 변환본 mp4가 맨 앞이다. */
 	public List<String> publicKeys() {
-		return type == MediaType.VIDEO ? List.of(videoKey(), displayKey(), thumbKey())
-				: List.of(displayKey(), thumbKey());
+		return publicKeysAt(publicKey);
+	}
+
+	/** 공개 폴더를 folder로 옮겼을 때의 키({@link #publicKeys()}와 같은 순서). 복원은 시도마다 새 폴더를 쓴다. */
+	public List<String> publicKeysAt(String folder) {
+		return type == MediaType.VIDEO ? List.of(folder + VIDEO_SUFFIX, folder + DISPLAY_SUFFIX, folder + THUMB_SUFFIX)
+				: List.of(folder + DISPLAY_SUFFIX, folder + THUMB_SUFFIX);
+	}
+
+	public boolean isVideo() {
+		return type == MediaType.VIDEO;
 	}
 
 	public String displayKey() {

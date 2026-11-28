@@ -9,6 +9,8 @@ import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.media.MediaUrls;
 import com.theclimbingnight.media.job.MediaJob;
 import com.theclimbingnight.media.job.MediaJobKind;
+import com.theclimbingnight.media.job.MediaJobLane;
+import com.theclimbingnight.media.job.MediaJobScheduler;
 import com.theclimbingnight.media.storage.MediaStorage;
 import java.io.IOException;
 import java.security.SecureRandom;
@@ -20,11 +22,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 복원된(PENDING) 글의 사진을 새 공개 키로 되살린다. 예전 URL은 되살아나지 않는다.
+ * 복원된(PENDING) 글의 사진·영상을 새 공개 키로 되살린다. 예전 URL은 되살아나지 않는다. 다루는 키는
+ * {@link PostMedia#publicKeysAt}(사진 두 개, 영상 세 개)다.
  * <ol>
- * <li>격리본이 있으면 새 키로 복사하고 예전 격리본을 지운다.</li>
- * <li>없으면(처리 전에 숨겨졌거나 처리 작업이 취소됨) NAS 원본으로, 그것도 없으면 아직 남은 업로드로 다시 변환한다.</li>
- * <li>아무것도 없으면 사진과 게시물을 FAILED로 둔다.</li>
+ * <li>MAIN 작업: 격리본이 모두 있으면 새 키로 복사하고 예전 격리본을 지운다.</li>
+ * <li>격리본이 없으면(처리 전에 숨겨졌거나 처리 작업이 취소됨) NAS 원본으로, 그것도 없으면 아직 남은 업로드로 다시 변환한다.
+ * 영상은 MAIN에서 변환하지 않고 같은 미디어의 RELEASE를 VIDEO 줄에 새로 만들고 끝난다. VIDEO 작업은 격리본을 보지 않고
+ * 바로 다시 변환한다.</li>
+ * <li>아무것도 없으면 미디어와 게시물을 FAILED로 둔다.</li>
  * </ol>
  * 복원은 사진을 PROCESSING으로 돌려 둔다. 사진 하나를 옮기면 READY로 기록하고, 모두 READY가 되면 글이 보인다.
  * 이미 READY면 이번 복원에서 옮긴 사진이니 건드리지 않는다(지금 쓰는 공개본을 지우지 않게).
@@ -42,6 +47,7 @@ public class ReleaseJobHandler implements JobHandler {
 	private final MediaUrls urls;
 	private final OriginalStore originals;
 	private final ProcessJobHandler process;
+	private final MediaJobScheduler scheduler;
 	private final PostRepository posts;
 	private final PostMediaRepository mediaRepository;
 	private final TransactionTemplate tx;
@@ -49,13 +55,14 @@ public class ReleaseJobHandler implements JobHandler {
 	private final SecureRandom random;
 
 	public ReleaseJobHandler(MediaStorage storage, CachePurger purger, MediaUrls urls, OriginalStore originals,
-			ProcessJobHandler process, PostRepository posts, PostMediaRepository mediaRepository,
-			TransactionTemplate tx, Clock clock, SecureRandom random) {
+			ProcessJobHandler process, MediaJobScheduler scheduler, PostRepository posts,
+			PostMediaRepository mediaRepository, TransactionTemplate tx, Clock clock, SecureRandom random) {
 		this.storage = storage;
 		this.purger = purger;
 		this.urls = urls;
 		this.originals = originals;
 		this.process = process;
+		this.scheduler = scheduler;
 		this.posts = posts;
 		this.mediaRepository = mediaRepository;
 		this.tx = tx;
@@ -78,10 +85,17 @@ public class ReleaseJobHandler implements JobHandler {
 		String newKey = "p/" + randomHex();
 		// 격리 작업이 복사 뒤 공개본 삭제 전에 실패했으면 예전 공개본(이미 알려진 URL)이 남아 있다. 새 사본을 만들기 전에 지운다.
 		// 없어도 지우기는 성공한다.
-		deleteOldPublic(oldKey);
-		if (hasQuarantineCopy(oldKey)) {
-			restoreFromQuarantine(media.getId(), oldKey, newKey);
-			return;
+		deleteOldPublic(media, oldKey);
+		if (job.getLane() == MediaJobLane.MAIN) {
+			if (hasQuarantineCopy(media, oldKey)) {
+				restoreFromQuarantine(media, oldKey, newKey);
+				return;
+			}
+			if (media.isVideo()) {
+				// 영상 변환은 수 분 걸린다. MAIN 줄을 막지 않게 VIDEO 줄로 넘긴다.
+				tx.executeWithoutResult(s -> scheduler.queueRelease(media, MediaJobLane.VIDEO));
+				return;
+			}
 		}
 		boolean published;
 		if (media.getOriginalPath() != null && originals.exists(media.getOriginalPath())) {
@@ -93,27 +107,31 @@ public class ReleaseJobHandler implements JobHandler {
 			return;
 		}
 		if (published) {
-			deleteOldQuarantine(oldKey);
+			deleteOldQuarantine(media, oldKey);
 		}
 	}
 
-	private void restoreFromQuarantine(long mediaId, String oldKey, String newKey) {
+	private void restoreFromQuarantine(PostMedia media, String oldKey, String newKey) {
+		List<String> oldKeys = media.publicKeysAt(oldKey);
+		List<String> newKeys = media.publicKeysAt(newKey);
 		Boolean committed;
 		try {
-			storage.copyQuarantineToPublic(oldKey + PostMedia.DISPLAY_SUFFIX, newKey + PostMedia.DISPLAY_SUFFIX);
-			storage.copyQuarantineToPublic(oldKey + PostMedia.THUMB_SUFFIX, newKey + PostMedia.THUMB_SUFFIX);
-			committed = tx.execute(s -> moveIfPending(mediaId, newKey));
+			for (int i = 0; i < oldKeys.size(); i++) {
+				storage.copyQuarantineToPublic(oldKeys.get(i), newKeys.get(i));
+			}
+			committed = tx.execute(s -> moveIfPending(media.getId(), newKey));
 		} catch (RuntimeException e) {
 			// 시도마다 새 키라 여기서 지우지 않으면 이 사본은 아무도 지우지 않는다.
-			ProcessJobHandler.deletePublicQuietly(storage, newKey, e);
+			ProcessJobHandler.deletePublicQuietly(storage, newKeys, e);
 			throw e;
 		}
 		if (!Boolean.TRUE.equals(committed)) {
-			storage.deletePublic(newKey + PostMedia.DISPLAY_SUFFIX);
-			storage.deletePublic(newKey + PostMedia.THUMB_SUFFIX);
+			for (String key : newKeys) {
+				storage.deletePublic(key);
+			}
 			return;
 		}
-		deleteOldQuarantine(oldKey);
+		deleteOldQuarantine(media, oldKey);
 	}
 
 	private boolean moveIfPending(long mediaId, String newKey) {
@@ -138,26 +156,26 @@ public class ReleaseJobHandler implements JobHandler {
 	}
 
 	/** 정상 흐름에서는 격리 작업이 이미 지우고 비웠다. 실패해도 복원을 막지 않는다. */
-	private void deleteOldPublic(String oldKey) {
-		String display = oldKey + PostMedia.DISPLAY_SUFFIX;
-		String thumb = oldKey + PostMedia.THUMB_SUFFIX;
+	private void deleteOldPublic(PostMedia media, String oldKey) {
+		List<String> keys = media.publicKeysAt(oldKey);
 		try {
-			storage.deletePublic(display);
-			storage.deletePublic(thumb);
-			purger.purge(List.of(urls.publicUrl(display), urls.publicUrl(thumb)));
+			for (String key : keys) {
+				storage.deletePublic(key);
+			}
+			purger.purge(keys.stream().map(urls::publicUrl).toList());
 		} catch (RuntimeException e) {
 			log.warn("복원 전 예전 공개본 정리 실패 {} {}", oldKey, FailureSummary.of(e));
 		}
 	}
 
-	private void deleteOldQuarantine(String oldKey) {
-		storage.deleteQuarantine(oldKey + PostMedia.DISPLAY_SUFFIX);
-		storage.deleteQuarantine(oldKey + PostMedia.THUMB_SUFFIX);
+	private void deleteOldQuarantine(PostMedia media, String oldKey) {
+		for (String key : media.publicKeysAt(oldKey)) {
+			storage.deleteQuarantine(key);
+		}
 	}
 
-	private boolean hasQuarantineCopy(String key) {
-		return storage.quarantineExists(key + PostMedia.DISPLAY_SUFFIX)
-				&& storage.quarantineExists(key + PostMedia.THUMB_SUFFIX);
+	private boolean hasQuarantineCopy(PostMedia media, String oldKey) {
+		return media.publicKeysAt(oldKey).stream().allMatch(storage::quarantineExists);
 	}
 
 	private boolean postPending(long postId) {

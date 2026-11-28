@@ -11,7 +11,7 @@ import java.util.List;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 지운 글의 공개·격리·업로드 객체를 모두 지운다. R2(S3) 삭제는 객체가 없어도 성공하므로 초안 사진(UPLOADING)에도 쓴다.
+ * 지운 글의 공개·격리·업로드 객체({@link PostMedia#publicKeys()}, 영상이면 v.mp4 포함)를 모두 지운다. R2(S3) 삭제는 객체가 없어도 성공하므로 초안 사진(UPLOADING)에도 쓴다.
  * 공개된 적이 있는(READY) 사진만 CDN 캐시를 비운다. NAS 원본은 PURGE_ORIGINAL이 30일 뒤에 지운다.
  */
 public class DeleteMediaJobHandler implements JobHandler {
@@ -42,15 +42,16 @@ public class DeleteMediaJobHandler implements JobHandler {
 		if (media == null) {
 			return;
 		}
-		String display = media.displayKey();
-		String thumb = media.thumbKey();
-		storage.deletePublic(display);
-		storage.deletePublic(thumb);
-		storage.deleteQuarantine(display);
-		storage.deleteQuarantine(thumb);
+		List<String> keys = media.publicKeys();
+		for (String key : keys) {
+			storage.deletePublic(key);
+		}
+		for (String key : keys) {
+			storage.deleteQuarantine(key);
+		}
 		storage.deleteUpload(media.getUploadKey());
 		if (media.getStatus() == PostMediaStatus.READY) {
-			purger.purge(List.of(urls.publicUrl(display), urls.publicUrl(thumb)));
+			purger.purge(keys.stream().map(urls::publicUrl).toList());
 		}
 	}
 }

@@ -8,6 +8,7 @@ import com.theclimbingnight.feed.entity.PostMediaStatus;
 import com.theclimbingnight.feed.entity.PostStatus;
 import com.theclimbingnight.media.job.MediaJob;
 import com.theclimbingnight.media.job.MediaJobKind;
+import com.theclimbingnight.media.job.MediaJobLane;
 import com.theclimbingnight.media.job.MediaTargetType;
 import com.theclimbingnight.profile.entity.ProfileImage;
 import com.theclimbingnight.profile.entity.ProfileImageStatus;
@@ -47,6 +48,21 @@ final class WorkerFixtures {
 		ReflectionTestUtils.setField(media, "id", id);
 		ReflectionTestUtils.setField(media, "status", status);
 		return media;
+	}
+
+	/** 영상. 업로드 키 uploads/u{id}.mp4. */
+	static PostMedia video(long id, PostMediaStatus status, String publicKey) {
+		PostMedia media = PostMedia.video(POST_ID, (int) id, "uploads/u" + id + ".mp4", publicKey);
+		ReflectionTestUtils.setField(media, "id", id);
+		ReflectionTestUtils.setField(media, "status", status);
+		return media;
+	}
+
+	static MediaJob job(MediaJobKind kind, MediaJobLane lane, long targetId, int attempts) {
+		MediaJob job = MediaJob.queue(kind, MediaTargetType.POST_MEDIA, lane, targetId, NOW);
+		ReflectionTestUtils.setField(job, "id", 900L);
+		ReflectionTestUtils.setField(job, "attempts", attempts);
+		return job;
 	}
 
 	static MediaJob job(MediaJobKind kind, long targetId, int attempts) {
@@ -96,6 +112,18 @@ final class WorkerFixtures {
 			Path display = Files.write(workDir.resolve("d.webp"), new byte[1234]);
 			Path thumb = Files.write(workDir.resolve("t.webp"), new byte[99]);
 			return new TranscodedImage(display, thumb, 1080, 810);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** 영상 변환기가 workDir에 v.mp4·포스터·썸네일을 만든 것처럼 한다. 720x1280, 12.345초. */
+	static TranscodedVideo transcodedVideo(Path workDir) {
+		try {
+			Path video = Files.write(workDir.resolve("v.mp4"), new byte[5000]);
+			Path poster = Files.write(workDir.resolve("d.webp"), new byte[700]);
+			Path thumb = Files.write(workDir.resolve("t.webp"), new byte[70]);
+			return new TranscodedVideo(video, poster, thumb, 720, 1280, 12345);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}

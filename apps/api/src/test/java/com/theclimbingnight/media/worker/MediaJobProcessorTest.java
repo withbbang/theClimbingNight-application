@@ -277,4 +277,26 @@ class MediaJobProcessorTest {
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
 		assertThat(image.getStatus()).isEqualTo(ProfileImageStatus.REMOVED);
 	}
+
+	@Test
+	void 처리할_수_없는_영상이면_첫_시도에_재시도_없이_FAILED이고_사진과_게시물도_FAILED다() throws Exception {
+		// given
+		MediaJob job = givenClaimed(MediaJobKind.PROCESS, 0);
+		willThrow(new UnprocessableMediaException("지원하지 않는 코덱: vp9")).given(processHandler).handle(job);
+		PostMedia media = WorkerFixtures.video(11L, PostMediaStatus.PROCESSING, "p/k11");
+		Post post = WorkerFixtures.post(PostStatus.PENDING);
+		given(mediaRepository.findById(11L)).willReturn(Optional.of(media));
+		given(posts.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
+
+		// when
+		processor.runNext();
+
+		// then
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
+		assertThat(job.getAttempts()).isEqualTo(1);
+		assertThat(job.getNextRunAt()).isEqualTo(NOW);
+		assertThat(job.getLastError()).contains("지원하지 않는 코덱: vp9");
+		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.FAILED);
+		assertThat(post.getStatus()).isEqualTo(PostStatus.FAILED);
+	}
 }

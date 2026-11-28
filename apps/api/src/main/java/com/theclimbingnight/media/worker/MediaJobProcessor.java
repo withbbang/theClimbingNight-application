@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 실행할 작업 하나를 가져와(조건부 UPDATE로 claim) (종류, 대상 종류)별 처리기에 넘긴다. 성공하면 DONE, 예외면 재시도
- * 정책에 따라 다시 QUEUED 또는 FAILED. 게시물 사진을 공개하는 작업(PROCESS·RELEASE)이 FAILED로 끝나면 사진도 FAILED로,
+ * 정책에 따라 다시 QUEUED 또는 FAILED. {@link UnprocessableMediaException}(검사 실패)은 재시도 없이 바로 FAILED. 게시물 사진을 공개하는 작업(PROCESS·RELEASE)이 FAILED로 끝나면 사진도 FAILED로,
  * 게시물이 아직 PENDING이면 게시물도 FAILED로 둔다. 숨긴 글의 상태는 바꾸지 않는다. 프로필 사진 PROCESS가 FAILED로
  * 끝나면 사진이 아직 PROCESSING일 때만 FAILED로 둔다(그새 내려진 사진은 REMOVED 그대로).
  */
@@ -83,7 +83,7 @@ public class MediaJobProcessor {
 			return true;
 		}
 		if (retryPolicy.exhausted(job.getAttempts())) {
-			fail(job.getId(), "시도 횟수 초과(처리 중 중단 반복)");
+			fail(job.getId(), "시도 횟수 초과(처리 중 중단 반복)", true);
 			return true;
 		}
 		try {
@@ -92,24 +92,32 @@ public class MediaJobProcessor {
 				throw new IllegalStateException("처리기 없음: " + job.getKind() + "/" + job.getTargetType());
 			}
 			handler.handle(job);
+		} catch (UnprocessableMediaException e) {
+			// 다시 해도 결과가 같다(지원하지 않는 코덱 등). 재시도 없이 끝낸다.
+			log.warn("미디어 작업 실패(재시도 없음) id={} kind={} target={} reason={}", job.getId(), job.getKind(),
+					job.getTargetId(), e.getMessage());
+			fail(job.getId(), e.getClass().getSimpleName() + ": " + e.getMessage(), false);
+			return true;
 		} catch (Exception e) {
 			String error = e.getClass().getSimpleName() + ": " + e.getMessage();
 			log.warn("미디어 작업 실패 id={} kind={} target={} attempts={} error={}", job.getId(), job.getKind(),
 					job.getTargetId(), job.getAttempts() + 1, error);
-			fail(job.getId(), error);
+			fail(job.getId(), error, true);
 			return true;
 		}
 		tx.executeWithoutResult(s -> jobs.findById(id).ifPresent(MediaJob::markDone));
 		return true;
 	}
 
-	private void fail(long jobId, String error) {
+	/** retryable이 false면 재시도 정책을 보지 않고 바로 FAILED로 끝낸다. */
+	private void fail(long jobId, String error, boolean retryable) {
 		tx.executeWithoutResult(s -> {
 			MediaJob job = jobs.findById(jobId).orElse(null);
 			if (job == null) {
 				return;
 			}
-			Optional<Instant> next = retryPolicy.nextRunAt(job.getAttempts() + 1, clock.instant());
+			Optional<Instant> next = retryable ? retryPolicy.nextRunAt(job.getAttempts() + 1, clock.instant())
+					: Optional.empty();
 			if (next.isPresent()) {
 				job.retryAt(next.get(), error);
 				return;

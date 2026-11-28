@@ -42,6 +42,7 @@ class ProcessJobHandlerTest {
 	@Mock MediaStorage storage;
 	@Mock OriginalStore originals;
 	@Mock ImageTranscoder transcoder;
+	@Mock VideoTranscoder videoTranscoder;
 	@Mock PostRepository posts;
 	@Mock PostMediaRepository mediaRepository;
 
@@ -51,7 +52,7 @@ class ProcessJobHandlerTest {
 
 	@BeforeEach
 	void setUp() throws Exception {
-		handler = new ProcessJobHandler(storage, originals, transcoder, posts, mediaRepository, WorkerFixtures.tx(),
+		handler = new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository, WorkerFixtures.tx(),
 				Clock.fixed(NOW, ZoneOffset.UTC));
 		post = WorkerFixtures.post(PostStatus.PENDING);
 		media = WorkerFixtures.media(11L, PostMediaStatus.PROCESSING, "p/k11");
@@ -59,7 +60,7 @@ class ProcessJobHandlerTest {
 		lenient().when(posts.findByIdForUpdate(POST_ID)).thenReturn(Optional.of(post));
 		lenient().when(mediaRepository.findById(11L)).thenReturn(Optional.of(media));
 		lenient().when(storage.openUpload("uploads/u11.jpg")).thenReturn(new ByteArrayInputStream(new byte[10]));
-		lenient().when(originals.save(eq(11L), any(), eq(NOW))).thenReturn(ORIGINAL);
+		lenient().when(originals.save(eq(11L), eq("jpg"), any(), eq(NOW))).thenReturn(ORIGINAL);
 		lenient().when(transcoder.transcode(any(), any()))
 				.thenAnswer(inv -> WorkerFixtures.transcoded(inv.getArgument(1, Path.class)));
 	}
@@ -182,5 +183,86 @@ class ProcessJobHandlerTest {
 		verify(storage).deletePublic("p/k11/t.webp");
 		verify(storage, never()).deleteUpload(anyString());
 		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.PROCESSING);
+	}
+
+	private PostMedia givenVideo() throws Exception {
+		PostMedia video = WorkerFixtures.video(21L, PostMediaStatus.PROCESSING, "p/k21");
+		given(mediaRepository.findById(21L)).willReturn(Optional.of(video));
+		given(storage.openUpload("uploads/u21.mp4")).willReturn(new ByteArrayInputStream(new byte[10]));
+		given(originals.save(eq(21L), eq("mp4"), any(), eq(NOW))).willReturn("2026/11/21.mp4");
+		given(videoTranscoder.transcode(any(), any()))
+				.willAnswer(inv -> WorkerFixtures.transcodedVideo(inv.getArgument(1, Path.class)));
+		return video;
+	}
+
+	@Test
+	void 영상은_mp4와_포스터_썸네일_세_파일을_올리고_길이를_기록한다() throws Exception {
+		// given
+		PostMedia video = givenVideo();
+		given(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).willReturn(List.of(video));
+		org.mockito.ArgumentCaptor<Path> source = org.mockito.ArgumentCaptor.forClass(Path.class);
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.PROCESS, 21L, 0));
+
+		// then
+		verify(videoTranscoder).transcode(source.capture(), any());
+		assertThat(source.getValue().getFileName().toString()).endsWith(".mp4");
+		verify(storage).putPublic(eq("p/k21/v.mp4"), any(), eq("video/mp4"));
+		verify(storage).putPublic(eq("p/k21/d.webp"), any(), eq("image/webp"));
+		verify(storage).putPublic(eq("p/k21/t.webp"), any(), eq("image/webp"));
+		verify(storage).deleteUpload("uploads/u21.mp4");
+		verifyNoInteractions(transcoder);
+		assertThat(video.getStatus()).isEqualTo(PostMediaStatus.READY);
+		assertThat(video.getOriginalPath()).isEqualTo("2026/11/21.mp4");
+		assertThat(video.getWidth()).isEqualTo(720);
+		assertThat(video.getHeight()).isEqualTo(1280);
+		assertThat(video.getByteSize()).isEqualTo(5000L);
+		assertThat(video.getDurationMs()).isEqualTo(12345);
+		assertThat(post.getStatus()).isEqualTo(PostStatus.VISIBLE);
+	}
+
+	@Test
+	void 영상을_올린_뒤_게시물이_숨겨졌으면_세_파일을_지운다() throws Exception {
+		// given: 마지막 썸네일을 올리는 사이에 숨긴다
+		PostMedia video = givenVideo();
+		lenient().doAnswer(inv -> {
+			if (inv.getArgument(0).equals("p/k21/t.webp")) {
+				ReflectionTestUtils.setField(post, "status", PostStatus.HIDDEN);
+			}
+			return null;
+		}).when(storage).putPublic(anyString(), any(), anyString());
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.PROCESS, 21L, 0));
+
+		// then
+		verify(storage).deletePublic("p/k21/v.mp4");
+		verify(storage).deletePublic("p/k21/d.webp");
+		verify(storage).deletePublic("p/k21/t.webp");
+		verify(storage, never()).deleteUpload(anyString());
+		assertThat(video.getStatus()).isEqualTo(PostMediaStatus.PROCESSING);
+	}
+
+	@Test
+	void 영상_공개본을_올리다_실패하면_세_파일을_지우고_예외를_던진다() throws Exception {
+		// given
+		givenVideo();
+		lenient().doAnswer(inv -> {
+			if (inv.getArgument(0).equals("p/k21/d.webp")) {
+				throw new IllegalStateException("R2 503");
+			}
+			return null;
+		}).when(storage).putPublic(anyString(), any(), anyString());
+
+		// when
+		Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+				() -> handler.handle(WorkerFixtures.job(MediaJobKind.PROCESS, 21L, 0)));
+
+		// then
+		assertThat(thrown).hasMessage("R2 503");
+		verify(storage).deletePublic("p/k21/v.mp4");
+		verify(storage).deletePublic("p/k21/d.webp");
+		verify(storage).deletePublic("p/k21/t.webp");
 	}
 }

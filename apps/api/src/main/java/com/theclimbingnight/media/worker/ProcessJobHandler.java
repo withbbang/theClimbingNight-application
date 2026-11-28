@@ -24,28 +24,34 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 업로드를 받아 NAS에 원본을 두고 WebP 두 장을 공개 버킷에 올린다.
- * 게시물 상태는 공개본을 올리기 전과 후에 다시 본다. 올린 뒤의 확인은 게시물 행을 잠근 트랜잭션에서 사진 READY 기록과 함께
- * 해서, 숨김·삭제(같은 행을 잠근다)와 엇갈려도 "숨겼는데 공개본이 남는" 일이 없다. 숨겨졌으면 방금 올린 두 장을 지운다.
+ * 업로드를 받아 NAS에 원본을 두고 공개본을 공개 버킷에 올린다. 사진은 WebP 두 장(d·t), 영상은 변환본 mp4와 포스터·썸네일
+ * WebP 세 파일({@link PostMedia#publicKeys()} 순서)이다.
+ * 게시물 상태는 공개본을 올리기 전과 후에 다시 본다. 올린 뒤의 확인은 게시물 행을 잠근 트랜잭션에서 READY 기록과 함께
+ * 해서, 숨김·삭제(같은 행을 잠근다)와 엇갈려도 "숨겼는데 공개본이 남는" 일이 없다. 숨겨졌으면 방금 올린 파일을 모두 지운다.
+ * 임시 파일은 작업 폴더({@code java.io.tmpdir}, 운영은 /media/work) 아래에 두고 끝나면 지운다.
  */
 public class ProcessJobHandler implements JobHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(ProcessJobHandler.class);
 	static final String WEBP = "image/webp";
+	static final String MP4 = "video/mp4";
 
 	private final MediaStorage storage;
 	private final OriginalStore originals;
 	private final ImageTranscoder transcoder;
+	private final VideoTranscoder videoTranscoder;
 	private final PostRepository posts;
 	private final PostMediaRepository mediaRepository;
 	private final TransactionTemplate tx;
 	private final Clock clock;
 
 	public ProcessJobHandler(MediaStorage storage, OriginalStore originals, ImageTranscoder transcoder,
-			PostRepository posts, PostMediaRepository mediaRepository, TransactionTemplate tx, Clock clock) {
+			VideoTranscoder videoTranscoder, PostRepository posts, PostMediaRepository mediaRepository,
+			TransactionTemplate tx, Clock clock) {
 		this.storage = storage;
 		this.originals = originals;
 		this.transcoder = transcoder;
+		this.videoTranscoder = videoTranscoder;
 		this.posts = posts;
 		this.mediaRepository = mediaRepository;
 		this.tx = tx;
@@ -78,17 +84,17 @@ public class ProcessJobHandler implements JobHandler {
 	boolean processFromUpload(PostMedia media, String publicKey) throws IOException {
 		Path workDir = Files.createTempDirectory("media-" + media.getId() + "-");
 		try {
-			Path source = Files.createTempFile(workDir, "source-", ".jpg");
+			Path source = Files.createTempFile(workDir, "source-", "." + extension(media));
 			try (InputStream in = storage.openUpload(media.getUploadKey())) {
 				Files.copy(in, source, StandardCopyOption.REPLACE_EXISTING);
 			}
 			String originalPath;
 			try (InputStream in = Files.newInputStream(source)) {
-				originalPath = originals.save(media.getId(), in, clock.instant());
+				originalPath = originals.save(media.getId(), extension(media), in, clock.instant());
 			}
 			tx.executeWithoutResult(s -> mediaRepository.findById(media.getId())
 					.ifPresent(m -> m.recordOriginal(originalPath)));
-			boolean published = publish(media.getId(), source, originalPath, publicKey, workDir);
+			boolean published = publish(media, source, originalPath, publicKey, workDir);
 			if (published) {
 				storage.deleteUpload(media.getUploadKey());
 			}
@@ -102,51 +108,66 @@ public class ProcessJobHandler implements JobHandler {
 	boolean processFromOriginal(PostMedia media, String publicKey) throws IOException {
 		Path workDir = Files.createTempDirectory("media-" + media.getId() + "-");
 		try {
-			Path source = Files.createTempFile(workDir, "source-", ".jpg");
+			Path source = Files.createTempFile(workDir, "source-", "." + extension(media));
 			try (InputStream in = originals.open(media.getOriginalPath())) {
 				Files.copy(in, source, StandardCopyOption.REPLACE_EXISTING);
 			}
-			return publish(media.getId(), source, media.getOriginalPath(), publicKey, workDir);
+			return publish(media, source, media.getOriginalPath(), publicKey, workDir);
 		} finally {
 			deleteRecursively(workDir);
 		}
 	}
 
-	private boolean publish(long mediaId, Path source, String originalPath, String publicKey, Path workDir)
+	private boolean publish(PostMedia media, Path source, String originalPath, String publicKey, Path workDir)
 			throws IOException {
-		TranscodedImage image = transcoder.transcode(source, workDir);
+		long mediaId = media.getId();
+		Output output = transcode(media, source, workDir);
 		Boolean stillPending = tx.execute(s -> mediaRepository.findById(mediaId)
 				.map(m -> isPending(posts.findById(m.getPostId()).orElse(null))).orElse(false));
 		if (!Boolean.TRUE.equals(stillPending)) {
 			return false;
 		}
-		String display = publicKey + PostMedia.DISPLAY_SUFFIX;
-		String thumb = publicKey + PostMedia.THUMB_SUFFIX;
+		List<String> keys = media.publicKeysAt(publicKey);
 		Boolean committed;
 		try {
-			storage.putPublic(display, image.display(), WEBP);
-			storage.putPublic(thumb, image.thumb(), WEBP);
-			long byteSize = Files.size(image.display());
-			committed = tx.execute(s -> markReadyIfPending(mediaId, originalPath, publicKey, image, byteSize));
-		} catch (IOException | RuntimeException e) {
+			for (int i = 0; i < keys.size(); i++) {
+				PublicFile file = output.files().get(i);
+				storage.putPublic(keys.get(i), file.path(), file.contentType());
+			}
+			committed = tx.execute(s -> markReadyIfPending(mediaId, originalPath, publicKey, output));
+		} catch (RuntimeException e) {
 			// READY를 기록하지 못했다. 복원(RELEASE)은 시도마다 새 키를 쓰므로 여기서 지우지 않으면 아무도 지우지 않는다.
-			deletePublicQuietly(storage, publicKey, e);
+			deletePublicQuietly(storage, keys, e);
 			throw e;
 		}
 		if (!Boolean.TRUE.equals(committed)) {
-			storage.deletePublic(display);
-			storage.deletePublic(thumb);
+			for (String key : keys) {
+				storage.deletePublic(key);
+			}
 			return false;
 		}
 		return true;
 	}
 
-	/** 실패 처리 중의 정리. 정리 실패는 원래 예외에 덧붙이고 원래 예외를 그대로 던지게 한다. */
-	static void deletePublicQuietly(MediaStorage storage, String publicKey, Exception cause) {
-		deletePublicQuietly(storage, List.of(publicKey + PostMedia.DISPLAY_SUFFIX, publicKey + PostMedia.THUMB_SUFFIX),
-				cause);
+	/** 공개본 파일은 {@link PostMedia#publicKeysAt} 순서다. byteSize는 사진이면 표시본, 영상이면 변환본 mp4 크기. */
+	private Output transcode(PostMedia media, Path source, Path workDir) throws IOException {
+		if (media.isVideo()) {
+			TranscodedVideo video = videoTranscoder.transcode(source, workDir);
+			return new Output(List.of(new PublicFile(video.video(), MP4), new PublicFile(video.poster(), WEBP),
+					new PublicFile(video.thumb(), WEBP)), video.width(), video.height(), Files.size(video.video()),
+					video.durationMs());
+		}
+		TranscodedImage image = transcoder.transcode(source, workDir);
+		return new Output(List.of(new PublicFile(image.display(), WEBP), new PublicFile(image.thumb(), WEBP)),
+				image.width(), image.height(), Files.size(image.display()), null);
 	}
 
+	/** 업로드·NAS 원본 확장자. 영상은 업로드 키처럼 mp4, 사진은 jpg. */
+	private static String extension(PostMedia media) {
+		return media.isVideo() ? "mp4" : "jpg";
+	}
+
+	/** 실패 처리 중의 정리. 정리 실패는 원래 예외에 덧붙이고 원래 예외를 그대로 던지게 한다. */
 	static void deletePublicQuietly(MediaStorage storage, List<String> keys, Exception cause) {
 		for (String key : keys) {
 			try {
@@ -157,9 +178,8 @@ public class ProcessJobHandler implements JobHandler {
 		}
 	}
 
-	/** 게시물 행을 잠근 채 아직 PENDING인지 보고, 맞으면 사진을 READY로, 사진이 모두 READY면 게시물을 보이게 한다. */
-	private boolean markReadyIfPending(long mediaId, String originalPath, String publicKey, TranscodedImage image,
-			long byteSize) {
+	/** 게시물 행을 잠근 채 아직 PENDING인지 보고, 맞으면 미디어를 READY로, 모두 READY면 게시물을 보이게 한다. */
+	private boolean markReadyIfPending(long mediaId, String originalPath, String publicKey, Output output) {
 		PostMedia media = mediaRepository.findById(mediaId).orElse(null);
 		if (media == null) {
 			return false;
@@ -168,7 +188,7 @@ public class ProcessJobHandler implements JobHandler {
 		if (!isPending(post)) {
 			return false;
 		}
-		media.markReady(originalPath, image.width(), image.height(), byteSize, null);
+		media.markReady(originalPath, output.width(), output.height(), output.byteSize(), output.durationMs());
 		media.movePublicKey(publicKey);
 		markVisibleIfAllReady(post, mediaRepository, clock);
 		return true;
@@ -202,5 +222,11 @@ public class ProcessJobHandler implements JobHandler {
 		} catch (IOException | RuntimeException e) {
 			log.warn("임시 폴더 삭제 실패 {} {}", dir, FailureSummary.of(e));
 		}
+	}
+
+	private record PublicFile(Path path, String contentType) {
+	}
+
+	private record Output(List<PublicFile> files, int width, int height, long byteSize, Integer durationMs) {
 	}
 }

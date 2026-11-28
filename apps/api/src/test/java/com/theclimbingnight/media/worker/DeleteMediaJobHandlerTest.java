@@ -77,4 +77,25 @@ class DeleteMediaJobHandlerTest {
 		// then
 		verifyNoInteractions(storage, purger);
 	}
+
+	@Test
+	void 영상은_mp4까지_지우고_세_URL의_캐시를_비운다() throws Exception {
+		// given
+		given(mediaRepository.findById(11L))
+				.willReturn(Optional.of(WorkerFixtures.video(11L, PostMediaStatus.READY, "p/k11")));
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.DELETE_MEDIA, 11L, 0));
+
+		// then
+		verify(storage).deletePublic("p/k11/v.mp4");
+		verify(storage).deletePublic("p/k11/d.webp");
+		verify(storage).deletePublic("p/k11/t.webp");
+		verify(storage).deleteQuarantine("p/k11/v.mp4");
+		verify(storage).deleteQuarantine("p/k11/d.webp");
+		verify(storage).deleteQuarantine("p/k11/t.webp");
+		verify(storage).deleteUpload("uploads/u11.mp4");
+		verify(purger).purge(List.of("https://m.example/p/k11/v.mp4", "https://m.example/p/k11/d.webp",
+				"https://m.example/p/k11/t.webp"));
+	}
 }

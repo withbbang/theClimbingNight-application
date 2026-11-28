@@ -85,10 +85,10 @@ public class WorkerConfig {
 
 	@Bean
 	ProcessJobHandler processJobHandler(MediaStorage storage, OriginalStore originals, ImageTranscoder transcoder,
-			PostRepository posts, PostMediaRepository mediaRepository, TransactionTemplate workerTransactionTemplate,
-			Clock clock) {
-		return new ProcessJobHandler(storage, originals, transcoder, posts, mediaRepository, workerTransactionTemplate,
-				clock);
+			VideoTranscoder videoTranscoder, PostRepository posts, PostMediaRepository mediaRepository,
+			TransactionTemplate workerTransactionTemplate, Clock clock) {
+		return new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository,
+				workerTransactionTemplate, clock);
 	}
 
 	@Bean
@@ -99,10 +99,10 @@ public class WorkerConfig {
 
 	@Bean
 	ReleaseJobHandler releaseJobHandler(MediaStorage storage, CachePurger purger, MediaUrls urls,
-			OriginalStore originals, ProcessJobHandler process, PostRepository posts,
+			OriginalStore originals, ProcessJobHandler process, MediaJobScheduler scheduler, PostRepository posts,
 			PostMediaRepository mediaRepository, TransactionTemplate workerTransactionTemplate, Clock clock,
 			SecureRandom random) {
-		return new ReleaseJobHandler(storage, purger, urls, originals, process, posts, mediaRepository,
+		return new ReleaseJobHandler(storage, purger, urls, originals, process, scheduler, posts, mediaRepository,
 				workerTransactionTemplate, clock, random);
 	}
 

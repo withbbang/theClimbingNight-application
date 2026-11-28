@@ -133,4 +133,26 @@ class QuarantineJobHandlerTest {
 		// then
 		verifyNoInteractions(storage, purger);
 	}
+
+	@Test
+	void 영상은_세_파일을_격리로_옮기고_세_URL의_캐시를_비운다() throws Exception {
+		// given
+		PostMedia video = WorkerFixtures.video(11L, PostMediaStatus.READY, "p/k11");
+		given(mediaRepository.findById(11L)).willReturn(Optional.of(video));
+		given(posts.findById(POST_ID)).willReturn(Optional.of(WorkerFixtures.post(PostStatus.HIDDEN_PENDING)));
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.QUARANTINE, 11L, 0));
+
+		// then
+		InOrder order = inOrder(storage, purger);
+		order.verify(storage).copyPublicToQuarantine("p/k11/v.mp4");
+		order.verify(storage).copyPublicToQuarantine("p/k11/d.webp");
+		order.verify(storage).copyPublicToQuarantine("p/k11/t.webp");
+		order.verify(storage).deletePublic("p/k11/v.mp4");
+		order.verify(storage).deletePublic("p/k11/d.webp");
+		order.verify(storage).deletePublic("p/k11/t.webp");
+		order.verify(purger).purge(List.of("https://m.example/p/k11/v.mp4", "https://m.example/p/k11/d.webp",
+				"https://m.example/p/k11/t.webp"));
+	}
 }

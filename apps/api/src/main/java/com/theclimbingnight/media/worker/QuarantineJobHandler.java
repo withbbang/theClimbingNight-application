@@ -14,7 +14,7 @@ import java.util.List;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 숨긴 글의 공개본을 비공개 버킷 quarantine/으로 옮기고(복사 후 삭제) CDN 캐시를 비운다.
+ * 숨긴 글의 공개본({@link PostMedia#publicKeys()}: 사진 두 개, 영상 세 개)을 비공개 버킷 quarantine/으로 옮기고(복사 후 삭제) CDN 캐시를 비운다.
  * READY가 아닌 사진은 공개본이 실제로 있을 때만 옮긴다. 처리 전 사진은 공개본이 없고, 복원 뒤 RELEASE 전에 다시 숨긴 사진은
  * PROCESSING이지만 예전 공개본이 남아 있다(첫 격리 작업이 돌기 전에 복원했으면). 그새 복원된 글이면 새 키의 공개본을
  * 건드리지 않게 멈춘다.
@@ -50,19 +50,19 @@ public class QuarantineJobHandler implements JobHandler {
 		if (media == null || !postHidden(media.getPostId())) {
 			return;
 		}
-		String display = media.displayKey();
-		String thumb = media.thumbKey();
-		if (media.getStatus() != PostMediaStatus.READY
-				&& !(storage.publicExists(display) || storage.publicExists(thumb))) {
+		List<String> keys = media.publicKeys();
+		if (media.getStatus() != PostMediaStatus.READY && keys.stream().noneMatch(storage::publicExists)) {
 			return;
 		}
-		if (!(storage.quarantineExists(display) && storage.quarantineExists(thumb))) {
-			storage.copyPublicToQuarantine(display);
-			storage.copyPublicToQuarantine(thumb);
+		if (!keys.stream().allMatch(storage::quarantineExists)) {
+			for (String key : keys) {
+				storage.copyPublicToQuarantine(key);
+			}
 		}
-		storage.deletePublic(display);
-		storage.deletePublic(thumb);
-		purger.purge(List.of(urls.publicUrl(display), urls.publicUrl(thumb)));
+		for (String key : keys) {
+			storage.deletePublic(key);
+		}
+		purger.purge(keys.stream().map(urls::publicUrl).toList());
 	}
 
 	private boolean postHidden(long postId) {

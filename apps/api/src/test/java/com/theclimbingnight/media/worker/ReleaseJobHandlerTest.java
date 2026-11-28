@@ -22,6 +22,8 @@ import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.media.MediaProperties;
 import com.theclimbingnight.media.MediaUrls;
 import com.theclimbingnight.media.job.MediaJobKind;
+import com.theclimbingnight.media.job.MediaJobLane;
+import com.theclimbingnight.media.job.MediaJobScheduler;
 import com.theclimbingnight.media.storage.MediaStorage;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
@@ -52,6 +54,8 @@ class ReleaseJobHandlerTest {
 	@Mock MediaStorage storage;
 	@Mock OriginalStore originals;
 	@Mock ImageTranscoder transcoder;
+	@Mock VideoTranscoder videoTranscoder;
+	@Mock MediaJobScheduler scheduler;
 	@Mock PostRepository posts;
 	@Mock PostMediaRepository mediaRepository;
 	@Mock CachePurger purger;
@@ -62,10 +66,10 @@ class ReleaseJobHandlerTest {
 	@BeforeEach
 	void setUp() throws Exception {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-		ProcessJobHandler process = new ProcessJobHandler(storage, originals, transcoder, posts, mediaRepository,
+		ProcessJobHandler process = new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository,
 				WorkerFixtures.tx(), clock);
 		MediaUrls urls = new MediaUrls(new MediaProperties(true, "a", "k", "s", "in", "pub", "https://m.example", null));
-		handler = new ReleaseJobHandler(storage, purger, urls, originals, process, posts, mediaRepository,
+		handler = new ReleaseJobHandler(storage, purger, urls, originals, process, scheduler, posts, mediaRepository,
 				WorkerFixtures.tx(), clock, mock(SecureRandom.class));
 		post = WorkerFixtures.post(PostStatus.PENDING);
 		ReflectionTestUtils.setField(post, "publishedAt", FIRST_PUBLISHED);
@@ -118,7 +122,7 @@ class ReleaseJobHandlerTest {
 		// then
 		verify(storage).putPublic(eq(NEW_KEY + "/d.webp"), any(), eq("image/webp"));
 		verify(storage).putPublic(eq(NEW_KEY + "/t.webp"), any(), eq("image/webp"));
-		verify(originals, never()).save(org.mockito.ArgumentMatchers.anyLong(), any(), any());
+		verify(originals, never()).save(org.mockito.ArgumentMatchers.anyLong(), anyString(), any(), any());
 		verify(storage, never()).openUpload(anyString());
 		verify(storage).deletePublic("p/old/d.webp");
 		verify(storage).deletePublic("p/old/t.webp");
@@ -135,7 +139,7 @@ class ReleaseJobHandlerTest {
 		PostMedia media = givenMedia(PostMediaStatus.PROCESSING, null);
 		given(storage.uploadedSize("uploads/u11.jpg")).willReturn(OptionalLong.of(10));
 		given(storage.openUpload("uploads/u11.jpg")).willReturn(new ByteArrayInputStream(new byte[10]));
-		given(originals.save(eq(11L), any(), eq(NOW))).willReturn("2026/11/11.jpg");
+		given(originals.save(eq(11L), eq("jpg"), any(), eq(NOW))).willReturn("2026/11/11.jpg");
 
 		// when
 		handler.handle(WorkerFixtures.job(MediaJobKind.RELEASE, 11L, 0));
@@ -245,10 +249,10 @@ class ReleaseJobHandlerTest {
 			}
 		};
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-		ProcessJobHandler process = new ProcessJobHandler(storage, originals, transcoder, posts, mediaRepository,
+		ProcessJobHandler process = new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository,
 				WorkerFixtures.tx(), clock);
 		MediaUrls urls = new MediaUrls(new MediaProperties(true, "a", "k", "s", "in", "pub", "https://m.example", null));
-		ReleaseJobHandler multi = new ReleaseJobHandler(storage, purger, urls, originals, process, posts,
+		ReleaseJobHandler multi = new ReleaseJobHandler(storage, purger, urls, originals, process, scheduler, posts,
 				mediaRepository, WorkerFixtures.tx(), clock, counting);
 		List<PostMedia> media = new java.util.ArrayList<>();
 		for (long id = 11; id <= 13; id++) {
@@ -323,6 +327,84 @@ class ReleaseJobHandlerTest {
 
 		// then
 		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.READY);
+		assertThat(post.getStatus()).isEqualTo(PostStatus.VISIBLE);
+	}
+
+	private PostMedia givenVideo(String originalPath) {
+		PostMedia video = WorkerFixtures.video(11L, PostMediaStatus.PROCESSING, "p/old");
+		ReflectionTestUtils.setField(video, "originalPath", originalPath);
+		given(mediaRepository.findById(11L)).willReturn(Optional.of(video));
+		lenient().when(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).thenReturn(List.of(video));
+		return video;
+	}
+
+	@Test
+	void 영상_격리본이_다_있으면_MAIN에서_세_파일을_새_키로_복사한다() throws Exception {
+		// given
+		PostMedia video = givenVideo("2026/11/11.mp4");
+		given(storage.quarantineExists(anyString())).willReturn(true);
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.RELEASE, 11L, 0));
+
+		// then
+		verify(storage).copyQuarantineToPublic("p/old/v.mp4", NEW_KEY + "/v.mp4");
+		verify(storage).copyQuarantineToPublic("p/old/d.webp", NEW_KEY + "/d.webp");
+		verify(storage).copyQuarantineToPublic("p/old/t.webp", NEW_KEY + "/t.webp");
+		verify(storage).deleteQuarantine("p/old/v.mp4");
+		verify(storage).deleteQuarantine("p/old/d.webp");
+		verify(storage).deleteQuarantine("p/old/t.webp");
+		verify(scheduler, never()).queueRelease(any(), any());
+		org.mockito.Mockito.verifyNoInteractions(videoTranscoder);
+		assertThat(video.getPublicKey()).isEqualTo(NEW_KEY);
+		assertThat(video.getStatus()).isEqualTo(PostMediaStatus.READY);
+		assertThat(post.getStatus()).isEqualTo(PostStatus.VISIBLE);
+	}
+
+	@Test
+	void 영상_격리본이_없으면_MAIN은_VIDEO_줄에_복원을_넘기고_끝난다() throws Exception {
+		// given: mp4 격리본만 없다
+		PostMedia video = givenVideo("2026/11/11.mp4");
+		lenient().when(storage.quarantineExists(anyString())).thenReturn(true);
+		lenient().when(storage.quarantineExists("p/old/v.mp4")).thenReturn(false);
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.RELEASE, MediaJobLane.MAIN, 11L, 0));
+
+		// then
+		verify(scheduler).queueRelease(video, MediaJobLane.VIDEO);
+		verify(storage, never()).copyQuarantineToPublic(anyString(), anyString());
+		verify(storage, never()).putPublic(anyString(), any(), anyString());
+		verify(storage, never()).deleteQuarantine(anyString());
+		org.mockito.Mockito.verifyNoInteractions(videoTranscoder, originals);
+		assertThat(video.getStatus()).isEqualTo(PostMediaStatus.PROCESSING);
+		assertThat(video.getPublicKey()).isEqualTo("p/old");
+	}
+
+	@Test
+	void VIDEO_줄의_영상_복원은_격리본을_보지_않고_원본으로_다시_변환한다() throws Exception {
+		// given
+		PostMedia video = givenVideo("2026/11/11.mp4");
+		given(originals.exists("2026/11/11.mp4")).willReturn(true);
+		given(originals.open("2026/11/11.mp4")).willReturn(new ByteArrayInputStream(new byte[10]));
+		given(videoTranscoder.transcode(any(), any()))
+				.willAnswer(inv -> WorkerFixtures.transcodedVideo(inv.getArgument(1, Path.class)));
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.RELEASE, MediaJobLane.VIDEO, 11L, 0));
+
+		// then
+		verify(storage, never()).quarantineExists(anyString());
+		verify(storage).putPublic(eq(NEW_KEY + "/v.mp4"), any(), eq("video/mp4"));
+		verify(storage).putPublic(eq(NEW_KEY + "/d.webp"), any(), eq("image/webp"));
+		verify(storage).putPublic(eq(NEW_KEY + "/t.webp"), any(), eq("image/webp"));
+		verify(storage).deletePublic("p/old/v.mp4");
+		verify(storage).deleteQuarantine("p/old/v.mp4");
+		verify(scheduler, never()).queueRelease(any(), any());
+		org.mockito.Mockito.verifyNoInteractions(transcoder);
+		assertThat(video.getStatus()).isEqualTo(PostMediaStatus.READY);
+		assertThat(video.getPublicKey()).isEqualTo(NEW_KEY);
+		assertThat(video.getDurationMs()).isEqualTo(12345);
 		assertThat(post.getStatus()).isEqualTo(PostStatus.VISIBLE);
 	}
 }
