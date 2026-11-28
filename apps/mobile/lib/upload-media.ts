@@ -49,6 +49,16 @@ async function putOnce(
   }
 }
 
+export interface MediaUploadProgress {
+  sentBytes: number;
+  totalBytes: number;
+  /** 지금 올리는 파일. 1부터. */
+  fileIndex: number;
+  fileCount: number;
+  /** 네이티브가 보낸 바이트 진행률이면 true. 파일 시작·끝·재시도에 맞춰 보내는 값이면 false. */
+  fromBytes: boolean;
+}
+
 /**
  * 하나씩 순서대로 올린다. 파일마다 실패하면 한 번 더 해 보고, 또 실패하면 멈춘다.
  * 진행률은 전체 바이트 기준이고, 재시도하면 그 파일이 보낸 만큼만 0으로 돌아간다.
@@ -56,26 +66,30 @@ async function putOnce(
 export async function uploadMedia(
   uploads: PostUploadResponse[],
   media: PreparedMedia[],
-  onProgress: (sentBytes: number, totalBytes: number) => void,
+  onProgress: (progress: MediaUploadProgress) => void,
 ): Promise<void> {
   if (uploads.length !== media.length) {
     throw media[0] ? failure(media[0]) : new PhotoError('사진을 올리지 못했어요.');
   }
   const total = media.reduce((sum, item) => sum + item.byteSize, 0);
   let done = 0;
-  for (let i = 0; i < media.length; i += 1) {
-    const report = (sent: number) => onProgress(done + sent, total);
+  const fileCount = media.length;
+  for (let i = 0; i < fileCount; i += 1) {
+    const report = (sent: number, fromBytes: boolean) =>
+      onProgress({ sentBytes: done + sent, totalBytes: total, fileIndex: i + 1, fileCount, fromBytes });
+    const onSent = (sent: number) => report(sent, true);
+    report(0, false);
     try {
       try {
-        await putOnce(uploads[i], media[i], report);
+        await putOnce(uploads[i], media[i], onSent);
       } catch {
-        report(0);
-        await putOnce(uploads[i], media[i], report);
+        report(0, false);
+        await putOnce(uploads[i], media[i], onSent);
       }
     } catch {
       throw failure(media[i]);
     }
     done += media[i].byteSize;
-    onProgress(done, total);
+    report(0, false);
   }
 }

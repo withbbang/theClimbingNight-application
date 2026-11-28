@@ -402,7 +402,7 @@ describe('videos', () => {
     jest.mocked(uploadMedia).mockImplementation(
       (_uploads, _media, onProgress) =>
         new Promise<void>(() => {
-          onProgress(3150, 7002);
+          onProgress({ sentBytes: 3150, totalBytes: 7002, fileIndex: 2, fileCount: 3, fromBytes: true });
         }),
     );
     await renderApp('/posts/new');
@@ -419,9 +419,91 @@ describe('videos', () => {
         { contentType: 'image/jpeg', byteSize: 1001, width: 2048, height: 1536 },
       ],
     });
-    expect(screen.getByText('올리는 중 44%')).toBeOnTheScreen();
+    expect(screen.getByText('올리는 중 2/3 · 44%')).toBeOnTheScreen();
     expect(activateKeepAwakeAsync).toHaveBeenCalled();
     expect(Video.activateBackgroundTask).toHaveBeenCalled();
+  });
+
+  it('shows only the file count until byte progress arrives', async () => {
+    // given: 네이티브 바이트 진행률이 아직 오지 않았다.
+    mockServer({ [CREATE]: ok(draft) });
+    pickMedia('pvp');
+    let report = (_: Parameters<Parameters<typeof uploadMedia>[2]>[0]) => {};
+    jest.mocked(uploadMedia).mockImplementation(
+      (_uploads, _media, onProgress) =>
+        new Promise<void>(() => {
+          report = onProgress;
+          onProgress({ sentBytes: 0, totalBytes: 7002, fileIndex: 1, fileCount: 3, fromBytes: false });
+        }),
+    );
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await press('올리기');
+
+    // then
+    expect(screen.getByText('올리는 중 1/3')).toBeOnTheScreen();
+    expect(screen.queryByText(/%/)).toBeNull();
+
+    // when: 바이트 진행률이 온다.
+    await act(async () =>
+      report({ sentBytes: 3150, totalBytes: 7002, fileIndex: 2, fileCount: 3, fromBytes: true }),
+    );
+
+    // then
+    expect(screen.getByText('올리는 중 2/3 · 44%')).toBeOnTheScreen();
+  });
+
+  it('shows the daily limit, not an interruption, when the draft is refused after leaving the app', async () => {
+    // given
+    appState().mockClear();
+    let refuse = () => {};
+    mockServer({
+      [CREATE]: () =>
+        new Promise((resolve) => {
+          refuse = () => resolve(fail(429, 'POST_VIDEO_DAILY_LIMIT', DAILY_LIMIT));
+        }),
+    });
+    pickMedia('v');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await type('본문', '오늘 초록 완등');
+    await press('올리기');
+
+    // when: 앱을 떠났다 돌아오니 서버가 거절했다.
+    await leaveAndReturn();
+    await act(async () => refuse());
+    await flush();
+
+    // then
+    expect(screen.getByText(DAILY_LIMIT)).toBeOnTheScreen();
+    expect(screen.queryByText(INTERRUPTED)).toBeNull();
+    expect(screen.getByLabelText('1번째 영상, 2분 41초')).toBeOnTheScreen();
+    expect(screen.getByDisplayValue('오늘 초록 완등')).toBeOnTheScreen();
+    expect(button('다시 올리기')).toBeNull();
+  });
+
+  it('shows the too-long message, not an interruption, after leaving the app', async () => {
+    // given
+    appState().mockClear();
+    mockServer({});
+    pickMedia('v');
+    let reject = (_: Error) => {};
+    jest.mocked(checkVideoAsset).mockImplementationOnce(
+      () => new Promise<number>((_resolve, fail) => (reject = fail)),
+    );
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await leaveAndReturn();
+    await act(async () => reject(new VideoError(TOO_LONG)));
+    await flush();
+
+    // then
+    expect(screen.getByText(TOO_LONG)).toBeOnTheScreen();
+    expect(screen.queryByText(INTERRUPTED)).toBeNull();
   });
 
   it('says the upload stopped after leaving the app and lets me upload again', async () => {

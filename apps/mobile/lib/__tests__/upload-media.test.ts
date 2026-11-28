@@ -86,7 +86,7 @@ describe('uploadMedia', () => {
     });
   });
 
-  it('reports progress by total bytes', async () => {
+  it('reports progress by total bytes and the file being uploaded', async () => {
     // given
     mockTasks([{ status: 200, sent: [50, 100] }, { status: 200, sent: [450, 900] }]);
     const onProgress = jest.fn();
@@ -94,15 +94,37 @@ describe('uploadMedia', () => {
     // when
     await uploadMedia([upload(1, 'jpg'), upload(2, 'mp4')], [photo, video], onProgress);
 
-    // then: 합계 1000바이트
-    expect(onProgress.mock.calls).toEqual([
-      [50, 1000],
-      [100, 1000],
-      [100, 1000],
-      [550, 1000],
-      [1000, 1000],
-      [1000, 1000],
+    // then: 합계 1000바이트. 파일 시작·끝은 fromBytes false.
+    const p = (sentBytes: number, fileIndex: number, fromBytes: boolean) => ({
+      sentBytes,
+      totalBytes: 1000,
+      fileIndex,
+      fileCount: 2,
+      fromBytes,
+    });
+    expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
+      p(0, 1, false),
+      p(50, 1, true),
+      p(100, 1, true),
+      p(100, 1, false),
+      p(100, 2, false),
+      p(550, 2, true),
+      p(1000, 2, true),
+      p(1000, 2, false),
     ]);
+  });
+
+  it('marks no progress as from bytes when the native side never reports bytes', async () => {
+    // given
+    mockTasks([{ status: 200 }, { status: 200 }]);
+    const onProgress = jest.fn();
+
+    // when
+    await uploadMedia([upload(1, 'jpg'), upload(2, 'mp4')], [photo, video], onProgress);
+
+    // then
+    expect(onProgress.mock.calls.every(([progress]) => !progress.fromBytes)).toBe(true);
+    expect(onProgress.mock.calls.at(-1)?.[0]).toMatchObject({ sentBytes: 1000, fileIndex: 2 });
   });
 
   it('retries a failed file once and keeps the other files bytes on retry', async () => {
@@ -114,10 +136,11 @@ describe('uploadMedia', () => {
     await uploadMedia([upload(1, 'jpg'), upload(2, 'mp4')], [photo, video], onProgress);
 
     // then
+    const sent = onProgress.mock.calls.map(([progress]) => progress.sentBytes);
     expect(calls).toHaveLength(3);
-    expect(onProgress.mock.calls).toContainEqual([100, 1000]);
-    expect(onProgress.mock.calls.at(-1)).toEqual([1000, 1000]);
-    expect(Math.min(...onProgress.mock.calls.slice(1).map(([sent]) => sent))).toBe(100);
+    expect(sent).toContain(100);
+    expect(sent.at(-1)).toBe(1000);
+    expect(Math.min(...sent.slice(1))).toBe(100);
   });
 
   it('treats a 403 response as a failure and retries', async () => {

@@ -17,12 +17,18 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FadeInItem } from '@/components/ui/FadeInItem';
 import { Screen } from '@/components/ui/Screen';
 import { useBackgrounded } from '@/hooks/use-backgrounded';
-import { useCreatePost } from '@/hooks/use-create-post';
+import { useCreatePost, type UploadProgress } from '@/hooks/use-create-post';
 import { useLeft } from '@/hooks/use-left';
 import { useTheme } from '@/hooks/use-theme';
 import { createErrorMessage } from '@/lib/error-message';
 import { keepWorking } from '@/lib/keep-working';
-import { MAX_VIDEOS, checkVideoAsset, discardVideoFiles, prepareVideo } from '@/lib/prepare-video';
+import {
+  MAX_VIDEOS,
+  VIDEO_PREPARE_FAILED,
+  checkVideoAsset,
+  discardVideoFiles,
+  prepareVideo,
+} from '@/lib/prepare-video';
 import type { PreparedMedia } from '@/lib/upload-media';
 import { PhotoError, preparePhoto } from '@/lib/upload-photos';
 import { VideoError } from '@/lib/video-error';
@@ -45,6 +51,23 @@ interface PrepareProgress {
 
 function isVideo(asset: ImagePickerAsset) {
   return asset.type === 'video' || (asset.mimeType?.startsWith('video/') ?? false);
+}
+
+/** 앱을 떠나서 멈췄을 수 있는 실패. 3분 초과·크기 초과·사진 오류는 그 문구를 그대로 보인다. */
+function mayBeStopped(error: unknown) {
+  if (error instanceof PhotoError) {
+    return false;
+  }
+  return !(error instanceof VideoError) || error.message === VIDEO_PREPARE_FAILED;
+}
+
+/** "올리는 중 1/3", 바이트 진행률을 받은 뒤에는 "올리는 중 1/3 · 45%". */
+function uploadLabel(progress: UploadProgress) {
+  const files = `올리는 중 ${progress.fileIndex}/${progress.fileCount}`;
+  if (!progress.hasByteProgress) {
+    return files;
+  }
+  return `${files} · ${Math.floor((progress.sentBytes / Math.max(1, progress.totalBytes)) * 100)}%`;
 }
 
 function discard(items: PreparedMedia[]) {
@@ -177,7 +200,7 @@ function NewPostForm() {
           // 화면을 떠나서 멈춘 것이다. 실패 문구를 보이지 않는다.
           return null;
         }
-        if (backgrounded.current) {
+        if (backgrounded.current && mayBeStopped(error)) {
           // 앱을 떠나서 멈췄다. 남은 것도 다시 고르게 한다.
           return INTERRUPTED;
         }
@@ -261,9 +284,7 @@ function NewPostForm() {
       </FadeInItem>
       {create.progress ? (
         <MediaProgress
-          label={`올리는 중 ${Math.floor(
-            (create.progress.sentBytes / Math.max(1, create.progress.totalBytes)) * 100,
-          )}%`}
+          label={uploadLabel(create.progress)}
           ratio={create.progress.sentBytes / Math.max(1, create.progress.totalBytes)}
         />
       ) : null}

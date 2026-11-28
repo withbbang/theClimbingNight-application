@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Video } from 'react-native-compressor';
 
 import { useCreatePost } from '@/hooks/use-create-post';
+import { ApiError } from '@/lib/api-error';
 import { createDraft, publishPost } from '@/lib/post-api';
 import type { PreparedVideo } from '@/lib/prepare-video';
 import { uploadMedia } from '@/lib/upload-media';
@@ -89,8 +90,8 @@ it('publishes after every upload succeeds', async () => {
   const order: string[] = [];
   jest.mocked(uploadMedia).mockImplementation(async (_uploads, _photos, onProgress) => {
     order.push('upload');
-    onProgress(1001, 2003);
-    onProgress(2003, 2003);
+    onProgress({ sentBytes: 1001, totalBytes: 2003, fileIndex: 1, fileCount: 2, fromBytes: false });
+    onProgress({ sentBytes: 2003, totalBytes: 2003, fileIndex: 2, fileCount: 2, fromBytes: false });
   });
   jest.mocked(publishPost).mockImplementation(async () => {
     order.push('publish');
@@ -145,13 +146,14 @@ it('sends once when submit is pressed twice in a row', async () => {
   expect(createDraft).toHaveBeenCalledTimes(1);
 });
 
-it('shows how many bytes are up while uploading', async () => {
-  // given: 절반쯤 올린 뒤에 멈춰 있다.
+it('shows which file and how many bytes are up while uploading', async () => {
+  // given: 첫 파일 바이트 진행률을 받은 뒤 둘째 파일로 넘어가 멈춰 있다.
   let finish = () => {};
   jest.mocked(uploadMedia).mockImplementation(
     (_uploads, _photos, onProgress) =>
       new Promise<void>((resolve) => {
-        onProgress(900, 2003);
+        onProgress({ sentBytes: 900, totalBytes: 2003, fileIndex: 1, fileCount: 2, fromBytes: true });
+        onProgress({ sentBytes: 1001, totalBytes: 2003, fileIndex: 2, fileCount: 2, fromBytes: false });
         finish = resolve;
       }),
   );
@@ -164,7 +166,15 @@ it('shows how many bytes are up while uploading', async () => {
   });
 
   // then
-  expect(result.current.progress).toEqual({ phase: 'upload', sentBytes: 900, totalBytes: 2003 });
+  // then: 파일 경계 값이 와도 바이트 진행률을 받았다는 표시는 남는다.
+  expect(result.current.progress).toEqual({
+    phase: 'upload',
+    sentBytes: 1001,
+    totalBytes: 2003,
+    fileIndex: 2,
+    fileCount: 2,
+    hasByteProgress: true,
+  });
   await act(async () => {
     finish();
     await sending;
@@ -262,6 +272,43 @@ it('says the upload was interrupted when it fails after the app went to the back
   // then
   expect(result.current.interrupted).toBe(true);
   expect(publishPost).not.toHaveBeenCalled();
+});
+
+it('shows the server error, not an interruption, when the draft is refused after leaving the app', async () => {
+  // given
+  const listen = jest.mocked(AppState.addEventListener);
+  listen.mockClear();
+  let refuse = () => {};
+  jest.mocked(createDraft).mockImplementation(
+    () =>
+      new Promise((_resolve, reject) => {
+        refuse = () =>
+          reject(
+            new ApiError(
+              'POST_VIDEO_DAILY_LIMIT',
+              '오늘은 영상을 더 올릴 수 없어요. 내일 다시 올려 주세요.',
+              429,
+            ),
+          );
+      }),
+  );
+  const { result } = await setup();
+  let sending: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    sending = result.current.submit([video], '');
+  });
+
+  // when
+  await act(async () => {
+    listen.mock.calls.forEach(([type, on]) => type === 'change' && on('background'));
+    listen.mock.calls.forEach(([type, on]) => type === 'change' && on('active'));
+    refuse();
+    await sending;
+  });
+
+  // then
+  expect(result.current.interrupted).toBe(false);
+  expect(result.current.error?.message).toBe('오늘은 영상을 더 올릴 수 없어요. 내일 다시 올려 주세요.');
 });
 
 it('does not call a plain failure an interruption', async () => {

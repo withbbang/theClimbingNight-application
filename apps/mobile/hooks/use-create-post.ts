@@ -15,6 +15,11 @@ export interface UploadProgress {
   phase: 'upload';
   sentBytes: number;
   totalBytes: number;
+  /** 지금 올리는 파일. 1부터. */
+  fileIndex: number;
+  fileCount: number;
+  /** 네이티브 바이트 진행률을 한 번이라도 받았다. 못 받았으면 %를 보이지 않는다. */
+  hasByteProgress: boolean;
 }
 
 interface NewPost {
@@ -44,15 +49,36 @@ export function useCreatePost() {
       setInterrupted(false);
       backgrounded.current = false;
       const totalBytes = media.reduce((sum, item) => sum + item.byteSize, 0);
-      setProgress({ phase: 'upload', sentBytes: 0, totalBytes });
+      const fileCount = media.length;
+      let hasByteProgress = false;
+      setProgress({
+        phase: 'upload',
+        sentBytes: 0,
+        totalBytes,
+        fileIndex: 1,
+        fileCount,
+        hasByteProgress,
+      });
       const release = keepWorking('create-post', {
         background: media.some((item) => item.kind === 'video'),
       });
+      // 앱을 떠나서 멈출 수 있는 단계. 서버가 답한 오류는 그 문구를 그대로 보인다.
+      let stage: 'draft' | 'upload' | 'publish' = 'draft';
       try {
         const draft = await createDraft(media.map(spec));
-        await uploadMedia(draft.uploads, media, (sentBytes, total) =>
-          setProgress({ phase: 'upload', sentBytes, totalBytes: total }),
-        );
+        stage = 'upload';
+        await uploadMedia(draft.uploads, media, (update) => {
+          hasByteProgress ||= update.fromBytes;
+          setProgress({
+            phase: 'upload',
+            sentBytes: update.sentBytes,
+            totalBytes: update.totalBytes,
+            fileIndex: update.fileIndex,
+            fileCount: update.fileCount,
+            hasByteProgress,
+          });
+        });
+        stage = 'publish';
         try {
           return await publishPost(draft.postId, body);
         } catch (error) {
@@ -60,7 +86,8 @@ export function useCreatePost() {
           throw error;
         }
       } catch (error) {
-        setInterrupted(backgrounded.current);
+        const stoppable = stage === 'upload' || (stage === 'draft' && isDisconnected(error));
+        setInterrupted(backgrounded.current && stoppable);
         throw error;
       } finally {
         release();
