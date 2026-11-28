@@ -74,7 +74,7 @@ public class PostCommandService {
 		for (int i = 0; i < specs.size(); i++) {
 			PostMediaSpec spec = specs.get(i);
 			PostMedia m = PostMedia.image(post.getId(), i, "uploads/" + randomHex() + ".jpg", "p/" + randomHex());
-			m.declare(spec.width(), spec.height(), spec.byteSize());
+			m.declare(spec.width(), spec.height(), spec.byteSize(), null);
 			media.add(m);
 		}
 		mediaRepository.saveAll(media);

@@ -50,7 +50,7 @@ class MediaJobRepositoryTest {
 		queue(MediaJobKind.DELETE_MEDIA, 5, NOW.plusSeconds(1));
 
 		// when
-		List<Long> ids = jobs.findClaimable(NOW, PageRequest.of(0, 10));
+		List<Long> ids = jobs.findClaimable(NOW, MediaJobLane.MAIN, PageRequest.of(0, 10));
 
 		// then
 		assertThat(ids).containsExactly(quarantine.getId(), process.getId(), process2.getId(), purge.getId());
@@ -257,5 +257,38 @@ class MediaJobRepositoryTest {
 
 		// then
 		assertThat(failed).isEmpty();
+	}
+
+	@Test
+	void findClaimableFiltersLane() {
+		MediaJob main = jobs.saveAndFlush(MediaJob.queue(MediaJobKind.PROCESS, MediaTargetType.POST_MEDIA,
+				MediaJobLane.MAIN, 1, NOW));
+		MediaJob video = jobs.saveAndFlush(MediaJob.queue(MediaJobKind.PROCESS, MediaTargetType.POST_MEDIA,
+				MediaJobLane.VIDEO, 2, NOW));
+
+		assertThat(jobs.findClaimable(NOW, MediaJobLane.MAIN, PageRequest.of(0, 10))).containsExactly(main.getId());
+		assertThat(jobs.findClaimable(NOW, MediaJobLane.VIDEO, PageRequest.of(0, 10)))
+				.containsExactly(video.getId());
+	}
+
+	@Test
+	void requeueWithoutAttemptKeepsAttempts() {
+		MediaJob job = queue(MediaJobKind.PROCESS, 1, NOW);
+		jobs.claim(job.getId(), NOW);
+		MediaJob running = reload(job);
+		running.retryAt(NOW, "x");
+		jobs.saveAndFlush(running);
+		jobs.claim(job.getId(), NOW);
+		MediaJob again = reload(job);
+		assertThat(again.getAttempts()).isEqualTo(1);
+		assertThat(again.getStatus()).isEqualTo(MediaJobStatus.RUNNING);
+
+		again.requeueWithoutAttempt();
+		jobs.saveAndFlush(again);
+
+		MediaJob read = reload(job);
+		assertThat(read.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
+		assertThat(read.getAttempts()).isEqualTo(1);
+		assertThat(read.getLockedAt()).isNull();
 	}
 }

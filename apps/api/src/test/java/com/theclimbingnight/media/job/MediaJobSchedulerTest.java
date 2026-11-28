@@ -102,7 +102,7 @@ class MediaJobSchedulerTest {
 		for (long id : new long[] { 11L, 12L }) {
 			PostMedia m = PostMedia.image(POST_ID, (int) id, "uploads/u" + id + ".jpg", "p/k" + id);
 			ReflectionTestUtils.setField(m, "id", id);
-			m.markReady("2026/11/" + id + ".jpg", 1080, 810, 1234L);
+			m.markReady("2026/11/" + id + ".jpg", 1080, 810, 1234L, null);
 			media.add(m);
 		}
 		given(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).willReturn(media);
@@ -130,5 +130,36 @@ class MediaJobSchedulerTest {
 		verify(jobs).save(job.capture());
 		assertThat(job.getValue()).extracting(MediaJob::getKind, MediaJob::getTargetType, MediaJob::getTargetId)
 				.containsExactly(MediaJobKind.QUARANTINE, MediaTargetType.PROFILE_IMAGE, 31L);
+	}
+
+	@Test
+	void videoProcessGoesToVideoLane() {
+		PostMedia photo = PostMedia.image(POST_ID, 0, "uploads/a.jpg", "p/a");
+		ReflectionTestUtils.setField(photo, "id", 11L);
+		PostMedia video = PostMedia.video(POST_ID, 1, "uploads/b.mp4", "p/b");
+		ReflectionTestUtils.setField(video, "id", 12L);
+
+		scheduler.enqueueProcess(List.of(photo, video));
+
+		assertThat(saved()).extracting(MediaJob::getTargetId, MediaJob::getLane)
+				.containsExactly(tuple(11L, MediaJobLane.MAIN), tuple(12L, MediaJobLane.VIDEO));
+	}
+
+	@Test
+	void videoCleanupJobsStayMain() {
+		PostMedia video = PostMedia.video(POST_ID, 0, "uploads/b.mp4", "p/b");
+		ReflectionTestUtils.setField(video, "id", 12L);
+		given(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).willReturn(List.of(video));
+
+		scheduler.onPostHidden(post);
+		scheduler.onPostRemoved(post);
+		scheduler.onPostRestored(post);
+
+		ArgumentCaptor<List<MediaJob>> captor = ArgumentCaptor.forClass(List.class);
+		verify(jobs, org.mockito.Mockito.times(3)).saveAll(captor.capture());
+		List<MediaJob> all = captor.getAllValues().stream().flatMap(List::stream).toList();
+		assertThat(all).extracting(MediaJob::getKind).containsExactlyInAnyOrder(MediaJobKind.QUARANTINE,
+				MediaJobKind.DELETE_MEDIA, MediaJobKind.PURGE_ORIGINAL, MediaJobKind.RELEASE);
+		assertThat(all).extracting(MediaJob::getLane).containsOnly(MediaJobLane.MAIN);
 	}
 }

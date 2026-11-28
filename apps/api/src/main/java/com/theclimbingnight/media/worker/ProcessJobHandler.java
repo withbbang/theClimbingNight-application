@@ -168,7 +168,7 @@ public class ProcessJobHandler implements JobHandler {
 		if (!isPending(post)) {
 			return false;
 		}
-		media.markReady(originalPath, image.width(), image.height(), byteSize);
+		media.markReady(originalPath, image.width(), image.height(), byteSize, null);
 		media.movePublicKey(publicKey);
 		markVisibleIfAllReady(post, mediaRepository, clock);
 		return true;

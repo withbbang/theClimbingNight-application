@@ -494,7 +494,7 @@ class ModerationServiceTest {
 		ReflectionTestUtils.setField(post, "status", PostStatus.HIDDEN_PENDING);
 		given(posts.findAllById(List.of(POST_ID))).willReturn(List.of(post));
 		PostMedia ready = media(11L, 0);
-		ready.markReady("2026/11/11.jpg", 800, 600, 1000L);
+		ready.markReady("2026/11/11.jpg", 800, 600, 1000L, null);
 		PostMedia processing = media(12L, 1);
 		given(mediaRepository.findAllByPostIdInOrderBySortOrder(List.of(POST_ID))).willReturn(List.of(ready, processing));
 		User target = user(9L, "대상");
@@ -550,7 +550,7 @@ class ModerationServiceTest {
 		ReflectionTestUtils.setField(post, "status", PostStatus.VISIBLE);
 		given(posts.findAllById(List.of(POST_ID))).willReturn(List.of(post));
 		PostMedia ready = media(11L, 0);
-		ready.markReady("2026/11/11.jpg", 800, 600, 1000L);
+		ready.markReady("2026/11/11.jpg", 800, 600, 1000L, null);
 		given(mediaRepository.findAllByPostIdInOrderBySortOrder(List.of(POST_ID))).willReturn(List.of(ready));
 		given(users.findAllById(anyCollection())).willReturn(List.of(user(AUTHOR, "작성자")));
 
@@ -576,9 +576,9 @@ class ModerationServiceTest {
 		PostMedia requarantined = media(11L, 0);
 		requarantined.markProcessing();
 		PostMedia notYet = media(12L, 1);
-		notYet.markReady("2026/11/12.jpg", 800, 600, 1000L);
+		notYet.markReady("2026/11/12.jpg", 800, 600, 1000L, null);
 		PostMedia gone = media(13L, 2);
-		gone.markReady("2026/11/13.jpg", 800, 600, 1000L);
+		gone.markReady("2026/11/13.jpg", 800, 600, 1000L, null);
 		given(mediaRepository.findAllByPostIdInOrderBySortOrder(List.of(POST_ID)))
 				.willReturn(List.of(requarantined, notYet, gone));
 		given(users.findAllById(anyCollection())).willReturn(List.of(user(AUTHOR, "작성자")));
@@ -761,7 +761,7 @@ class ModerationServiceTest {
 		gone.softDelete(NOW);
 		given(posts.findAllById(List.of(POST_ID, 51L))).willReturn(List.of(post, gone));
 		PostMedia ready = media(11L, 0);
-		ready.markReady("2026/11/11.jpg", 800, 600, 1000L);
+		ready.markReady("2026/11/11.jpg", 800, 600, 1000L, null);
 		given(mediaRepository.findAllByPostIdInOrderBySortOrder(List.of(POST_ID, 51L))).willReturn(List.of(ready));
 		given(users.findAllById(anyCollection())).willReturn(List.of(user(AUTHOR, "작성자")));
 		given(avatars.of(anyCollection())).willReturn(Map.of(AUTHOR,

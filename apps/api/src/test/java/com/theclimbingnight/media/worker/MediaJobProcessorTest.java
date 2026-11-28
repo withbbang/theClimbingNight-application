@@ -70,7 +70,7 @@ class MediaJobProcessorTest {
 	}
 
 	private MediaJob givenClaimed(MediaJob job) {
-		given(jobs.findClaimable(NOW, PageRequest.of(0, 1))).willReturn(List.of(job.getId()));
+		given(jobs.findClaimable(NOW, com.theclimbingnight.media.job.MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of(job.getId()));
 		given(jobs.claim(job.getId(), NOW)).willReturn(1);
 		given(jobs.findById(job.getId())).willReturn(Optional.of(job));
 		return job;
@@ -79,7 +79,7 @@ class MediaJobProcessorTest {
 	@Test
 	void 할_작업이_없으면_false다() {
 		// given
-		given(jobs.findClaimable(NOW, PageRequest.of(0, 1))).willReturn(List.of());
+		given(jobs.findClaimable(NOW, com.theclimbingnight.media.job.MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of());
 
 		// when / then
 		assertThat(processor.runNext()).isFalse();
@@ -103,7 +103,7 @@ class MediaJobProcessorTest {
 	@Test
 	void 남이_먼저_가져간_작업은_처리하지_않는다() throws Exception {
 		// given
-		given(jobs.findClaimable(NOW, PageRequest.of(0, 1))).willReturn(List.of(900L));
+		given(jobs.findClaimable(NOW, com.theclimbingnight.media.job.MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of(900L));
 		given(jobs.claim(900L, NOW)).willReturn(0);
 
 		// when

@@ -145,7 +145,7 @@ class FeedFlowIntegrationTest {
 		process.markDone();
 		mediaJobRepository.save(process);
 		PostMedia media = postMediaRepository.findById(mediaId).orElseThrow();
-		media.markReady("2030/03/" + mediaId + ".jpg", 1080, 810, 120_000L);
+		media.markReady("2030/03/" + mediaId + ".jpg", 1080, 810, 120_000L, null);
 		postMediaRepository.save(media);
 		Post published = postRepository.findById(postId).orElseThrow();
 		published.markVisible(Instant.now());

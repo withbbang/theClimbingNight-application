@@ -1,6 +1,7 @@
 package com.theclimbingnight.media.worker;
 
 import com.theclimbingnight.feed.entity.Post;
+import com.theclimbingnight.media.job.MediaJobLane;
 import com.theclimbingnight.feed.repository.PostMediaRepository;
 import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.media.job.MediaJob;
@@ -68,7 +69,7 @@ public class MediaJobProcessor {
 	/** 작업을 하나 가져가려 했으면 true(남이 먼저 가져갔어도), 할 작업이 없으면 false. */
 	public boolean runNext() {
 		Instant now = clock.instant();
-		List<Long> ids = tx.execute(s -> jobs.findClaimable(now, ONE));
+		List<Long> ids = tx.execute(s -> jobs.findClaimable(now, MediaJobLane.MAIN, ONE));
 		if (ids == null || ids.isEmpty()) {
 			return false;
 		}

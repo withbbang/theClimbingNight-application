@@ -58,6 +58,10 @@ public class MediaJob extends BaseTimeEntity {
 	@Column(name = "locked_at")
 	private Instant lockedAt;
 
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 8)
+	private MediaJobLane lane;
+
 	@Column(name = "last_error", length = MAX_ERROR_LENGTH)
 	private String lastError;
 
@@ -66,14 +70,26 @@ public class MediaJob extends BaseTimeEntity {
 	}
 
 	public static MediaJob queue(MediaJobKind kind, MediaTargetType type, long targetId, Instant now) {
+		return queue(kind, type, MediaJobLane.MAIN, targetId, now);
+	}
+
+	public static MediaJob queue(MediaJobKind kind, MediaTargetType type, MediaJobLane lane, long targetId,
+			Instant now) {
 		MediaJob job = new MediaJob();
 		job.kind = kind;
 		job.priority = kind.priority();
 		job.targetType = type;
+		job.lane = lane;
 		job.targetId = targetId;
 		job.status = MediaJobStatus.QUEUED;
 		job.nextRunAt = now;
 		return job;
+	}
+
+	/** 종료 신호로 중단된 작업을 시도 횟수 그대로 다시 줄에 세운다. */
+	public void requeueWithoutAttempt() {
+		this.status = MediaJobStatus.QUEUED;
+		this.lockedAt = null;
 	}
 
 	public void markDone() {

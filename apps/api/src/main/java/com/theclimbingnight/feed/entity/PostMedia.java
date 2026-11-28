@@ -9,6 +9,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.List;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -21,6 +22,7 @@ public class PostMedia extends BaseTimeEntity {
 
 	public static final String DISPLAY_SUFFIX = "/d.webp";
 	public static final String THUMB_SUFFIX = "/t.webp";
+	public static final String VIDEO_SUFFIX = "/v.mp4";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -57,6 +59,9 @@ public class PostMedia extends BaseTimeEntity {
 	@Column(name = "byte_size")
 	private Long byteSize;
 
+	@Column(name = "duration_ms")
+	private Integer durationMs;
+
 	public static PostMedia image(long postId, int sortOrder, String uploadKey, String publicKey) {
 		PostMedia media = new PostMedia();
 		media.postId = postId;
@@ -68,11 +73,28 @@ public class PostMedia extends BaseTimeEntity {
 		return media;
 	}
 
+	public static PostMedia video(long postId, int sortOrder, String uploadKey, String publicKey) {
+		PostMedia media = image(postId, sortOrder, uploadKey, publicKey);
+		media.type = MediaType.VIDEO;
+		return media;
+	}
+
 	/** 업로드 전에 앱이 알린 크기. 게시할 때 실제 업로드 크기와 맞춰 본다. */
-	public void declare(int width, int height, long byteSize) {
+	public void declare(int width, int height, long byteSize, Integer durationMs) {
 		this.width = width;
 		this.height = height;
 		this.byteSize = byteSize;
+		this.durationMs = durationMs;
+	}
+
+	public String videoKey() {
+		return publicKey + VIDEO_SUFFIX;
+	}
+
+	/** 공개 폴더에 올라가는 모든 키. 영상이면 변환본 mp4가 맨 앞이다. */
+	public List<String> publicKeys() {
+		return type == MediaType.VIDEO ? List.of(videoKey(), displayKey(), thumbKey())
+				: List.of(displayKey(), thumbKey());
 	}
 
 	public String displayKey() {
@@ -87,12 +109,13 @@ public class PostMedia extends BaseTimeEntity {
 		this.status = PostMediaStatus.PROCESSING;
 	}
 
-	public void markReady(String originalPath, int width, int height, long byteSize) {
+	public void markReady(String originalPath, int width, int height, long byteSize, Integer durationMs) {
 		this.status = PostMediaStatus.READY;
 		this.originalPath = originalPath;
 		this.width = width;
 		this.height = height;
 		this.byteSize = byteSize;
+		this.durationMs = durationMs;
 	}
 
 	public void markFailed() {

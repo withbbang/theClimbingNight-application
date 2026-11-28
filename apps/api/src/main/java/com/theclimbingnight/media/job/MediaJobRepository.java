@@ -14,13 +14,14 @@ public interface MediaJobRepository extends JpaRepository<MediaJob, Long> {
 	/** 지금 실행할 수 있는 작업 id. 우선순위(작을수록 먼저)·id 순. */
 	@Query("""
 			select j.id from MediaJob j
-			where j.status = com.theclimbingnight.media.job.MediaJobStatus.QUEUED and j.nextRunAt <= :now
+			where j.status = com.theclimbingnight.media.job.MediaJobStatus.QUEUED and j.lane = :lane
+			  and j.nextRunAt <= :now
 			order by j.priority asc, j.id asc
 			""")
-	List<Long> findClaimable(@Param("now") Instant now, Pageable one);
+	List<Long> findClaimable(@Param("now") Instant now, @Param("lane") MediaJobLane lane, Pageable one);
 
 	/** QUEUED일 때만 RUNNING으로 바꾼다. 가져갔으면 1, 이미 누가 가져갔거나 취소됐으면 0. */
-	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Modifying(flushAutomatically = true)
 	@Query("""
 			update MediaJob j set j.status = com.theclimbingnight.media.job.MediaJobStatus.RUNNING,
 			       j.lockedAt = :now, j.updatedAt = :now
@@ -29,7 +30,7 @@ public interface MediaJobRepository extends JpaRepository<MediaJob, Long> {
 	int claim(@Param("id") long id, @Param("now") Instant now);
 
 	/** lockedBefore보다 먼저 잠긴 RUNNING 작업을 QUEUED로 되돌리고 시도 횟수를 늘린다. */
-	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Modifying(flushAutomatically = true)
 	@Query("""
 			update MediaJob j set j.status = com.theclimbingnight.media.job.MediaJobStatus.QUEUED,
 			       j.attempts = j.attempts + 1, j.lockedAt = null

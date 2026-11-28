@@ -1,5 +1,6 @@
 package com.theclimbingnight.media.job;
 
+import com.theclimbingnight.feed.entity.MediaType;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
 import com.theclimbingnight.feed.entity.PostMediaStatus;
@@ -30,7 +31,14 @@ public class MediaJobScheduler {
 
 	public void enqueueProcess(List<PostMedia> media) {
 		Instant now = clock.instant();
-		jobs.saveAll(media.stream().map(m -> MediaJob.queue(MediaJobKind.PROCESS, m.getId(), now)).toList());
+		jobs.saveAll(media.stream().map(m -> MediaJob.queue(MediaJobKind.PROCESS, MediaTargetType.POST_MEDIA,
+				m.getType() == MediaType.VIDEO ? MediaJobLane.VIDEO : MediaJobLane.MAIN, m.getId(), now)).toList());
+	}
+
+	/** 공개 작업을 지정한 줄에 넣는다. 영상 글을 복원할 때 RELEASE가 변환을 다시 하면 VIDEO 줄로 넣는다. */
+	public void queueRelease(PostMedia media, MediaJobLane lane) {
+		jobs.save(MediaJob.queue(MediaJobKind.RELEASE, MediaTargetType.POST_MEDIA, lane, media.getId(),
+				clock.instant()));
 	}
 
 	/** 삭제: 공개 사본은 바로 지우고 NAS 원본은 30일 뒤 지운다. */
