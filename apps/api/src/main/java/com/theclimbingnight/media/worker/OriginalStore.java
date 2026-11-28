@@ -8,9 +8,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
+import java.util.regex.Pattern;
 
 /**
- * NAS의 원본 사진 폴더. DB에는 루트 기준 상대 경로 {@code yyyy/MM/{postMediaId}.jpg}만 둔다. 프로필 사진은 파일 이름이
+ * NAS의 원본 사진·영상 폴더. DB에는 루트 기준 상대 경로 {@code yyyy/MM/{postMediaId}.jpg}(영상은 {@code .mp4})만 둔다. 프로필 사진은 파일 이름이
  * 게시물 사진과 겹치지 않게 {@code profile/yyyy/MM/{profileImageId}.jpg}에 둔다.
  * 상대 경로가 루트 밖을 가리키면({@code ..}, 절대 경로) 거부한다.
  */
@@ -20,15 +21,28 @@ public class OriginalStore {
 
 	private static final String PROFILE_DIR = "profile/";
 
+	private static final Pattern EXTENSION = Pattern.compile("[a-z0-9]{1,8}");
+
 	private final Path root;
 
 	public OriginalStore(Path root) {
 		this.root = root.toAbsolutePath().normalize();
 	}
 
-	/** 같은 폴더의 임시 파일에 다 쓴 뒤 옮겨서, 중간에 끊겨도 반쯤 쓴 원본이 남지 않게 한다. */
+	/** 사진 원본. {@code save(mediaId, "jpg", in, now)}와 같다. */
 	public String save(long mediaId, InputStream in, Instant now) throws IOException {
-		return write(MONTH_DIR.format(now) + "/" + mediaId + ".jpg", mediaId, in);
+		return save(mediaId, "jpg", in, now);
+	}
+
+	/**
+	 * {@code yyyy/MM/{mediaId}.{extension}}에 저장한다(영상은 "mp4"). 같은 폴더의 임시 파일에 다 쓴 뒤 옮겨서, 중간에 끊겨도
+	 * 반쯤 쓴 원본이 남지 않게 한다. 확장자는 영문 소문자·숫자만 받는다.
+	 */
+	public String save(long mediaId, String extension, InputStream in, Instant now) throws IOException {
+		if (extension == null || !EXTENSION.matcher(extension).matches()) {
+			throw new IllegalArgumentException("원본 확장자 형식 오류");
+		}
+		return write(MONTH_DIR.format(now) + "/" + mediaId + "." + extension, mediaId, in);
 	}
 
 	/** {@link #save}와 같이 임시 파일에 쓴 뒤 옮긴다. */

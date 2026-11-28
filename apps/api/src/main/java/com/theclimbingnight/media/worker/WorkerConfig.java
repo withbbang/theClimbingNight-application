@@ -13,6 +13,8 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
@@ -31,6 +33,7 @@ import org.springframework.web.client.RestClient;
 @EnableConfigurationProperties(WorkerProperties.class)
 public class WorkerConfig {
 
+	private static final Logger log = LoggerFactory.getLogger(WorkerConfig.class);
 	private static final Duration PURGE_TIMEOUT = Duration.ofSeconds(5);
 
 	@Bean
@@ -46,6 +49,15 @@ public class WorkerConfig {
 	@Bean
 	ImageTranscoder imageTranscoder(ProcessRunner runner, WorkerProperties properties) {
 		return new ImageTranscoder(runner, properties.ffmpegTimeout());
+	}
+
+	/** 뜰 때 VAAPI 시험 인코딩을 한 번 해 보고, 되면 하드웨어로 인코딩한다. */
+	@Bean
+	VideoTranscoder videoTranscoder(ProcessRunner runner, WorkerProperties properties) {
+		boolean vaapi = VaapiProbe.available(runner, properties.vaapiDevice());
+		log.info("영상 인코딩: {} (VAAPI 장치 {})", vaapi ? "VAAPI 하드웨어" : "소프트웨어(libx264)",
+				properties.vaapiDevice());
+		return new VideoTranscoder(runner, properties.ffmpegTimeout(), vaapi, properties.vaapiDevice());
 	}
 
 	@Bean

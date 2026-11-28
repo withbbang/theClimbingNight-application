@@ -103,4 +103,22 @@ class OriginalStoreTest {
 			assertThat(files).hasSize(1);
 		}
 	}
+
+	@Test
+	void 영상_원본은_mp4_확장자로_연_월_폴더에_저장한다() throws Exception {
+		// when
+		String path = store().save(13L, "mp4", new ByteArrayInputStream(new byte[] {9}),
+				Instant.parse("2026-11-26T12:00:00Z"));
+
+		// then
+		assertThat(path).isEqualTo("2026/11/13.mp4");
+		assertThat(Files.readAllBytes(root.resolve("2026/11/13.mp4"))).containsExactly(9);
+	}
+
+	@Test
+	void 확장자에_경로_문자가_들어가면_거부한다() {
+		// when / then
+		assertThatThrownBy(() -> store().save(13L, "mp4/../../x", new ByteArrayInputStream(new byte[] {9}),
+				Instant.parse("2026-11-26T12:00:00Z"))).isInstanceOf(IllegalArgumentException.class);
+	}
 }

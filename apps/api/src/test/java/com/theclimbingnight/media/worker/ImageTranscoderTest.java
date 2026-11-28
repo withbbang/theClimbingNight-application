@@ -143,4 +143,44 @@ class ImageTranscoderTest {
 		assertThat(image.large()).isEqualTo(workDir.resolve("l.webp"));
 		assertThat(image.small()).isEqualTo(workDir.resolve("s.webp"));
 	}
+
+	@Test
+	void 영상_포스터는_지정한_시점의_프레임을_mov_입력으로_읽어_1080과_480_WebP로_만든다() throws Exception {
+		// given
+		givenRunnerSucceeds();
+		Path video = workDir.resolve("v.mp4");
+
+		// when
+		TranscodedImage image = transcoder.posterFrames(video, 0.6, workDir);
+
+		// then
+		List<List<String>> commands = commands();
+		List<String> display = commands.get(0);
+		List<String> thumb = commands.get(1);
+		for (List<String> command : List.of(display, thumb)) {
+			assertThat(command).containsSequence("-protocol_whitelist", "file", "-ss", "0.6", "-f", "mov", "-i",
+					video.toString());
+			assertThat(command).doesNotContain("jpeg_pipe");
+			assertThat(command).containsSubsequence("-map_metadata", "-1");
+			assertThat(command).containsSubsequence("-c:v", "libwebp", "-quality", "80", "-frames:v", "1");
+		}
+		assertThat(display.get(display.indexOf("-vf") + 1))
+				.isEqualTo("scale='if(gte(iw,ih),min(1080,iw),-1)':'if(gte(iw,ih),-1,min(1080,ih))'"
+						+ ",sidedata=mode=delete,metadata=mode=delete");
+		assertThat(display).endsWith(workDir.resolve("d.webp").toString());
+		assertThat(thumb.get(thumb.indexOf("-vf") + 1))
+				.isEqualTo("scale='if(gte(iw,ih),min(480,iw),-1)':'if(gte(iw,ih),-1,min(480,ih))'"
+						+ ",sidedata=mode=delete,metadata=mode=delete");
+		assertThat(thumb).endsWith(workDir.resolve("t.webp").toString());
+		assertThat(image.width()).isEqualTo(1080);
+		assertThat(image.height()).isEqualTo(810);
+	}
+
+	@Test
+	void 포스터_시점은_밀리초까지_뒤의_0_없이_적는다() {
+		// when / then
+		assertThat(ImageTranscoder.seconds(1.0)).isEqualTo("1");
+		assertThat(ImageTranscoder.seconds(0.6)).isEqualTo("0.6");
+		assertThat(ImageTranscoder.seconds(0.12345)).isEqualTo("0.123");
+	}
 }
