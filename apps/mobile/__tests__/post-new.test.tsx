@@ -52,6 +52,7 @@ beforeEach(async () => {
     .mocked(preparePhoto)
     .mockReset()
     .mockImplementation(async (asset) => ({
+      kind: 'photo',
       uri: asset.uri.replace('/picked/', '/cache/').replace('.heic', '.jpg'),
       width: 2048,
       height: 1536,

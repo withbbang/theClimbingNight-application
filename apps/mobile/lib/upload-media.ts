@@ -1,0 +1,74 @@
+/**
+ * 준비한 사진·영상을 API가 발급한 presigned URL로 R2에 직접 PUT한다.
+ *
+ * 파일을 메모리에 올리지 않고 디스크에서 바로 보낸다(`createUploadTask`).
+ * presigned URL 전체는 비밀값이라 오류 메시지·로그에 넣지 않는다.
+ */
+import { FileSystemUploadType, createUploadTask } from 'expo-file-system/legacy';
+
+import { PhotoError, type PreparedPhoto } from '@/lib/upload-photos';
+import type { PreparedVideo } from '@/lib/prepare-video';
+import { VideoError } from '@/lib/video-error';
+import type { PostUploadResponse } from '@/types/api/post';
+
+export type PreparedMedia = PreparedPhoto | PreparedVideo;
+
+function failure(media: PreparedMedia): Error {
+  return media.kind === 'video'
+    ? new VideoError('영상을 올리지 못했어요. 연결을 확인하고 다시 시도해 주세요.')
+    : new PhotoError('사진을 올리지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
+}
+
+/** 한 번 시도한다. 네트워크 오류·2xx가 아닌 응답(403 포함)은 던진다. */
+async function putOnce(
+  upload: PostUploadResponse,
+  media: PreparedMedia,
+  onSent: (bytes: number) => void,
+): Promise<void> {
+  const task = createUploadTask(
+    upload.url,
+    media.uri,
+    {
+      httpMethod: 'PUT',
+      uploadType: FileSystemUploadType.BINARY_CONTENT,
+      headers: upload.headers,
+    },
+    ({ totalBytesSent }) => onSent(Math.min(totalBytesSent, media.byteSize)),
+  );
+  const result = await task.uploadAsync();
+  if (!result || result.status < 200 || result.status >= 300) {
+    // URL은 넣지 않는다.
+    throw new Error(`R2 PUT ${result?.status ?? 'none'}`);
+  }
+}
+
+/**
+ * 하나씩 순서대로 올린다. 파일마다 실패하면 한 번 더 해 보고, 또 실패하면 멈춘다.
+ * 진행률은 전체 바이트 기준이고, 재시도하면 그 파일이 보낸 만큼만 0으로 돌아간다.
+ */
+export async function uploadMedia(
+  uploads: PostUploadResponse[],
+  media: PreparedMedia[],
+  onProgress: (sentBytes: number, totalBytes: number) => void,
+): Promise<void> {
+  if (uploads.length !== media.length) {
+    throw media[0] ? failure(media[0]) : new PhotoError('사진을 올리지 못했어요.');
+  }
+  const total = media.reduce((sum, item) => sum + item.byteSize, 0);
+  let done = 0;
+  for (let i = 0; i < media.length; i += 1) {
+    const report = (sent: number) => onProgress(done + sent, total);
+    try {
+      try {
+        await putOnce(uploads[i], media[i], report);
+      } catch {
+        report(0);
+        await putOnce(uploads[i], media[i], report);
+      }
+    } catch {
+      throw failure(media[i]);
+    }
+    done += media[i].byteSize;
+    onProgress(done, total);
+  }
+}

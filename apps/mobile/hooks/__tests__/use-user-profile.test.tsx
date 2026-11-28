@@ -58,11 +58,11 @@ it('pages the grid under users/{id}/posts with the cursor', async () => {
   jest
     .mocked(profileApi.posts)
     .mockResolvedValueOnce({
-      items: [{ id: 1, thumbnailUrl: 't1', mediaCount: 1, status: null }],
+      items: [{ id: 1, thumbnailUrl: 't1', mediaCount: 1, hasVideo: false, status: null }],
       nextCursor: 'c1',
     })
     .mockResolvedValueOnce({
-      items: [{ id: 2, thumbnailUrl: 't2', mediaCount: 1, status: null }],
+      items: [{ id: 2, thumbnailUrl: 't2', mediaCount: 1, hasVideo: false, status: null }],
       nextCursor: null,
     });
 

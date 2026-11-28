@@ -6,8 +6,10 @@ export function media(id: number, over: Partial<PostMediaResponse> = {}): PostMe
     type: 'IMAGE',
     url: `https://media.test/p/${id}/d.webp`,
     thumbnailUrl: `https://media.test/p/${id}/t.webp`,
+    posterUrl: null,
     width: 1080,
     height: 1350,
+    durationMs: null,
     ...over,
   };
 }

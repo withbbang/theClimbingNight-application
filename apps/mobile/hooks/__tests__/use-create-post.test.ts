@@ -23,6 +23,7 @@ const draft = {
 };
 
 const photos: PreparedPhoto[] = [1, 2].map((n) => ({
+  kind: 'photo' as const,
   uri: `file:///cache/${n}.jpg`,
   width: 2048,
   height: 1536 + n,

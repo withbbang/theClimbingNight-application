@@ -35,6 +35,7 @@ export async function prepareProfilePhoto(asset: ImagePickerAsset): Promise<Prep
             width: saved.width,
             height: saved.height,
             byteSize,
+            kind: 'photo',
             contentType: 'image/jpeg',
           };
         }

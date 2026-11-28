@@ -17,6 +17,7 @@ const QUALITY = 0.85;
 const FALLBACK_QUALITY = 0.7;
 
 export interface PreparedPhoto {
+  kind: 'photo';
   uri: string;
   width: number;
   height: number;
@@ -57,6 +58,7 @@ export async function preparePhoto(asset: ImagePickerAsset): Promise<PreparedPho
         }
         if (byteSize <= MAX_PHOTO_BYTES) {
           return {
+            kind: 'photo',
             uri: saved.uri,
             width: saved.width,
             height: saved.height,

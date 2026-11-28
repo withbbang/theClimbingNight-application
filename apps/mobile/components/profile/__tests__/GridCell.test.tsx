@@ -25,6 +25,7 @@ const post = (id: number): GridPostResponse => ({
   id,
   thumbnailUrl: `https://media.test/p/${id}/t.webp`,
   mediaCount: 1,
+  hasVideo: false,
   status: null,
 });
 

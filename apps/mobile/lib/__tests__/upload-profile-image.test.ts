@@ -73,6 +73,7 @@ describe('prepareProfilePhoto', () => {
     const image = await manipulate.mock.results[0].value.renderAsync();
     expect(image.saveAsync).toHaveBeenCalledWith({ compress: 0.85, format: 'jpeg' });
     expect(prepared).toEqual({
+      kind: 'photo',
       uri: 'file:///cache/p-0.jpg',
       width: 1024,
       height: 1024,

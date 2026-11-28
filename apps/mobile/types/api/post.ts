@@ -11,11 +11,16 @@ export interface PostAuthorResponse {
 /** 아직 정리 중이거나 글이 숨겨졌으면 url·thumbnailUrl은 null이다. */
 export interface PostMediaResponse {
   id: number;
-  type: 'IMAGE';
+  type: 'IMAGE' | 'VIDEO';
+  /** 사진은 표시본, 영상은 변환된 mp4. */
   url: string | null;
   thumbnailUrl: string | null;
+  /** 영상 첫 화면 이미지. 사진이거나 아직 정리 중이면 null. */
+  posterUrl: string | null;
   width: number;
   height: number;
+  /** 영상만 값이 있다. */
+  durationMs: number | null;
 }
 
 export interface PostResponse {
@@ -31,12 +36,15 @@ export interface PostResponse {
   mine: boolean;
 }
 
-export interface PostMediaSpec {
-  contentType: 'image/jpeg';
-  byteSize: number;
-  width: number;
-  height: number;
-}
+export type PostMediaSpec =
+  | { contentType: 'image/jpeg'; byteSize: number; width: number; height: number }
+  | {
+      contentType: 'video/mp4';
+      byteSize: number;
+      width: number;
+      height: number;
+      durationMs: number;
+    };
 
 /** url 전체는 비밀값이다. 로그에 남기지 않는다. */
 export interface PostUploadResponse {

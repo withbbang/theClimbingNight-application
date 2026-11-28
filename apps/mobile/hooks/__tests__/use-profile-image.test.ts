@@ -54,6 +54,7 @@ beforeEach(() => {
     assets: [{ uri: 'file:///picked.jpg', width: 800, height: 800 }],
   });
   jest.mocked(prepareProfilePhoto).mockResolvedValue({
+    kind: 'photo',
     uri: 'file:///cache/p.jpg',
     width: 800,
     height: 800,

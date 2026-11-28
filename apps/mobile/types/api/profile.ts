@@ -21,6 +21,7 @@ export interface GridPostResponse {
   id: number;
   thumbnailUrl: string | null;
   mediaCount: number;
+  hasVideo: boolean;
   status: string | null;
 }
 

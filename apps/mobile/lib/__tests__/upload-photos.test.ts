@@ -43,6 +43,7 @@ function asset(width: number, height: number): ImagePickerAsset {
 }
 
 const photo = (n: number): PreparedPhoto => ({
+  kind: 'photo' as const,
   uri: `file:///cache/${n}.jpg`,
   width: 1080,
   height: 1350,
@@ -114,6 +115,7 @@ describe('preparePhoto', () => {
     const image = await manipulate.mock.results[0].value.renderAsync();
     expect(image.saveAsync).toHaveBeenCalledWith({ compress: 0.85, format: 'jpeg' });
     expect(prepared).toEqual({
+      kind: 'photo',
       uri: 'file:///cache/saved-0.jpg',
       width: 2048,
       height: 1536,
