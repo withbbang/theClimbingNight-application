@@ -3,7 +3,7 @@ import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { clearSessionCache } from '@/lib/query-client';
 import { sessionStore } from '@/lib/session-store';
 import { flush, mockServer, ok, renderApp } from '@/test-utils/app';
-import { post } from '@/test-utils/posts';
+import { media, post } from '@/test-utils/posts';
 import { startAs } from '@/test-utils/session';
 import { tokens } from '@/test-utils/tokens';
 
@@ -159,6 +159,29 @@ describe('my posts in progress', () => {
     expect(server.count('DELETE /posts/9')).toBe(1);
     // 204로 끝나도 성공이라 확인 칸이 닫힌다. (다시 눌러 한 번 더 지우지 않는다)
     expect(screen.queryByRole('button', { name: '올리지 못한 글 삭제 확정' })).toBeNull();
+  });
+
+  it('tells that a video post may take a few minutes while it is processed', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      [FIRST]: ok({ items: three, nextCursor: null }),
+      [MINE]: ok([
+        post({
+          id: 9,
+          status: 'PENDING',
+          mine: true,
+          media: [media(91), media(92, { type: 'VIDEO', url: null, durationMs: 5_000 })],
+        }),
+      ]),
+    });
+
+    // when
+    await renderApp('/feed');
+
+    // then
+    expect(screen.getByText('영상을 처리하는 중이에요 · 몇 분 걸릴 수 있어요')).toBeOnTheScreen();
+    expect(screen.queryByText('사진 정리 중…')).toBeNull();
   });
 
   it('polls every 10 seconds while a post is pending and refreshes the feed when done', async () => {

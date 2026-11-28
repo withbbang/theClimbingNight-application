@@ -67,6 +67,26 @@ it('marks posts with more than one photo', async () => {
   expect(screen.getAllByTestId('multi-media', HIDDEN)).toHaveLength(1);
 });
 
+it('marks a post with a video with the play icon', async () => {
+  // given / when
+  await show([cell(1, { hasVideo: true })]);
+
+  // then
+  expect(screen.getByRole('button', { name: '게시물, 영상' })).toBeOnTheScreen();
+  expect(screen.getAllByTestId('has-video', HIDDEN)).toHaveLength(1);
+  expect(screen.queryByTestId('multi-media', HIDDEN)).toBeNull();
+});
+
+it('shows only the play icon for a post with a video and other media', async () => {
+  // given / when
+  await show([cell(1, { hasVideo: true, mediaCount: 3 })]);
+
+  // then
+  expect(screen.getByRole('button', { name: '게시물, 영상 포함 3개' })).toBeOnTheScreen();
+  expect(screen.getAllByTestId('has-video', HIDDEN)).toHaveLength(1);
+  expect(screen.queryByTestId('multi-media', HIDDEN)).toBeNull();
+});
+
 it('shows 숨겨짐 instead of a photo for a hidden post', async () => {
   // given / when
   await show([cell(1, { thumbnailUrl: null, status: 'HIDDEN' })]);

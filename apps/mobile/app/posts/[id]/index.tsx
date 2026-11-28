@@ -11,6 +11,7 @@ import { LockKeyIcon } from 'phosphor-react-native/src/icons/LockKey';
 
 import { CommentInput } from '@/components/comment/CommentInput';
 import { CommentItem } from '@/components/comment/CommentItem';
+import { DetailVideoProvider } from '@/components/feed/DetailVideoProvider';
 import { LikeCountLink } from '@/components/feed/LikeCountLink';
 import { PostCard } from '@/components/feed/PostCard';
 import { PostHiddenNotice } from '@/components/feed/PostHiddenNotice';
@@ -36,6 +37,10 @@ import type { PostResponse } from '@/types/api/post';
 
 const HIDDEN = ['HIDDEN', 'HIDDEN_PENDING'];
 
+function isHidden(post: PostResponse) {
+  return post.status !== null && HIDDEN.includes(post.status);
+}
+
 function Detail({
   post,
   focusComments,
@@ -51,7 +56,7 @@ function Detail({
   const signedIn = useSession().status === 'authenticated';
   const listRef = useRef<FlashListRef<CommentResponse>>(null);
   const focused = useRef(false);
-  const hidden = post.status !== null && HIDDEN.includes(post.status);
+  const hidden = isHidden(post);
   // 내 글이 숨겨졌거나 심사 중이면(VISIBLE이 아니면) 새 댓글을 받지 않는다. 남의 글은 status가 null이다.
   const canComment = signedIn && (post.status === null || post.status === 'VISIBLE');
   const [replyTo, setReplyTo] = useState<CommentResponse | null>(null);
@@ -258,12 +263,10 @@ export default function PostDetailScreen() {
         ) : (
           <QueryState query={query}>
             {(post) => (
-              <Detail
-                key={id}
-                post={post}
-                focusComments={focusComments}
-                onRefresh={query.refetch}
-              />
+              // 숨긴 글은 사진·영상을 보이지 않으니 플레이어에 싣지도 않는다.
+              <DetailVideoProvider key={id} media={isHidden(post) ? [] : post.media}>
+                <Detail post={post} focusComments={focusComments} onRefresh={query.refetch} />
+              </DetailVideoProvider>
             )}
           </QueryState>
         )}

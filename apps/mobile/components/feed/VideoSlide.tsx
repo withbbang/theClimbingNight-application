@@ -23,8 +23,11 @@ const PLAY = 52;
 // Android는 목록 안에서 겹치고 움직이니 textureView. 런타임에 바꾸면 안 되므로 상수로 둔다.
 const SURFACE = Platform.OS === 'android' ? 'textureView' : undefined;
 
-/** 플레이어를 그리는 층. 첫 프레임이 그려진 뒤에야 포스터 위로 드러난다. */
-function VideoLayer({ player }: { player: VideoPlayer }) {
+/**
+ * 플레이어를 그리는 층. 첫 프레임이 그려진 뒤에야 포스터 위로 드러난다.
+ * controls면 기본 재생 버튼·탐색 막대·전체 화면을 보이고 터치를 받는다(상세).
+ */
+function VideoLayer({ player, controls }: { player: VideoPlayer; controls: boolean }) {
   const reduced = useReducedMotion();
   const shown = useSharedValue(0);
   const fade = useAnimatedStyle(() => ({ opacity: shown.get() }));
@@ -32,13 +35,13 @@ function VideoLayer({ player }: { player: VideoPlayer }) {
     // Android의 VideoView는 onTouchEvent에서 터치를 모두 받아 간다. pointerEvents="none" 감싸개가
     // 네이티브에서 터치를 막도록 실제 뷰로 남긴다(납작하게 만들지 않음).
     <Animated.View
-      pointerEvents="none"
+      pointerEvents={controls ? 'auto' : 'none'}
       collapsable={false}
       style={[StyleSheet.absoluteFill, fade]}
     >
       <VideoView
         player={player}
-        nativeControls={false}
+        nativeControls={controls}
         contentFit="cover"
         surfaceType={SURFACE}
         onFirstFrameRender={() => shown.set(reduced ? 1 : withTiming(1, { duration: 200 }))}
@@ -60,10 +63,17 @@ interface VideoSlideProps {
 export function VideoSlide({ item, active, children }: VideoSlideProps) {
   const { colors, space } = useTheme();
   const video = useFeedVideo();
+  const controls = video?.controls ?? false;
   const failed = active && video?.failedId === item.id;
   const playing = Boolean(video?.allowed) && active && !failed;
   // 다른 카드의 영상이 아직 실려 있으면 그리지 않는다. 엉뚱한 화면이 붙지 않게.
-  const drawPlayer = video !== null && playing && video.loadedId === item.id;
+  // 상세(controls)는 자동 재생을 못 해도 플레이어를 그려 두고 사용자가 재생을 누르게 한다.
+  const drawPlayer =
+    video !== null && (controls ? active && !failed : playing) && video.loadedId === item.id;
+  const showPlayIcon = !failed && (controls ? !active : !playing);
+  // 상세는 기본 재생 막대가 길이를 보인다. Android 기본 막대에는 소리 버튼이 없어 따로 둔다.
+  const showDuration = item.durationMs !== null && !(controls && drawPlayer);
+  const showMute = video !== null && (controls ? drawPlayer && Platform.OS === 'android' : playing);
 
   return (
     <View style={styles.fill}>
@@ -76,8 +86,8 @@ export function VideoSlide({ item, active, children }: VideoSlideProps) {
         recyclingKey={String(item.id)}
         style={StyleSheet.absoluteFill}
       />
-      {drawPlayer ? <VideoLayer key={item.id} player={video.player} /> : null}
-      {playing || failed ? null : (
+      {drawPlayer ? <VideoLayer key={item.id} player={video.player} controls={controls} /> : null}
+      {!showPlayIcon ? null : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.center]}>
           {/* 올리기 버튼과 같은 홀드 모양 받침. */}
           <View testID="video-play-icon" style={styles.play}>
@@ -99,9 +109,15 @@ export function VideoSlide({ item, active, children }: VideoSlideProps) {
       {children}
       <View
         pointerEvents="box-none"
-        style={[styles.corner, { right: space(3), bottom: space(3), gap: space(2) }]}
+        style={[
+          styles.corner,
+          // 상세에서는 아래쪽을 기본 재생 막대가 쓰니 소리 버튼을 위로 올린다.
+          controls
+            ? { right: space(3), top: space(3), gap: space(2) }
+            : { right: space(3), bottom: space(3), gap: space(2) },
+        ]}
       >
-        {item.durationMs !== null ? (
+        {showDuration && item.durationMs !== null ? (
           <View pointerEvents="none" style={styles.duration}>
             <View style={[styles.shade, { backgroundColor: colors.photoShade }]} />
             <AppText variant="caption" style={[styles.durationText, { color: colors.onPhoto }]}>
@@ -109,7 +125,7 @@ export function VideoSlide({ item, active, children }: VideoSlideProps) {
             </AppText>
           </View>
         ) : null}
-        {video && playing ? <MuteButton muted={video.muted} onPress={video.toggleMuted} /> : null}
+        {video && showMute ? <MuteButton muted={video.muted} onPress={video.toggleMuted} /> : null}
       </View>
     </View>
   );

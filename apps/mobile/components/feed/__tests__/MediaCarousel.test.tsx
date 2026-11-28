@@ -2,6 +2,9 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
+import type { VideoPlayer } from 'expo-video';
+
+import { FeedVideoContext } from '@/components/feed/FeedVideoProvider';
 import { MediaCarousel } from '@/components/feed/MediaCarousel';
 import { media } from '@/test-utils/posts';
 
@@ -78,4 +81,34 @@ it('limits finger travel for a single tap but not for a double tap', async () =>
     (getByGestureTestId(id) as unknown as { config: { maxDist?: number } }).config;
   expect(config('photo-single-tap').maxDist).toBe(10);
   expect(config('photo-double-tap').maxDist).toBeUndefined();
+});
+
+it('leaves touches on a video slide to the native controls in the detail', async () => {
+  // given / when: 상세는 기본 재생 버튼을 쓴다
+  await render(
+    <GestureHandlerRootView>
+      <FeedVideoContext.Provider
+        value={{
+          player: {} as VideoPlayer,
+          activeId: VIDEO.id,
+          loadedId: VIDEO.id,
+          failedId: null,
+          allowed: true,
+          controls: true,
+          muted: false,
+          toggleMuted: jest.fn(),
+          reportPage: jest.fn(),
+          reportVisible: jest.fn(),
+        }}
+      >
+        <MediaCarousel media={[VIDEO]} onPress={jest.fn()} />
+      </FeedVideoContext.Provider>
+    </GestureHandlerRootView>,
+  );
+  await fireEvent(screen.getByTestId('media-carousel'), 'layout', {
+    nativeEvent: { layout: { width: 360, height: 450 } },
+  });
+
+  // then: 영상 위에 누르기 층이 없다
+  expect(screen.queryByLabelText(/게시물 열기/)).toBeNull();
 });

@@ -17,6 +17,7 @@ import { useVideoPlayer, type VideoPlayer } from 'expo-video';
 
 import { useAutoplayAllowed } from '@/hooks/use-autoplay-allowed';
 import { chooseActiveMedia, VISIBLE_THRESHOLD, type ActiveMedia } from '@/lib/video-autoplay';
+import { videoSound } from '@/lib/video-sound';
 import type { PostResponse } from '@/types/api/post';
 
 export interface FeedVideoValue {
@@ -27,6 +28,8 @@ export interface FeedVideoValue {
   loadedId: number | null;
   failedId: number | null;
   allowed: boolean;
+  /** 상세 화면처럼 기본 재생 버튼·탐색 막대를 보인다. 피드는 false. */
+  controls: boolean;
   muted: boolean;
   toggleMuted: () => void;
   reportPage: (postId: number, index: number) => void;
@@ -38,7 +41,7 @@ export const FeedVideoContext = createContext<FeedVideoValue | null>(null);
 
 type FeedVideoReport = Pick<FeedVideoValue, 'reportPage' | 'reportVisible'>;
 /** 재생 상태가 바뀌어도 그대로인 알림 함수만 둔다. 목록과 카드가 재생 상태 때문에 다시 그려지지 않게 한다. */
-const FeedVideoReportContext = createContext<FeedVideoReport | null>(null);
+export const FeedVideoReportContext = createContext<FeedVideoReport | null>(null);
 
 /** 피드 밖(상세 등)에서는 null이다. */
 export function useFeedVideo() {
@@ -50,25 +53,12 @@ export function useFeedVideoReport() {
   return useContext(FeedVideoReportContext);
 }
 
-// 소리 켬은 앱을 켜 둔 동안 기억한다. 피드가 다시 마운트돼도 그대로다.
-let feedMuted = true;
-const mutedListeners = new Set<() => void>();
-function subscribeMuted(listener: () => void) {
-  mutedListeners.add(listener);
-  return () => {
-    mutedListeners.delete(listener);
-  };
-}
-function setFeedMuted(next: boolean) {
-  feedMuted = next;
-  mutedListeners.forEach((listener) => listener());
-}
 /** 테스트에서 처음 상태로 돌린다. */
 export function resetFeedMuted() {
-  feedMuted = true;
+  videoSound.reset();
 }
 
-function applySound(player: VideoPlayer, muted: boolean) {
+export function applySound(player: VideoPlayer, muted: boolean) {
   // 소리를 끈 동안에는 다른 앱 음악을 멈추지 않는다.
   player.audioMixingMode = muted ? 'mixWithOthers' : 'auto';
   player.muted = muted;
@@ -88,9 +78,9 @@ export function FeedVideoProvider({
 }) {
   const player = useVideoPlayer(null, (created) => {
     created.loop = true;
-    applySound(created, feedMuted);
+    applySound(created, videoSound.feedMuted());
   });
-  const muted = useSyncExternalStore(subscribeMuted, () => feedMuted);
+  const muted = useSyncExternalStore(videoSound.subscribe, videoSound.feedMuted);
   const allowed = useAutoplayAllowed();
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState !== 'background');
@@ -195,7 +185,7 @@ export function FeedVideoProvider({
     applySound(player, muted);
   }, [muted, player]);
 
-  const toggleMuted = useCallback(() => setFeedMuted(!feedMuted), []);
+  const toggleMuted = useCallback(() => videoSound.set(!videoSound.feedMuted()), []);
 
   const value = useMemo<FeedVideoValue>(
     () => ({
@@ -204,6 +194,7 @@ export function FeedVideoProvider({
       loadedId,
       failedId,
       allowed,
+      controls: false,
       muted,
       toggleMuted,
       reportPage,

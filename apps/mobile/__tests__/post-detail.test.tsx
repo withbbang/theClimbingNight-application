@@ -1,6 +1,12 @@
-import { screen } from 'expo-router/testing-library';
+import { AppState } from 'react-native';
 
-import { fail, mockServer, ok, renderApp } from '@/test-utils/app';
+import { act, fireEvent, screen } from 'expo-router/testing-library';
+import { VideoView } from 'expo-video';
+
+import { useAutoplayAllowed } from '@/hooks/use-autoplay-allowed';
+import { videoSound } from '@/lib/video-sound';
+
+import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { comment } from '@/test-utils/comments';
 import { media, post } from '@/test-utils/posts';
 import { press, type } from '@/test-utils/screen';
@@ -12,6 +18,50 @@ jest.mock('expo-secure-store', () =>
 jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mocks').splashMock());
 jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
 jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
+
+const mockPlayer = {
+  loop: true,
+  muted: true,
+  audioMixingMode: 'mixWithOthers',
+  playing: false,
+  play: jest.fn(),
+  pause: jest.fn(),
+  replaceAsync: jest.fn(async () => {}),
+  addListener: jest.fn((event: string, listener: (payload: unknown) => void) => {
+    mockListeners.set(event, [...(mockListeners.get(event) ?? []), listener]);
+    return { remove: jest.fn() };
+  }),
+};
+const mockListeners = new Map<string, ((payload: unknown) => void)[]>();
+async function emit(event: string, payload: unknown) {
+  await act(async () => mockListeners.get(event)?.forEach((listener) => listener(payload)));
+}
+jest.mock('expo-video', () => {
+  const { View: MockView } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    useVideoPlayer: (_source: unknown, setup?: (player: unknown) => void) => {
+      setup?.(mockPlayer);
+      return mockPlayer;
+    },
+    VideoView: jest.fn((props: Record<string, unknown>) => (
+      <MockView testID="video-view" {...props} />
+    )),
+  };
+});
+jest.mock('@/hooks/use-autoplay-allowed', () => ({ useAutoplayAllowed: jest.fn() }));
+
+beforeEach(() => {
+  mockListeners.clear();
+  videoSound.reset();
+  mockPlayer.loop = true;
+  mockPlayer.muted = true;
+  mockPlayer.playing = false;
+  mockPlayer.play.mockClear();
+  mockPlayer.pause.mockClear();
+  mockPlayer.replaceAsync.mockClear();
+  jest.mocked(VideoView).mockClear();
+  jest.mocked(useAutoplayAllowed).mockReturnValue(true);
+});
 
 it('sends a guest to the login screen when the post needs sign-in', async () => {
   // given
@@ -274,5 +324,214 @@ describe('comments', () => {
 
     // then
     expect(screen.getByLabelText('댓글 입력')).toBeOnTheScreen();
+  });
+});
+
+describe('video', () => {
+  const VIDEO_URL = 'https://media.test/p/92/v.mp4';
+  const withVideo = post({
+    id: 9,
+    media: [
+      media(92, {
+        type: 'VIDEO',
+        url: VIDEO_URL,
+        posterUrl: 'https://media.test/p/92/d.webp',
+        durationMs: 42_000,
+      }),
+    ],
+  });
+  const lastVideoProps = () => jest.mocked(VideoView).mock.lastCall?.[0];
+  // 테스트에는 레이아웃이 없어 넓이를 알려 줘야 장이 그려진다.
+  async function layOut() {
+    await fireEvent(screen.getByTestId('media-carousel'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 450 } },
+    });
+    await flush();
+  }
+
+  it('plays a video page once with native controls and sound', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      '/posts/9': ok(withVideo),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+    });
+
+    // when
+    await renderApp('/posts/9');
+    await layOut();
+
+    // then
+    expect(mockPlayer.replaceAsync).toHaveBeenCalledWith(VIDEO_URL);
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.loop).toBe(false);
+    expect(mockPlayer.muted).toBe(false);
+    expect(lastVideoProps()?.nativeControls).toBe(true);
+  });
+
+  it('starts muted when sound was turned off in the app', async () => {
+    // given: 피드에서 소리를 켰다가 껐다
+    videoSound.set(false);
+    videoSound.set(true);
+    await startAs('USER');
+    mockServer({
+      '/posts/9': ok(withVideo),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+    });
+
+    // when
+    await renderApp('/posts/9');
+
+    // then
+    expect(mockPlayer.muted).toBe(true);
+  });
+
+  it('waits for the play button when autoplay is not allowed', async () => {
+    // given
+    jest.mocked(useAutoplayAllowed).mockReturnValue(false);
+    await startAs('USER');
+    mockServer({
+      '/posts/9': ok(withVideo),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+    });
+
+    // when
+    await renderApp('/posts/9');
+    await layOut();
+
+    // then
+    expect(mockPlayer.replaceAsync).toHaveBeenCalledWith(VIDEO_URL);
+    expect(mockPlayer.play).not.toHaveBeenCalled();
+    expect(lastVideoProps()?.nativeControls).toBe(true);
+  });
+
+  it('pauses the video when leaving the detail', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      '/posts/9': ok(withVideo),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+      '/posts/9/likes?size=20': ok({ items: [], nextCursor: null }),
+    });
+    const app = await renderApp('/posts/9');
+    mockPlayer.playing = true;
+    mockPlayer.pause.mockClear();
+
+    // when
+    await press('좋아요 4개');
+
+    // then
+    expect(app.getPathname()).toBe('/posts/9/likes');
+    expect(mockPlayer.pause).toHaveBeenCalled();
+  });
+
+  it('loads a video only when its page is swiped to and pauses when swiped away', async () => {
+    // given: 사진 다음에 영상
+    await startAs('USER');
+    const mixed = { ...withVideo, media: [media(91), withVideo.media[0]] };
+    mockServer({
+      '/posts/9': ok(mixed),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+    });
+    await renderApp('/posts/9');
+    await layOut();
+    expect(mockPlayer.replaceAsync).not.toHaveBeenCalled();
+    const swipeTo = async (page: number) => {
+      await fireEvent(screen.getByTestId('media-pages'), 'momentumScrollEnd', {
+        nativeEvent: { contentOffset: { x: 360 * page, y: 0 } },
+      });
+      await flush();
+    };
+
+    // when
+    await swipeTo(1);
+
+    // then
+    expect(mockPlayer.replaceAsync).toHaveBeenCalledWith(VIDEO_URL);
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+
+    // when
+    mockPlayer.pause.mockClear();
+    await swipeTo(0);
+
+    // then
+    expect(mockPlayer.pause).toHaveBeenCalled();
+  });
+
+  describe('coming back from the likes list', () => {
+    async function openThenLeave(userPaused: boolean) {
+      await startAs('USER');
+      mockServer({
+        '/posts/9': ok(withVideo),
+        '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+        '/posts/9/likes?size=20': ok({ items: [], nextCursor: null }),
+      });
+      await renderApp('/posts/9');
+      await layOut();
+      await emit('playingChange', { isPlaying: true });
+      if (userPaused) {
+        await emit('playingChange', { isPlaying: false });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(500);
+        });
+      }
+      await press('좋아요 4개');
+      await emit('playingChange', { isPlaying: false });
+      mockPlayer.play.mockClear();
+      await press('뒤로');
+    }
+
+    it('resumes a video that was playing', async () => {
+      // given / when
+      await openThenLeave(false);
+
+      // then
+      expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a video the user paused paused', async () => {
+      // given / when
+      await openThenLeave(true);
+
+      // then
+      expect(mockPlayer.play).not.toHaveBeenCalled();
+    });
+  });
+
+  it('pauses the video when the app goes to the background', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      '/posts/9': ok(withVideo),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+    });
+    const listen = jest.mocked(AppState.addEventListener);
+    listen.mockClear();
+    await renderApp('/posts/9');
+    mockPlayer.pause.mockClear();
+
+    // when
+    await act(async () =>
+      listen.mock.calls.forEach(([type, on]) => type === 'change' && on('background')),
+    );
+
+    // then
+    expect(mockPlayer.pause).toHaveBeenCalled();
+  });
+
+  it('does not load the video of a hidden post', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      '/posts/9': ok({ ...withVideo, mine: true, status: 'HIDDEN' }),
+      '/posts/9/comments?size=20': ok({ items: [], nextCursor: null }),
+    });
+
+    // when
+    await renderApp('/posts/9');
+
+    // then
+    expect(mockPlayer.replaceAsync).not.toHaveBeenCalled();
   });
 });

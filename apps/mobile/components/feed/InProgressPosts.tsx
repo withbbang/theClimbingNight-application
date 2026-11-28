@@ -17,14 +17,18 @@ import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/error-message';
 import type { PostResponse } from '@/types/api/post';
 
-function PendingRow() {
+function hasVideo(post: PostResponse) {
+  return post.media.some((item) => item.type === 'VIDEO');
+}
+
+function PendingRow({ video }: { video: boolean }) {
   const { colors, space } = useTheme();
   return (
     <View style={[styles.row, { gap: space(3) }]}>
       <PulseHolds color={colors.accent} />
       <View style={styles.fill}>
         <AppText variant="label" accessibilityLiveRegion="polite">
-          사진 정리 중…
+          {video ? '영상을 처리하는 중이에요 · 몇 분 걸릴 수 있어요' : '사진 정리 중…'}
         </AppText>
         <AppText variant="caption" tone="muted">
           다 되면 피드에 올라가요.
@@ -44,7 +48,9 @@ function FailedRow({ post }: { post: PostResponse }) {
         <View style={styles.fill}>
           <AppText variant="label">올리지 못했어요</AppText>
           <AppText variant="caption" tone="muted">
-            {`사진 ${post.media.length}장을 정리하지 못했어요. 지우고 다시 올려 주세요.`}
+            {hasVideo(post)
+              ? `사진·영상 ${post.media.length}개를 정리하지 못했어요. 지우고 다시 올려 주세요.`
+              : `사진 ${post.media.length}장을 정리하지 못했어요. 지우고 다시 올려 주세요.`}
           </AppText>
         </View>
       </View>
@@ -112,7 +118,11 @@ export function InProgressPosts({ onDone }: InProgressPostsProps = {}) {
             borderColor: colors.danger,
           }}
         >
-          {post.status === 'PENDING' ? <PendingRow /> : <FailedRow post={post} />}
+          {post.status === 'PENDING' ? (
+            <PendingRow video={hasVideo(post)} />
+          ) : (
+            <FailedRow post={post} />
+          )}
         </Animated.View>
       ))}
     </View>

@@ -41,9 +41,12 @@ const ADMIN_MENUS: Menu[] = [{ label: '운영진 메뉴', href: '/admin' }];
 const COMMON_MENUS: Menu[] = [
   { label: '문의', href: '/inquiries' },
   { label: '알림 설정', href: '/settings/notifications' },
+  { label: '영상 재생', href: '/settings/video' },
   { label: '닉네임 변경', href: '/settings/nickname' },
   { label: '차단 목록', href: '/settings/blocks' },
 ];
+/** 기기에만 저장하는 설정이라 로그인 전에도 보인다. */
+const GUEST_MENUS: Menu[] = [{ label: '영상 재생', href: '/settings/video' }];
 const WITHDRAW_MENU: Menu = { label: '탈퇴', href: '/settings/withdraw' };
 
 const INFO_MENUS: Menu[] = [
@@ -106,7 +109,7 @@ export default function MyScreen() {
           onAction={() => router.push('/login')}
         />
         <View style={{ marginTop: space(6) }}>
-          {INFO_MENUS.map(({ label, href }, i) => (
+          {[...GUEST_MENUS, ...INFO_MENUS].map(({ label, href }, i) => (
             <MenuRow key={label} label={label} index={i + 4} onPress={() => router.push(href)} />
           ))}
         </View>

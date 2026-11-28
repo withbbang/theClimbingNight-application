@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 
+import { autoplayPrefStore } from '@/hooks/use-autoplay-pref';
 import { registerPushToken } from '@/lib/push';
 import { appleAuthorizationCode } from '@/lib/social/apple';
 import { queryClient } from '@/lib/query-client';
@@ -245,4 +246,78 @@ it('does not navigate when the nickname screen was left before the response', as
   await act(async () => finish(ok({ id: 1, nickname: '달이', role: 'MEMBER' })));
   await flush();
   expect(app.getPathname()).toBe('/goods');
+});
+
+describe('video settings', () => {
+  const CELLULAR = '셀룰러에서 영상 자동 재생';
+
+  beforeEach(() => {
+    autoplayPrefStore.reset();
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+    jest.mocked(SecureStore.setItemAsync).mockReset().mockResolvedValue();
+  });
+
+  it('opens the video settings from the my tab', async () => {
+    // given
+    const app = await renderApp('/my');
+
+    // when
+    await press('영상 재생');
+
+    // then
+    expect(app.getPathname()).toBe('/settings/video');
+    expect(toggle(CELLULAR)).toBeChecked();
+  });
+
+  it('saves autoplay on cellular as off when the toggle is turned off', async () => {
+    // given
+    await renderApp('/settings/video');
+
+    // when
+    await flip(CELLULAR);
+
+    // then
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith('pref.autoplayOnCellular', 'false');
+    expect(toggle(CELLULAR)).not.toBeChecked();
+  });
+
+  it('shows the saved value when the screen opens', async () => {
+    // given
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockImplementation(async (key: string) =>
+        key === 'pref.autoplayOnCellular' ? 'false' : null,
+      );
+
+    // when
+    await renderApp('/settings/video');
+
+    // then
+    expect(toggle(CELLULAR)).not.toBeChecked();
+  });
+
+  it('keeps the old value and shows an error when saving fails', async () => {
+    // given
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValue(new Error('keychain'));
+    await renderApp('/settings/video');
+
+    // when
+    await flip(CELLULAR);
+
+    // then
+    expect(toggle(CELLULAR)).toBeChecked();
+    expect(screen.getByText('설정을 저장하지 못했어요. 다시 시도해 주세요.')).toBeOnTheScreen();
+  });
+
+  it('lets a guest open the video settings', async () => {
+    // given
+    await startAs(null);
+    const app = await renderApp('/my');
+
+    // when
+    await press('영상 재생');
+
+    // then
+    expect(app.getPathname()).toBe('/settings/video');
+  });
 });

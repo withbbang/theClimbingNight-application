@@ -246,6 +246,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | 이용약관, 개인정보처리방침 | 웹뷰 | 전체 | 1 |
 | 피드(`/feed` 탭), 게시물 상세(`/posts/{id}`), 게시물 작성(`/posts/new`)·편집(`/posts/{id}/edit`), 좋아요 목록(`/posts/{id}/likes`), 댓글, 신고·차단 | 네이티브 | USER 이상 (보기는 비로그인도 최근 3개까지) | 2 |
 | 차단 목록 (`/settings/blocks`, 마이 탭) | 네이티브 | USER 이상 | 2 |
+| 영상 재생 설정 (`/settings/video`, 마이 탭, 셀룰러 자동 재생 켜기·끄기, 기기에만 저장) | 네이티브 | 전체 | 2 |
 | 프로필(`/users/{id}`, 사진 격자), 프로필 편집(`/settings/profile`, 사진·자기소개) | 네이티브 | USER 이상 | 2 |
 | [운영진] 신고 목록 (`/admin/reports`, 숨김·복원·기각) | 네이티브 | ADMIN | 2 |
 | DM | 네이티브 | USER 이상 | 3 |

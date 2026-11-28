@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 
 import { CopySimpleIcon } from 'phosphor-react-native/src/icons/CopySimple';
 import { EyeSlashIcon } from 'phosphor-react-native/src/icons/EyeSlash';
+import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -38,7 +39,18 @@ function cellLabel(post: GridPostResponse) {
   if (post.thumbnailUrl === null) {
     return '숨겨진 게시물';
   }
+  if (post.hasVideo) {
+    return post.mediaCount > 1 ? `게시물, 영상 포함 ${post.mediaCount}개` : '게시물, 영상';
+  }
   return post.mediaCount > 1 ? `게시물, 사진 ${post.mediaCount}장` : '게시물';
+}
+
+/** 칸 모서리 아이콘. 영상이 있으면 재생 아이콘이 여러 장 아이콘보다 앞선다. */
+function cornerIcon(post: GridPostResponse) {
+  if (post.hasVideo) {
+    return { Icon: PlayIcon, testID: 'has-video' };
+  }
+  return post.mediaCount > 1 ? { Icon: CopySimpleIcon, testID: 'multi-media' } : null;
 }
 
 /** 격자 한 칸. 첫 사진의 썸네일을 정사각으로 채우고, 숨긴 글은 회색 칸에 "숨겨짐"만 둔다. */
@@ -51,6 +63,7 @@ export function GridCell({ post, index, shown }: GridCellProps) {
   const [enter] = useState(() => !reduced && index < MAX_STAGGER && !shown.has(post.id));
   const appear = useSharedValue(enter ? 0 : 1);
   const hidden = post.thumbnailUrl === null;
+  const corner = cornerIcon(post);
 
   useEffect(() => {
     shown.add(post.id);
@@ -101,9 +114,9 @@ export function GridCell({ post, index, shown }: GridCellProps) {
               accessibilityIgnoresInvertColors
             />
           )}
-          {post.mediaCount > 1 ? (
+          {corner ? (
             <View
-              testID="multi-media"
+              testID={corner.testID}
               style={[styles.multi, { top: space(1.5), right: space(1.5) }]}
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
@@ -112,7 +125,7 @@ export function GridCell({ post, index, shown }: GridCellProps) {
               {hidden ? null : (
                 <View style={[styles.scrim, { backgroundColor: colors.photoShade }]} />
               )}
-              <CopySimpleIcon
+              <corner.Icon
                 size={18}
                 color={hidden ? colors.textMuted : colors.onPhoto}
                 weight="fill"

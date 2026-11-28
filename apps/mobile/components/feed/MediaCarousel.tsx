@@ -51,6 +51,8 @@ interface SlideProps {
   mixed: boolean;
   /** 이 영상 장을 지금 재생한다. */
   active: boolean;
+  /** 영상이 기본 재생 버튼으로 터치를 직접 받는다(상세). */
+  controls: boolean;
   width: number;
   offset: SharedValue<number>;
   onPress?: () => void;
@@ -64,6 +66,7 @@ function Slide({
   count,
   mixed,
   active,
+  controls,
   width,
   offset,
   onPress,
@@ -155,8 +158,9 @@ function Slide({
         surface(pending, styles.fill)
       ) : isVideo ? (
         // 영상은 포스터·플레이어 위에 투명한 누르기 층을 깔고, 소리 버튼은 그 위에 둔다.
+        // 기본 재생 버튼을 쓰는 상세에서는 층을 깔지 않는다. 깔면 재생·탐색을 누를 수 없다.
         <VideoSlide item={item} active={active}>
-          {surface(null, StyleSheet.absoluteFill)}
+          {controls ? null : surface(null, StyleSheet.absoluteFill)}
         </VideoSlide>
       ) : (
         surface(content, styles.fill)
@@ -196,7 +200,9 @@ interface MediaCarouselProps {
 
 export function MediaCarousel({ media, onPress, onDoubleTap, onPageChange }: MediaCarouselProps) {
   const { colors, space } = useTheme();
-  const activeId = useFeedVideo()?.activeId ?? null;
+  const video = useFeedVideo();
+  const activeId = video?.activeId ?? null;
+  const controls = video?.controls ?? false;
   const mixed = media.some((item) => item.type === 'VIDEO');
   const reportFirstPage = useEffectEvent(() => onPageChange?.(0));
   // 재활용으로 다시 그려지면 첫 장부터 시작하므로 그 사실을 알린다.
@@ -242,6 +248,7 @@ export function MediaCarousel({ media, onPress, onDoubleTap, onPageChange }: Med
                 count={media.length}
                 mixed={mixed}
                 active={item.id === activeId}
+                controls={controls}
                 width={width}
                 offset={offset}
                 onPress={onPress}

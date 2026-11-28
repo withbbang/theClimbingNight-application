@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import type { VideoPlayer } from 'expo-video';
 
@@ -30,6 +30,7 @@ function value(over: Partial<FeedVideoValue> = {}): FeedVideoValue {
     loadedId: VIDEO.id,
     failedId: null,
     allowed: true,
+    controls: false,
     muted: true,
     toggleMuted: jest.fn(),
     reportPage: jest.fn(),
@@ -128,4 +129,44 @@ it('shows the play icon outside the feed', async () => {
   // then
   expect(screen.getByTestId('video-play-icon')).toBeOnTheScreen();
   expect(screen.queryByTestId('video-view')).toBeNull();
+});
+
+describe('with native controls (detail)', () => {
+  const realOS = Platform.OS;
+  afterEach(() => {
+    Platform.OS = realOS;
+  });
+
+  it('draws the player with native controls even when autoplay is not allowed', async () => {
+    // given / when
+    await show(value({ controls: true, allowed: false }));
+
+    // then
+    const view = screen.getByTestId('video-view');
+    expect(view.props.nativeControls).toBe(true);
+    expect(screen.queryByTestId('video-play-icon')).toBeNull();
+    expect(screen.queryByText('0:42')).toBeNull();
+  });
+
+  it('leaves the sound button to the native controls on iOS', async () => {
+    // given
+    Platform.OS = 'ios';
+
+    // when
+    await show(value({ controls: true }));
+
+    // then
+    expect(screen.queryByRole('button', { name: /소리/ })).toBeNull();
+  });
+
+  it('adds its own sound button on Android', async () => {
+    // given
+    Platform.OS = 'android';
+
+    // when
+    await show(value({ controls: true }));
+
+    // then
+    expect(screen.getByRole('button', { name: '소리 켜기' })).toBeOnTheScreen();
+  });
 });
