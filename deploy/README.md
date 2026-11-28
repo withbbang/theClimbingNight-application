@@ -221,6 +221,7 @@ cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄�
   - Cloudflare API 토큰(My Profile → API Tokens): 해당 Zone의 Cache Purge 권한만 → `CLOUDFLARE_CACHE_PURGE_TOKEN`, Zone ID(도메인 Overview 오른쪽)는 `CLOUDFLARE_ZONE_ID`.
   - NAS 원본 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/originals` 후 컨테이너 `app` 사용자(uid·gid `10001`, Dockerfile에 고정)가 쓸 수 있게 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/originals` 한다. 경로를 `MEDIA_ORIGINALS_HOST_DIR`에 넣는다. 이 폴더는 원본 보관소이니 DB 백업과 별도로 백업한다.
 - [ ] **영상 (VAAPI·작업 폴더)**
+  - **다음 `master` 배포 전에 먼저** NAS의 배포용 환경 파일에 `MEDIA_WORK_HOST_DIR`·`DRI_RENDER_GID`를 넣고 작업 폴더를 만들어 chown 해 둔다. 안 하면 배포 사전 점검이나 `pull` 단계에서 실패한다. 폴더가 없으면 Docker가 root 소유로 만들어 워커가 쓰지 못하니 mkdir과 chown을 먼저 한다.
   - 작업 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/work` 후 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/work`. 경로를 `MEDIA_WORK_HOST_DIR`에 넣는다. 임시 파일뿐이라 백업하지 않는다.
   - render 그룹 gid: NAS에서 `ls -ln /dev/dri/renderD128`의 네 번째 칸 숫자를 `DRI_RENDER_GID`에 넣는다. 장치가 없으면 `/dev/dri`가 보이는지 먼저 확인한다 (Synology는 모듈이 안 올라와 있으면 root로 `modprobe i915`).
   - 배포 뒤 `sudo docker exec <worker 컨테이너> vainfo`에 `VAProfileH264Main : VAEntrypointEncSlice`가 보이는지 확인한다. 안 보이면 워커가 소프트웨어 인코딩으로 동작한다.

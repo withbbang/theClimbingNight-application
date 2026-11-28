@@ -128,7 +128,7 @@ jobs:
             if [ ! -f "$ENV_FILE" ]; then echo "::error::deploy/.env 가 없습니다 — deploy/README.md 1-2"; exit 1; fi
             # 컨테이너를 건드리기 전에 필수 값을 확인한다. 따옴표·공백만 있는 값도 비어 있는 것으로 본다.
             missing=""
-            for key in JWT_SECRET DB_PASSWORD MYSQL_ROOT_PASSWORD CLOUDFLARE_TUNNEL_TOKEN PUBLIC_HOST MEDIA_ORIGINALS_HOST_DIR; do
+            for key in JWT_SECRET DB_PASSWORD MYSQL_ROOT_PASSWORD CLOUDFLARE_TUNNEL_TOKEN PUBLIC_HOST MEDIA_ORIGINALS_HOST_DIR MEDIA_WORK_HOST_DIR DRI_RENDER_GID; do
               val=$(grep "^$key=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d "\"' \t\r")
               [ -z "$val" ] && missing="$missing $key"
             done
