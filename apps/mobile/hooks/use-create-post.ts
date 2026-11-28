@@ -2,46 +2,68 @@ import { useState } from 'react';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
+import { useBackgrounded } from '@/hooks/use-backgrounded';
 import { useSubmit } from '@/hooks/use-submit';
 import { isDisconnected, mayBeDone } from '@/lib/error-message';
 import { notifyError, notifySuccess } from '@/lib/haptics';
+import { keepWorking } from '@/lib/keep-working';
 import { createDraft, publishPost } from '@/lib/post-api';
-import { uploadPhotos, type PreparedPhoto } from '@/lib/upload-photos';
+import { uploadMedia, type PreparedMedia } from '@/lib/upload-media';
+import type { PostMediaSpec } from '@/types/api/post';
 
 export interface UploadProgress {
-  done: number;
-  total: number;
+  phase: 'upload';
+  sentBytes: number;
+  totalBytes: number;
 }
 
 interface NewPost {
-  photos: PreparedPhoto[];
+  media: PreparedMedia[];
   body: string;
 }
 
-/** 초안을 만들고 → 사진을 R2에 올리고 → 게시한다. 사진 하나라도 못 올리면 게시하지 않는다. */
+function spec(item: PreparedMedia): PostMediaSpec {
+  const { byteSize, width, height } = item;
+  return item.kind === 'video'
+    ? { contentType: item.contentType, byteSize, width, height, durationMs: item.durationMs }
+    : { contentType: item.contentType, byteSize, width, height };
+}
+
+/** 초안을 만들고 → 사진·영상을 R2에 올리고 → 게시한다. 하나라도 못 올리면 게시하지 않는다. */
 export function useCreatePost() {
   const client = useQueryClient();
+  const backgrounded = useBackgrounded();
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   // 게시 요청을 보냈는데 답을 못 받았다. 다시 보내면 같은 글이 둘이 될 수 있다.
   const [mayBePosted, setMayBePosted] = useState(false);
+  // 올리는 중에 앱을 떠났다가 실패했다.
+  const [interrupted, setInterrupted] = useState(false);
   const mutation = useMutation({
-    mutationFn: async ({ photos, body }: NewPost) => {
+    mutationFn: async ({ media, body }: NewPost) => {
       setMayBePosted(false);
-      setProgress({ done: 0, total: photos.length });
-      const draft = await createDraft(
-        photos.map(({ contentType, byteSize, width, height }) => ({
-          contentType,
-          byteSize,
-          width,
-          height,
-        })),
-      );
-      await uploadPhotos(draft.uploads, photos, (done, total) => setProgress({ done, total }));
+      setInterrupted(false);
+      backgrounded.current = false;
+      const totalBytes = media.reduce((sum, item) => sum + item.byteSize, 0);
+      setProgress({ phase: 'upload', sentBytes: 0, totalBytes });
+      const release = keepWorking('create-post', {
+        background: media.some((item) => item.kind === 'video'),
+      });
       try {
-        return await publishPost(draft.postId, body);
+        const draft = await createDraft(media.map(spec));
+        await uploadMedia(draft.uploads, media, (sentBytes, total) =>
+          setProgress({ phase: 'upload', sentBytes, totalBytes: total }),
+        );
+        try {
+          return await publishPost(draft.postId, body);
+        } catch (error) {
+          setMayBePosted(mayBeDone(error) || isDisconnected(error));
+          throw error;
+        }
       } catch (error) {
-        setMayBePosted(mayBeDone(error) || isDisconnected(error));
+        setInterrupted(backgrounded.current);
         throw error;
+      } finally {
+        release();
       }
     },
     onSuccess: notifySuccess,
@@ -53,14 +75,17 @@ export function useCreatePost() {
     },
   });
   const send = useSubmit(mutation);
+  const failed = mutation.isError;
   return {
-    submit: (photos: PreparedPhoto[], body: string) => send({ photos, body }),
+    submit: (media: PreparedMedia[], body: string) => send({ media, body }),
     progress,
     error: mutation.error,
-    mayBePosted: mutation.isError && mayBePosted,
+    mayBePosted: failed && mayBePosted,
+    /** 앱을 떠나서 멈췄다. 고른 것과 본문은 그대로 두고 처음부터 다시 올리게 한다. */
+    interrupted: failed && !mayBePosted && interrupted,
     /** 입력을 바꾸면 지난 오류를 지운다. 게시됐을 수 있으면 지우지 않는다. */
     clearError: () => {
-      if (mutation.isError && !mayBePosted) {
+      if (failed && !mayBePosted) {
         mutation.reset();
       }
     },

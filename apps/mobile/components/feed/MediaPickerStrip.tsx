@@ -3,6 +3,8 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 
+import { FilmStripIcon } from 'phosphor-react-native/src/icons/FilmStrip';
+import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import Animated, {
   LinearTransition,
@@ -15,19 +17,63 @@ import { AppText } from '@/components/ui/AppText';
 import { PulseHolds } from '@/components/ui/PulseHolds';
 import { usePressScale } from '@/hooks/use-press-scale';
 import { useTheme } from '@/hooks/use-theme';
-import type { PreparedPhoto } from '@/lib/upload-photos';
+import { MAX_VIDEOS } from '@/lib/prepare-video';
+import type { PreparedMedia } from '@/lib/upload-media';
 
 const TILE = 104;
 
+/** 161,000ms → "2:41". 초는 반올림한다. */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** 스크린 리더용. 161,000ms → "2분 41초". */
+function spokenDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  const [m, s] = [Math.floor(seconds / 60), seconds % 60];
+  return [m > 0 ? `${m}분` : '', s > 0 || m === 0 ? `${s}초` : ''].filter(Boolean).join(' ');
+}
+
+/** 영상 칸의 바탕. 포스터를 만들지 못했으면 필름 아이콘을 둔다. */
+function VideoFace({ posterUri, durationMs }: { posterUri: string | null; durationMs: number }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  return (
+    <>
+      {posterUri ? (
+        <Image
+          source={{ uri: posterUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          transition={reduced ? null : 180}
+        />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, styles.fallback]}>
+          <FilmStripIcon size={30} color={colors.textMuted} weight="duotone" />
+        </View>
+      )}
+      {/* 사진 위에서도 읽히게 옅은 어둠을 깐다. */}
+      <View style={styles.duration}>
+        <View style={[styles.durationShade, { backgroundColor: colors.photoShade }]} />
+        <PlayIcon size={10} color={colors.onPhoto} weight="fill" />
+        <AppText variant="caption" style={[styles.durationText, { color: colors.onPhoto }]}>
+          {formatDuration(durationMs)}
+        </AppText>
+      </View>
+    </>
+  );
+}
+
 interface TileProps {
-  photo: PreparedPhoto;
+  item: PreparedMedia;
   index: number;
   locked: boolean;
   onRemove: () => void;
 }
 
-/** 고른 사진 하나. 길게 누르면 빠지며 줄어들고, 뒤의 사진이 자리를 메운다. */
-function Tile({ photo, index, locked, onRemove }: TileProps) {
+/** 고른 사진·영상 하나. 길게 누르면 빠지며 줄어들고, 뒤의 칸이 자리를 메운다. */
+function Tile({ item, index, locked, onRemove }: TileProps) {
   const { colors, motion, radius } = useTheme();
   const reduced = useReducedMotion();
   const press = usePressScale(0.92);
@@ -59,7 +105,11 @@ function Tile({ photo, index, locked, onRemove }: TileProps) {
       <Animated.View style={press.style}>
         <Pressable
           accessibilityRole="image"
-          accessibilityLabel={`${index + 1}번째 사진`}
+          accessibilityLabel={
+            item.kind === 'video'
+              ? `${index + 1}번째 영상, ${spokenDuration(item.durationMs)}`
+              : `${index + 1}번째 사진`
+          }
           accessibilityHint={locked ? undefined : '길게 누르면 뺍니다.'}
           accessibilityActions={locked ? undefined : [{ name: 'remove', label: '빼기' }]}
           onAccessibilityAction={(event) => {
@@ -73,13 +123,17 @@ function Tile({ photo, index, locked, onRemove }: TileProps) {
           {...press.handlers}
           style={[styles.tile, { borderRadius: radius.input, backgroundColor: colors.holdOff }]}
         >
-          <Image
-            source={{ uri: photo.uri }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            transition={reduced ? null : 180}
-          />
-          {/* 첫 사진의 비율이 피드 카드의 비율이 되므로 순서를 보여 준다. */}
+          {item.kind === 'video' ? (
+            <VideoFace posterUri={item.posterUri} durationMs={item.durationMs} />
+          ) : (
+            <Image
+              source={{ uri: item.uri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={reduced ? null : 180}
+            />
+          )}
+          {/* 첫 칸의 비율이 피드 카드의 비율이 되므로 순서를 보여 준다. */}
           <View
             style={[
               styles.badge,
@@ -100,10 +154,10 @@ function Tile({ photo, index, locked, onRemove }: TileProps) {
   );
 }
 
-interface PhotoPickerStripProps {
-  photos: PreparedPhoto[];
+interface MediaPickerStripProps {
+  media: PreparedMedia[];
   max: number;
-  /** 고른 사진을 줄이는 중. */
+  /** 고른 사진·영상을 줄이는 중. */
   preparing: boolean;
   /** 올리는 동안에는 고르거나 뺄 수 없다. */
   locked: boolean;
@@ -111,19 +165,19 @@ interface PhotoPickerStripProps {
   onRemove: (index: number) => void;
 }
 
-/** 고른 사진 미리보기 줄. 끝의 칸을 눌러 더 고른다. */
-export function PhotoPickerStrip({
-  photos,
+/** 고른 사진·영상 미리보기 줄. 끝의 칸을 눌러 더 고른다. */
+export function MediaPickerStrip({
+  media,
   max,
   preparing,
   locked,
   onPick,
   onRemove,
-}: PhotoPickerStripProps) {
+}: MediaPickerStripProps) {
   const { colors, radius, space } = useTheme();
   const press = usePressScale(0.94);
-  const empty = photos.length === 0;
-  const canPick = photos.length < max && !locked;
+  const empty = media.length === 0;
+  const canPick = media.length < max && !locked;
 
   return (
     <View style={{ gap: space(2) }}>
@@ -132,10 +186,10 @@ export function PhotoPickerStrip({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: space(2) }}
       >
-        {photos.map((photo, index) => (
+        {media.map((item, index) => (
           <Tile
-            key={photo.uri}
-            photo={photo}
+            key={item.uri}
+            item={item}
             index={index}
             locked={locked}
             onRemove={() => onRemove(index)}
@@ -145,7 +199,7 @@ export function PhotoPickerStrip({
           <Animated.View style={press.style}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="사진 고르기"
+              accessibilityLabel="사진·영상 고르기"
               accessibilityState={{ disabled: preparing, busy: preparing }}
               disabled={preparing}
               onPress={onPick}
@@ -162,7 +216,7 @@ export function PhotoPickerStrip({
               ) : (
                 <>
                   <PlusIcon size={26} color={colors.text} weight="bold" />
-                  <AppText variant="caption">{empty ? '사진 고르기' : '더 고르기'}</AppText>
+                  <AppText variant="caption">{empty ? '사진·영상 고르기' : '더 고르기'}</AppText>
                 </>
               )}
             </Pressable>
@@ -171,8 +225,8 @@ export function PhotoPickerStrip({
       </ScrollView>
       <AppText variant="caption" tone="muted">
         {empty
-          ? `${max}장까지 고를 수 있어요.`
-          : `${photos.length}/${max}장. 길게 누르면 사진을 뺄 수 있어요.`}
+          ? `${max}개까지 고를 수 있어요. 영상은 3분 이하로 ${MAX_VIDEOS}개까지예요.`
+          : `${media.length}/${max}개. 길게 누르면 뺄 수 있어요.`}
       </AppText>
     </View>
   );
@@ -198,4 +252,24 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 9,
   },
   badgeText: { fontFamily: 'Pretendard-ExtraBold' },
+  fallback: { alignItems: 'center', justifyContent: 'center' },
+  duration: {
+    position: 'absolute',
+    right: 6,
+    bottom: 6,
+    height: 20,
+    paddingHorizontal: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    overflow: 'hidden',
+    borderRadius: 6,
+  },
+  durationShade: { ...StyleSheet.absoluteFill, opacity: 0.62 },
+  durationText: {
+    fontFamily: 'Pretendard-ExtraBold',
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
 });

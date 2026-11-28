@@ -1,8 +1,7 @@
 import { ImageManipulator } from 'expo-image-manipulator';
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { preparePhoto, uploadPhotos, type PreparedPhoto } from '@/lib/upload-photos';
-import type { PostUploadResponse } from '@/types/api/post';
+import { preparePhoto } from '@/lib/upload-photos';
 
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
@@ -42,37 +41,11 @@ function asset(width: number, height: number): ImagePickerAsset {
   return { uri: 'file:///picked/a.heic', width, height };
 }
 
-const photo = (n: number): PreparedPhoto => ({
-  kind: 'photo' as const,
-  uri: `file:///cache/${n}.jpg`,
-  width: 1080,
-  height: 1350,
-  byteSize: 3,
-  contentType: 'image/jpeg',
-});
-
-const upload = (n: number): PostUploadResponse => ({
-  mediaId: n,
-  url: `https://r2.test/uploads/${n}.jpg?X-Amz-Signature=s`,
-  headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '3' },
-  expiresAt: '2026-11-26T03:15:00Z',
-});
-
-/** file://은 저장한 파일을 돌려주고, R2 PUT은 replies 순서대로 상태를 돌려준다. */
-function mockFetch(replies: (number | 'network')[] = []) {
-  const puts: { url: string; init: RequestInit }[] = [];
-  globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
-    if (url.startsWith('file://')) {
-      return new Response(new Uint8Array(fileSizes[url] ?? 3));
-    }
-    puts.push({ url, init: init ?? {} });
-    const reply = replies[puts.length - 1] ?? 200;
-    if (reply === 'network') {
-      throw new TypeError('Network request failed');
-    }
-    return new Response(null, { status: reply });
-  }) as unknown as typeof fetch;
-  return puts;
+/** file://은 저장한 파일을 돌려준다. */
+function mockFetch() {
+  globalThis.fetch = jest.fn(async (url: string) =>
+    new Response(new Uint8Array(fileSizes[url] ?? 3)),
+  ) as unknown as typeof fetch;
 }
 
 beforeEach(() => {
@@ -161,72 +134,5 @@ describe('preparePhoto', () => {
     );
     const image = await manipulate.mock.results[0].value.renderAsync();
     expect(image.saveAsync).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('uploadPhotos', () => {
-  it('puts each photo with exactly the signed headers', async () => {
-    // given
-    const puts = mockFetch();
-
-    // when
-    await uploadPhotos([upload(1), upload(2)], [photo(1), photo(2)], () => {});
-
-    // then: 순서대로, API가 준 헤더 그대로, 파일 본문을 보낸다.
-    expect(puts.map((put) => put.url)).toEqual([upload(1).url, upload(2).url]);
-    expect(puts[0].init.method).toBe('PUT');
-    expect(puts[0].init.headers).toEqual(upload(1).headers);
-    expect((puts[0].init.body as Blob).size).toBe(3);
-  });
-
-  it('retries a failed PUT once and then throws', async () => {
-    // given: 첫 사진이 한 번 실패하고 다시 하면 된다. 둘째 사진은 두 번 다 실패한다.
-    const puts = mockFetch([500, 200, 'network', 503]);
-
-    // when
-    const result = uploadPhotos([upload(1), upload(2)], [photo(1), photo(2)], () => {});
-
-    // then
-    await expect(result).rejects.toThrow(
-      '사진을 올리지 못했어요. 연결을 확인하고 다시 시도해 주세요.',
-    );
-    expect(puts.map((put) => put.url)).toEqual([
-      upload(1).url,
-      upload(1).url,
-      upload(2).url,
-      upload(2).url,
-    ]);
-  });
-
-  it('reports progress after each photo', async () => {
-    // given
-    mockFetch();
-    const onProgress = jest.fn();
-
-    // when
-    await uploadPhotos(
-      [upload(1), upload(2), upload(3)],
-      [photo(1), photo(2), photo(3)],
-      onProgress,
-    );
-
-    // then
-    expect(onProgress.mock.calls).toEqual([
-      [1, 3],
-      [2, 3],
-      [3, 3],
-    ]);
-  });
-
-  it('does not report progress for a photo that failed', async () => {
-    // given
-    mockFetch([200, 500, 500]);
-    const onProgress = jest.fn();
-
-    // when
-    await uploadPhotos([upload(1), upload(2)], [photo(1), photo(2)], onProgress).catch(() => {});
-
-    // then
-    expect(onProgress.mock.calls).toEqual([[1, 2]]);
   });
 });

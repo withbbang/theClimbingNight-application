@@ -4,6 +4,7 @@
  * 압축기는 회전을 픽셀에 반영해 저장하므로(회전 행렬 없음) 가로·세로는 압축한 파일에서 읽는다.
  * `getVideoMetaData`의 duration은 초 단위, width·height는 회전 전 값이다.
  */
+import { deleteAsync } from 'expo-file-system/legacy';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { Video, createVideoThumbnail, getVideoMetaData } from 'react-native-compressor';
 
@@ -68,9 +69,8 @@ export async function prepareVideo(
   onCancelId: (id: string) => void,
 ): Promise<PreparedVideo> {
   let uri: string;
-  let meta: Awaited<ReturnType<typeof getVideoMetaData>>;
   try {
-    uri = await Video.compress(
+    const output = await Video.compress(
       asset.uri,
       {
         compressionMethod: 'manual',
@@ -81,6 +81,23 @@ export async function prepareVideo(
       },
       onProgress,
     );
+    uri = toFileUri(output);
+  } catch {
+    throw new VideoError(VIDEO_PREPARE_FAILED);
+  }
+  try {
+    return await finish(uri);
+  } catch (error) {
+    // 압축한 파일은 쓰지 않으니 바로 지운다.
+    removeFile(uri);
+    throw error;
+  }
+}
+
+/** 압축한 파일을 확인하고 포스터를 만든다. */
+async function finish(uri: string): Promise<PreparedVideo> {
+  let meta: Awaited<ReturnType<typeof getVideoMetaData>>;
+  try {
     meta = await getVideoMetaData(uri);
   } catch {
     throw new VideoError(VIDEO_PREPARE_FAILED);
@@ -98,7 +115,7 @@ export async function prepareVideo(
 
   let posterUri: string | null = null;
   try {
-    posterUri = (await createVideoThumbnail(uri)).path;
+    posterUri = toFileUri((await createVideoThumbnail(uri)).path);
   } catch {
     // 포스터가 없어도 올릴 수 있다.
   }
@@ -112,4 +129,21 @@ export async function prepareVideo(
     posterUri,
     contentType: 'video/mp4',
   };
+}
+
+/** iOS 썸네일은 `file://` 없는 경로로 온다. 파일 API·이미지는 URI를 받는다. */
+function toFileUri(path: string): string {
+  return path.startsWith('/') ? `file://${path}` : path;
+}
+
+function removeFile(uri: string) {
+  void deleteAsync(uri, { idempotent: true }).catch(() => {});
+}
+
+/** 띠에서 뺐거나, 화면을 떠났거나, 다 올린 영상의 임시 파일(압축본·포스터)을 지운다. */
+export function discardVideoFiles(video: PreparedVideo) {
+  removeFile(video.uri);
+  if (video.posterUri) {
+    removeFile(video.posterUri);
+  }
 }

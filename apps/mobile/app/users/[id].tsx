@@ -59,7 +59,7 @@ function GridEmpty({
       illustration={<FloatingIcon icon={ImagesSquareIcon} />}
       title="첫 사진을 올려 보세요"
       description="올린 사진이 여기에 모여요."
-      actionLabel="사진 올리기"
+      actionLabel="사진·영상 올리기"
       onAction={() => router.push('/posts/new')}
     />
   ) : (

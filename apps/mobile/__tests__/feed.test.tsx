@@ -133,7 +133,7 @@ describe('my posts in progress', () => {
     await renderApp('/feed');
 
     // then: 비로그인은 올리기 버튼이 없고 내 글을 묻지 않는다.
-    expect(screen.queryByRole('button', { name: '사진 올리기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '사진·영상 올리기' })).toBeNull();
     expect(server.count(MINE)).toBe(0);
   });
 
@@ -146,7 +146,7 @@ describe('my posts in progress', () => {
       'DELETE /posts/9': { status: 204 },
     });
     await renderApp('/feed');
-    expect(screen.getByRole('button', { name: '사진 올리기' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '사진·영상 올리기' })).toBeOnTheScreen();
     expect(screen.getByText('올리지 못했어요')).toBeOnTheScreen();
 
     // when

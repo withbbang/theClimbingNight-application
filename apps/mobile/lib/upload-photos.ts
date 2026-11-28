@@ -1,5 +1,5 @@
 /**
- * 고른 사진을 줄여 JPEG로 저장하고, API가 발급한 presigned URL로 R2에 직접 올린다.
+ * 고른 사진을 줄여 JPEG로 저장한다. 게시물 사진은 `upload-media`가, 프로필 사진은 `put`으로 R2에 올린다.
  *
  * 규칙 예외: R2 PUT은 우리 API가 아니어서 `apiFetch`를 쓰지 않는다. 앱에서 `fetch`를 직접 부르는 곳은 여기뿐이다.
  * (저장한 파일을 읽는 `fetch(file://…)`도 네트워크 요청이 아니다.) presigned URL 전체는 비밀값이라 오류 메시지·로그에 넣지 않는다.
@@ -80,26 +80,5 @@ export async function put(upload: Pick<PostUploadResponse, 'url' | 'headers'>, b
   const response = await fetch(upload.url, { method: 'PUT', headers: upload.headers, body });
   if (!response.ok) {
     throw new Error(`R2 PUT ${response.status}`);
-  }
-}
-
-/** 한 장씩 순서대로 올린다. 실패하면 한 번 더 해 보고, 또 실패하면 멈춘다. */
-export async function uploadPhotos(
-  uploads: PostUploadResponse[],
-  photos: PreparedPhoto[],
-  onProgress: (done: number, total: number) => void,
-): Promise<void> {
-  const failed = new PhotoError('사진을 올리지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
-  if (uploads.length !== photos.length) {
-    throw failed;
-  }
-  for (let i = 0; i < photos.length; i += 1) {
-    try {
-      const body = await readFile(photos[i].uri);
-      await put(uploads[i], body).catch(() => put(uploads[i], body));
-    } catch {
-      throw failed;
-    }
-    onProgress(i + 1, photos.length);
   }
 }

@@ -4,7 +4,11 @@
  * 파일을 메모리에 올리지 않고 디스크에서 바로 보낸다(`createUploadTask`).
  * presigned URL 전체는 비밀값이라 오류 메시지·로그에 넣지 않는다.
  */
-import { FileSystemUploadType, createUploadTask } from 'expo-file-system/legacy';
+import {
+  FileSystemSessionType,
+  FileSystemUploadType,
+  createUploadTask,
+} from 'expo-file-system/legacy';
 
 import { PhotoError, type PreparedPhoto } from '@/lib/upload-photos';
 import type { PreparedVideo } from '@/lib/prepare-video';
@@ -31,6 +35,9 @@ async function putOnce(
     {
       httpMethod: 'PUT',
       uploadType: FileSystemUploadType.BINARY_CONTENT,
+      // 기본값 BACKGROUND는 iOS(expo-file-system 58)에서 백그라운드 세션을 메인 스레드 밖에서 만들다 앱이 죽는다.
+      // 앱을 떠나면 멈추는 설계(중단 문구 → 다시 올리기)라 FOREGROUND로 충분하다.
+      sessionType: FileSystemSessionType.FOREGROUND,
       headers: upload.headers,
     },
     ({ totalBytesSent }) => onSent(Math.min(totalBytesSent, media.byteSize)),

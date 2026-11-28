@@ -1,16 +1,33 @@
 import { createElement, type ReactNode } from 'react';
 
+import { AppState } from 'react-native';
+
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+
 import { act, renderHook } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Video } from 'react-native-compressor';
 
 import { useCreatePost } from '@/hooks/use-create-post';
 import { createDraft, publishPost } from '@/lib/post-api';
-import { uploadPhotos, type PreparedPhoto } from '@/lib/upload-photos';
+import type { PreparedVideo } from '@/lib/prepare-video';
+import { uploadMedia } from '@/lib/upload-media';
+import type { PreparedPhoto } from '@/lib/upload-photos';
 import { post } from '@/test-utils/posts';
 
 jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
 jest.mock('@/lib/post-api', () => ({ createDraft: jest.fn(), publishPost: jest.fn() }));
-jest.mock('@/lib/upload-photos', () => ({ uploadPhotos: jest.fn() }));
+jest.mock('@/lib/upload-media', () => ({ uploadMedia: jest.fn() }));
+jest.mock('expo-keep-awake', () => ({
+  activateKeepAwakeAsync: jest.fn(() => Promise.resolve()),
+  deactivateKeepAwake: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('react-native-compressor', () => ({
+  Video: {
+    activateBackgroundTask: jest.fn(() => Promise.resolve(1)),
+    deactivateBackgroundTask: jest.fn(() => Promise.resolve()),
+  },
+}));
 
 const draft = {
   postId: 31,
@@ -31,6 +48,17 @@ const photos: PreparedPhoto[] = [1, 2].map((n) => ({
   contentType: 'image/jpeg',
 }));
 
+const video: PreparedVideo = {
+  kind: 'video',
+  uri: 'file:///cache/v.mp4',
+  width: 720,
+  height: 1280,
+  byteSize: 5000,
+  durationMs: 161_000,
+  posterUri: 'file:///cache/v.jpg',
+  contentType: 'video/mp4',
+};
+
 let client: QueryClient;
 afterEach(() => client.clear());
 
@@ -49,16 +77,20 @@ beforeEach(() => {
     .mocked(publishPost)
     .mockReset()
     .mockResolvedValue(post({ id: 31, status: 'PENDING' }));
-  jest.mocked(uploadPhotos).mockReset();
+  jest.mocked(uploadMedia).mockReset();
+  jest.mocked(activateKeepAwakeAsync).mockClear();
+  jest.mocked(deactivateKeepAwake).mockClear();
+  jest.mocked(Video.activateBackgroundTask).mockClear();
+  jest.mocked(Video.deactivateBackgroundTask).mockClear();
 });
 
 it('publishes after every upload succeeds', async () => {
   // given
   const order: string[] = [];
-  jest.mocked(uploadPhotos).mockImplementation(async (_uploads, _photos, onProgress) => {
+  jest.mocked(uploadMedia).mockImplementation(async (_uploads, _photos, onProgress) => {
     order.push('upload');
-    onProgress(1, 2);
-    onProgress(2, 2);
+    onProgress(1001, 2003);
+    onProgress(2003, 2003);
   });
   jest.mocked(publishPost).mockImplementation(async () => {
     order.push('publish');
@@ -76,7 +108,7 @@ it('publishes after every upload succeeds', async () => {
     { contentType: 'image/jpeg', byteSize: 1001, width: 2048, height: 1537 },
     { contentType: 'image/jpeg', byteSize: 1002, width: 2048, height: 1538 },
   ]);
-  expect(uploadPhotos).toHaveBeenCalledWith(draft.uploads, photos, expect.any(Function));
+  expect(uploadMedia).toHaveBeenCalledWith(draft.uploads, photos, expect.any(Function));
   expect(order).toEqual(['upload', 'publish']);
   expect(publishPost).toHaveBeenCalledWith(31, '오늘 초록 완등');
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['posts', 'mine', 'in-progress'] });
@@ -85,7 +117,7 @@ it('publishes after every upload succeeds', async () => {
 
 it('does not publish when an upload fails', async () => {
   // given
-  jest.mocked(uploadPhotos).mockRejectedValue(new Error('사진을 올리지 못했어요.'));
+  jest.mocked(uploadMedia).mockRejectedValue(new Error('사진을 올리지 못했어요.'));
   const { result } = await setup();
 
   // when
@@ -101,7 +133,7 @@ it('does not publish when an upload fails', async () => {
 
 it('sends once when submit is pressed twice in a row', async () => {
   // given
-  jest.mocked(uploadPhotos).mockResolvedValue();
+  jest.mocked(uploadMedia).mockResolvedValue();
   const { result } = await setup();
 
   // when
@@ -113,13 +145,13 @@ it('sends once when submit is pressed twice in a row', async () => {
   expect(createDraft).toHaveBeenCalledTimes(1);
 });
 
-it('shows how many photos are up while uploading', async () => {
-  // given: 첫 사진을 올린 뒤에 멈춰 있다.
+it('shows how many bytes are up while uploading', async () => {
+  // given: 절반쯤 올린 뒤에 멈춰 있다.
   let finish = () => {};
-  jest.mocked(uploadPhotos).mockImplementation(
+  jest.mocked(uploadMedia).mockImplementation(
     (_uploads, _photos, onProgress) =>
       new Promise<void>((resolve) => {
-        onProgress(1, 2);
+        onProgress(900, 2003);
         finish = resolve;
       }),
   );
@@ -132,10 +164,117 @@ it('shows how many photos are up while uploading', async () => {
   });
 
   // then
-  expect(result.current.progress).toEqual({ done: 1, total: 2 });
+  expect(result.current.progress).toEqual({ phase: 'upload', sentBytes: 900, totalBytes: 2003 });
   await act(async () => {
     finish();
     await sending;
   });
   expect(result.current.progress).toBeNull();
+});
+
+it('sends the video length with the video spec', async () => {
+  // given
+  jest.mocked(uploadMedia).mockResolvedValue();
+  const { result } = await setup();
+
+  // when
+  await act(async () => {
+    await result.current.submit([photos[0], video], '');
+  });
+
+  // then: 고른 순서대로, 영상에는 길이를 붙인다.
+  expect(createDraft).toHaveBeenCalledWith([
+    { contentType: 'image/jpeg', byteSize: 1001, width: 2048, height: 1537 },
+    { contentType: 'video/mp4', byteSize: 5000, width: 720, height: 1280, durationMs: 161_000 },
+  ]);
+});
+
+it('keeps the screen awake and asks iOS for extra time while a video goes up', async () => {
+  // given
+  let finish = () => {};
+  jest.mocked(uploadMedia).mockImplementation(
+    () => new Promise<void>((resolve) => (finish = resolve)),
+  );
+  const { result } = await setup();
+
+  // when
+  let sending: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    sending = result.current.submit([video], '');
+  });
+
+  // then
+  expect(activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+  expect(Video.activateBackgroundTask).toHaveBeenCalledTimes(1);
+  expect(deactivateKeepAwake).not.toHaveBeenCalled();
+
+  // when
+  await act(async () => {
+    finish();
+    await sending;
+  });
+
+  // then: 같은 태그로 끈다.
+  expect(deactivateKeepAwake).toHaveBeenCalledWith(
+    jest.mocked(activateKeepAwakeAsync).mock.calls[0][0],
+  );
+  expect(Video.deactivateBackgroundTask).toHaveBeenCalledTimes(1);
+});
+
+it('releases the screen when the upload fails', async () => {
+  // given
+  jest.mocked(uploadMedia).mockRejectedValue(new Error('x'));
+  const { result } = await setup();
+
+  // when
+  await act(async () => {
+    await result.current.submit(photos, '');
+  });
+
+  // then: 사진만이면 iOS 유예 시간은 쓰지 않는다.
+  expect(activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+  expect(deactivateKeepAwake).toHaveBeenCalledTimes(1);
+  expect(Video.activateBackgroundTask).not.toHaveBeenCalled();
+});
+
+it('says the upload was interrupted when it fails after the app went to the background', async () => {
+  // given
+  const listen = jest.mocked(AppState.addEventListener);
+  listen.mockClear();
+  let fail = () => {};
+  jest.mocked(uploadMedia).mockImplementation(
+    () => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('x')))),
+  );
+  const { result } = await setup();
+  let sending: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    sending = result.current.submit([video], '');
+  });
+
+  // when: 앱을 떠났다 돌아오니 실패해 있다.
+  await act(async () => {
+    listen.mock.calls.forEach(([type, on]) => type === 'change' && on('background'));
+    listen.mock.calls.forEach(([type, on]) => type === 'change' && on('active'));
+    fail();
+    await sending;
+  });
+
+  // then
+  expect(result.current.interrupted).toBe(true);
+  expect(publishPost).not.toHaveBeenCalled();
+});
+
+it('does not call a plain failure an interruption', async () => {
+  // given
+  jest.mocked(uploadMedia).mockRejectedValue(new Error('x'));
+  const { result } = await setup();
+
+  // when
+  await act(async () => {
+    await result.current.submit([video], '');
+  });
+
+  // then
+  expect(result.current.error).not.toBeNull();
+  expect(result.current.interrupted).toBe(false);
 });

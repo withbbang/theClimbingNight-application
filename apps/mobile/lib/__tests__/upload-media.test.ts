@@ -7,6 +7,7 @@ import type { PostUploadResponse } from '@/types/api/post';
 
 jest.mock('expo-file-system/legacy', () => ({
   FileSystemUploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+  FileSystemSessionType: { BACKGROUND: 0, FOREGROUND: 1 },
   createUploadTask: jest.fn(),
 }));
 
@@ -79,6 +80,8 @@ describe('uploadMedia', () => {
     expect(calls[1].options).toEqual({
       httpMethod: 'PUT',
       uploadType: 0,
+      // iOS 기본값(BACKGROUND) 세션은 SDK 58에서 앱을 죽인다.
+      sessionType: 1,
       headers: upload(2, 'mp4').headers,
     });
   });

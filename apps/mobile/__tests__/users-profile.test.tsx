@@ -72,7 +72,7 @@ it('invites me to post my first photo on my empty profile', async () => {
 
   // when
   const app = await renderApp('/users/1');
-  await press('사진 올리기');
+  await press('사진·영상 올리기');
 
   // then
   expect(app.getPathname()).toBe('/posts/new');

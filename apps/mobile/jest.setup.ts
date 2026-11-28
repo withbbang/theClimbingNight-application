@@ -23,3 +23,15 @@ jest.mock('expo-notifications', () => ({
 
 // 네이티브 웹뷰가 없는 테스트 기본값.
 jest.mock('react-native-webview', () => require('./test-utils/web-view'));
+
+// 영상 압축기는 네이티브(Nitro) 모듈이라 Jest에서 불러올 수 없다. 작성 화면으로 가는 테스트용 기본값이다.
+jest.mock('react-native-compressor', () => ({
+  Video: {
+    compress: jest.fn(),
+    cancelCompression: jest.fn(),
+    activateBackgroundTask: jest.fn(() => Promise.resolve(1)),
+    deactivateBackgroundTask: jest.fn(() => Promise.resolve()),
+  },
+  getVideoMetaData: jest.fn(),
+  createVideoThumbnail: jest.fn(),
+}));

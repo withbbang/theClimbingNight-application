@@ -32,9 +32,9 @@ function FeedEmpty({ signedIn }: { signedIn: boolean }) {
       illustration={<FloatingIcon icon={ImagesSquareIcon} />}
       title="아직 올라온 사진이 없어요"
       description={
-        signedIn ? '오늘 오른 벽을 처음으로 올려 보세요.' : '로그인하면 사진을 올릴 수 있어요.'
+        signedIn ? '오늘 오른 벽을 처음으로 올려 보세요.' : '로그인하면 사진과 영상을 올릴 수 있어요.'
       }
-      actionLabel={signedIn ? '사진 올리기' : undefined}
+      actionLabel={signedIn ? '사진·영상 올리기' : undefined}
       onAction={signedIn ? () => router.push('/posts/new') : undefined}
     />
   );
@@ -57,7 +57,7 @@ function NewPostButton() {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="사진 올리기"
+        accessibilityLabel="사진·영상 올리기"
         hitSlop={8}
         onPress={() => router.push('/posts/new')}
         {...press.handlers}

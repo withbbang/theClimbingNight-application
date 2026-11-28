@@ -1,3 +1,4 @@
+import { deleteAsync } from 'expo-file-system/legacy';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { Video, createVideoThumbnail, getVideoMetaData } from 'react-native-compressor';
 
@@ -5,8 +6,11 @@ import {
   MAX_VIDEO_BYTES,
   VideoError,
   checkVideoAsset,
+  discardVideoFiles,
   prepareVideo,
 } from '@/lib/prepare-video';
+
+jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(() => Promise.resolve()) }));
 
 jest.mock('react-native-compressor', () => ({
   Video: { compress: jest.fn() },
@@ -30,6 +34,7 @@ const asset = (duration?: number | null): ImagePickerAsset => ({
 });
 
 beforeEach(() => {
+  jest.mocked(deleteAsync).mockClear();
   compress.mockReset().mockResolvedValue('file:///cache/out.mp4');
   metaData.mockReset().mockResolvedValue({
     extension: 'mp4',
@@ -131,5 +136,48 @@ describe('prepareVideo', () => {
     await expect(prepareVideo(asset(), jest.fn(), jest.fn())).resolves.toMatchObject({
       posterUri: null,
     });
+  });
+
+  it('deletes the compressed file when the result is too big', async () => {
+    // given
+    metaData.mockResolvedValue({ size: MAX_VIDEO_BYTES + 1, duration: 10, width: 720, height: 1280 });
+
+    // when
+    await prepareVideo(asset(), jest.fn(), jest.fn()).catch(() => {});
+
+    // then
+    expect(deleteAsync).toHaveBeenCalledWith('file:///cache/out.mp4', { idempotent: true });
+  });
+
+  it('keeps the compressed file when it is ready', async () => {
+    await prepareVideo(asset(), jest.fn(), jest.fn());
+    expect(deleteAsync).not.toHaveBeenCalled();
+  });
+
+  it('turns a bare poster path into a file URI', async () => {
+    // given: iOS 썸네일은 경로만 준다.
+    thumbnail.mockResolvedValue({ path: '/var/cache/thumb.jpeg' });
+
+    // when / then
+    await expect(prepareVideo(asset(), jest.fn(), jest.fn())).resolves.toMatchObject({
+      posterUri: 'file:///var/cache/thumb.jpeg',
+    });
+  });
+});
+
+describe('discardVideoFiles', () => {
+  it('deletes the compressed file and the poster', () => {
+    discardVideoFiles({
+      kind: 'video',
+      uri: 'file:///cache/out.mp4',
+      width: 1,
+      height: 1,
+      byteSize: 1,
+      durationMs: 1,
+      posterUri: 'file:///cache/thumb.jpeg',
+      contentType: 'video/mp4',
+    });
+    expect(deleteAsync).toHaveBeenCalledWith('file:///cache/out.mp4', { idempotent: true });
+    expect(deleteAsync).toHaveBeenCalledWith('file:///cache/thumb.jpeg', { idempotent: true });
   });
 });
