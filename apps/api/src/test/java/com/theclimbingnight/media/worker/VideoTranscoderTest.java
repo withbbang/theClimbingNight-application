@@ -504,13 +504,15 @@ class VideoTranscoderTest {
 	}
 
 	@Test
-	void 소프트웨어_명령에는_threads_2가_한_번만_들어간다() throws Exception {
+	void 소프트웨어_명령은_디코더와_인코더_스레드를_모두_2개로_제한한다() throws Exception {
 		// when
 		transcoder(false).transcode(source, workDir);
 
-		// then
+		// then: -i 앞은 디코더, 뒤는 libx264 인코더
 		List<String> command = runner.encodes().get(0);
-		assertThat(command.stream().filter("-threads"::equals)).hasSize(1);
-		assertThat(command).containsSubsequence("-threads", "2", "-i", source.toString());
+		int input = command.indexOf("-i");
+		assertThat(command.subList(0, input)).containsSequence("-threads", "2");
+		assertThat(command.subList(input, command.size())).containsSequence("-threads", "2");
+		assertThat(command.stream().filter("-threads"::equals)).hasSize(2);
 	}
 }

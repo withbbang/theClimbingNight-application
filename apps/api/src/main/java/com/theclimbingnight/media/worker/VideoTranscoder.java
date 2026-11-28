@@ -158,6 +158,8 @@ public class VideoTranscoder {
 	}
 
 	private List<String> command(Path source, Path out, VideoProbe info, int gop, boolean vaapi) {
+		// -i 앞의 -threads 2는 디코더, 소프트웨어 출력 쪽의 -threads 2는 libx264 인코더 스레드를 제한한다.
+		// 없으면 libx264가 NAS 코어 4개를 다 써서 다른 서비스 몫을 잡아먹는다. VAAPI 인코딩은 GPU라 출력 쪽은 두지 않는다.
 		List<String> command = new ArrayList<>(List.of("ffmpeg", "-nostdin", "-v", "error", "-y", "-threads", "2"));
 		if (vaapi) {
 			command.addAll(List.of("-vaapi_device", vaapiDevice.toString()));
@@ -169,7 +171,7 @@ public class VideoTranscoder {
 			command.addAll(List.of("-vf", filter + ",format=nv12,hwupload", "-fpsmax", String.valueOf(MAX_FPS),
 					"-c:v", "h264_vaapi", "-profile:v", "main", "-rc_mode", "VBR", "-b:v", "2500k", "-maxrate", "4000k"));
 		} else {
-			command.addAll(List.of("-vf", filter, "-fpsmax", String.valueOf(MAX_FPS),
+			command.addAll(List.of("-vf", filter, "-fpsmax", String.valueOf(MAX_FPS), "-threads", "2",
 					"-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-crf", "23",
 					"-maxrate", "4000k", "-bufsize", "8000k", "-pix_fmt", "yuv420p"));
 		}
