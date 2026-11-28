@@ -7,6 +7,7 @@ import com.theclimbingnight.feed.dto.PostDraftResponse;
 import com.theclimbingnight.feed.dto.PostMediaSpec;
 import com.theclimbingnight.feed.dto.PostResponse;
 import com.theclimbingnight.feed.dto.PostUploadResponse;
+import com.theclimbingnight.feed.entity.MediaType;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
 import com.theclimbingnight.feed.entity.PostStatus;
@@ -36,7 +37,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class PostCommandService {
 
 	static final Duration UPLOAD_TTL = Duration.ofMinutes(15);
-	private static final String JPEG = "image/jpeg";
+	static final Duration VIDEO_UPLOAD_TTL = Duration.ofMinutes(60);
+	static final int VIDEO_DAILY_LIMIT = 10;
+	private static final Duration VIDEO_DAILY_WINDOW = Duration.ofHours(24);
 	private static final int KEY_BYTES = 16;
 
 	private final PostRepository posts;
@@ -68,19 +71,25 @@ public class PostCommandService {
 	/** 초안과 사진 행을 만들고 사진마다 업로드 주소를 준다. 저장소가 꺼져 있으면 전부 되돌린다. */
 	@Transactional
 	public PostDraftResponse createDraft(long userId, PostCreateRequest request) {
+		checkVideoDailyLimit(userId, request.videoCount());
 		Post post = posts.save(Post.draft(userId));
 		List<PostMediaSpec> specs = request.media();
 		List<PostMedia> media = new ArrayList<>();
 		for (int i = 0; i < specs.size(); i++) {
 			PostMediaSpec spec = specs.get(i);
-			PostMedia m = PostMedia.image(post.getId(), i, "uploads/" + randomHex() + ".jpg", "p/" + randomHex());
-			m.declare(spec.width(), spec.height(), spec.byteSize(), null);
+			PostMedia m = spec.isVideo()
+					? PostMedia.video(post.getId(), i, "uploads/" + randomHex() + ".mp4", "p/" + randomHex())
+					: PostMedia.image(post.getId(), i, "uploads/" + randomHex() + ".jpg", "p/" + randomHex());
+			m.declare(spec.width(), spec.height(), spec.byteSize(), spec.durationMs());
 			media.add(m);
 		}
 		mediaRepository.saveAll(media);
 		List<PostUploadResponse> uploads = new ArrayList<>();
 		for (PostMedia m : media) {
-			PresignedUpload upload = storage.presignUpload(m.getUploadKey(), JPEG, m.getByteSize(), UPLOAD_TTL);
+			boolean video = m.getType() == MediaType.VIDEO;
+			PresignedUpload upload = storage.presignUpload(m.getUploadKey(),
+					video ? PostMediaSpec.VIDEO_TYPE : PostMediaSpec.IMAGE_TYPE, m.getByteSize(),
+					video ? VIDEO_UPLOAD_TTL : UPLOAD_TTL);
 			uploads.add(new PostUploadResponse(m.getId(), upload.url(), upload.headers(),
 					upload.expiresAt().atOffset(ZoneOffset.UTC)));
 		}
@@ -90,11 +99,14 @@ public class PostCommandService {
 	/** 행을 잠근 뒤 상태를 봐서, 같은 글의 동시 게시가 와도 하나만 통과한다. */
 	@Transactional
 	public PostResponse publish(long userId, long postId, String body) {
+		// 잠금 순서는 사용자 → 글. 같은 사용자의 동시 게시가 하루 상한을 함께 넘지 못하게 한다.
+		users.findByIdForUpdate(userId);
 		Post post = visibleToAuthor(posts.findByIdForUpdate(postId).orElse(null), userId);
 		if (post.getStatus() != PostStatus.DRAFT) {
 			throw new BusinessException(ErrorCode.POST_NOT_DRAFT);
 		}
 		List<PostMedia> media = mediaRepository.findAllByPostIdOrderBySortOrder(postId);
+		checkVideoDailyLimit(userId, media.stream().filter(m -> m.getType() == MediaType.VIDEO).count());
 		for (PostMedia m : media) {
 			OptionalLong uploaded = storage.uploadedSize(m.getUploadKey());
 			if (uploaded.isEmpty() || m.getByteSize() == null || uploaded.getAsLong() != m.getByteSize()) {
@@ -127,6 +139,16 @@ public class PostCommandService {
 		}
 		post.softDelete(clock.instant());
 		scheduler.onPostRemoved(post);
+	}
+
+	private void checkVideoDailyLimit(long userId, long videos) {
+		if (videos == 0) {
+			return;
+		}
+		long recent = mediaRepository.countRecentPublishedVideos(userId, clock.instant().minus(VIDEO_DAILY_WINDOW));
+		if (recent + videos > VIDEO_DAILY_LIMIT) {
+			throw new BusinessException(ErrorCode.POST_VIDEO_DAILY_LIMIT);
+		}
 	}
 
 	private Post visibleToAuthor(Post post, long userId) {

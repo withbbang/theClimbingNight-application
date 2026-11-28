@@ -122,7 +122,7 @@ class PostCommandServiceTest {
 				.willReturn(new PresignedUpload("https://r2/put", Map.of("Content-Type", "image/jpeg"),
 						NOW.plus(Duration.ofMinutes(15))));
 		PostCreateRequest request = new PostCreateRequest(
-				List.of(new PostMediaSpec("image/jpeg", 1000L, 800, 600), new PostMediaSpec("image/jpeg", 1000L, 800, 600)));
+				List.of(new PostMediaSpec("image/jpeg", 1000L, 800, 600, null), new PostMediaSpec("image/jpeg", 1000L, 800, 600, null)));
 
 		// when
 		PostDraftResponse response = service.createDraft(AUTHOR, request);
@@ -141,6 +141,83 @@ class PostCommandServiceTest {
 				saved.getValue().get(0).getPublicKey().substring(2));
 	}
 
+	private void givenDraftSaves() {
+		given(posts.save(any(Post.class))).willAnswer(inv -> {
+			Post saved = inv.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 50L);
+			return saved;
+		});
+		given(mediaRepository.saveAll(any())).willAnswer(inv -> {
+			List<PostMedia> saved = inv.getArgument(0);
+			long id = 100;
+			for (PostMedia m : saved) {
+				ReflectionTestUtils.setField(m, "id", id++);
+			}
+			return saved;
+		});
+	}
+
+	private static PostMediaSpec videoSpec() {
+		return new PostMediaSpec("video/mp4", 5000L, 720, 1280, 10_000);
+	}
+
+	@Test
+	void videoDraftUsesMp4KeyAnd60MinuteUpload() {
+		// given
+		givenDraftSaves();
+		given(storage.presignUpload(anyString(), eq("video/mp4"), eq(5000L), eq(Duration.ofMinutes(60))))
+				.willReturn(new PresignedUpload("https://r2/put", Map.of(), NOW.plus(Duration.ofMinutes(60))));
+
+		// when
+		service.createDraft(AUTHOR, new PostCreateRequest(List.of(videoSpec())));
+
+		// then
+		ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
+		verify(storage).presignUpload(key.capture(), eq("video/mp4"), eq(5000L), eq(Duration.ofMinutes(60)));
+		assertThat(key.getValue()).startsWith("uploads/").endsWith(".mp4");
+		ArgumentCaptor<List<PostMedia>> saved = ArgumentCaptor.forClass(List.class);
+		verify(mediaRepository).saveAll(saved.capture());
+		assertThat(saved.getValue().get(0).getType()).isEqualTo(com.theclimbingnight.feed.entity.MediaType.VIDEO);
+		assertThat(saved.getValue().get(0).getDurationMs()).isEqualTo(10_000);
+	}
+
+	@Test
+	void eleventhVideoInDayIs429() {
+		// given
+		givenDraftSaves();
+		given(storage.presignUpload(anyString(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any()))
+				.willReturn(new PresignedUpload("https://r2/put", Map.of(), NOW.plus(Duration.ofMinutes(60))));
+		PostCreateRequest three = new PostCreateRequest(List.of(videoSpec(), videoSpec(), videoSpec()));
+		given(mediaRepository.countRecentPublishedVideos(AUTHOR, NOW.minus(Duration.ofHours(24)))).willReturn(7L);
+
+		// when / then: 7 + 3 = 10 passes
+		service.createDraft(AUTHOR, three);
+		given(mediaRepository.countRecentPublishedVideos(AUTHOR, NOW.minus(Duration.ofHours(24)))).willReturn(8L);
+		assertThatThrownBy(() -> service.createDraft(AUTHOR, three)).isInstanceOfSatisfying(BusinessException.class,
+				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.POST_VIDEO_DAILY_LIMIT));
+	}
+
+	@Test
+	void publishRechecksDailyLimitUnderUserLock() {
+		// given
+		Post draft = post(1L, AUTHOR, PostStatus.DRAFT);
+		PostMedia v = PostMedia.video(1L, 0, "uploads/v.mp4", "p/v");
+		v.declare(720, 1280, 5000L, 10_000);
+		given(users.findByIdForUpdate(AUTHOR)).willReturn(Optional.empty());
+		given(posts.findByIdForUpdate(1L)).willReturn(Optional.of(draft));
+		given(mediaRepository.findAllByPostIdOrderBySortOrder(1L)).willReturn(List.of(v));
+		given(mediaRepository.countRecentPublishedVideos(AUTHOR, NOW.minus(Duration.ofHours(24)))).willReturn(10L);
+
+		// when / then
+		assertThatThrownBy(() -> service.publish(AUTHOR, 1L, "본문")).isInstanceOfSatisfying(BusinessException.class,
+				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.POST_VIDEO_DAILY_LIMIT));
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(users, posts);
+		order.verify(users).findByIdForUpdate(AUTHOR);
+		order.verify(posts).findByIdForUpdate(1L);
+		assertThat(draft.getStatus()).isEqualTo(PostStatus.DRAFT);
+		verifyNoInteractions(scheduler);
+	}
+
 	@Test
 	void 미디어가_꺼져_있으면_초안_만들기는_MEDIA_UNAVAILABLE이다() {
 		// given
@@ -151,7 +228,7 @@ class PostCommandServiceTest {
 			return saved;
 		});
 		given(mediaRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
-		PostCreateRequest request = new PostCreateRequest(List.of(new PostMediaSpec("image/jpeg", 1000L, 8, 6)));
+		PostCreateRequest request = new PostCreateRequest(List.of(new PostMediaSpec("image/jpeg", 1000L, 8, 6, null)));
 
 		// when / then
 		assertThatThrownBy(() -> disabled.createDraft(AUTHOR, request))

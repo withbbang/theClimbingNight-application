@@ -107,6 +107,66 @@ class PostControllerTest {
 		create(photos(1, 1000, "image/png")).actions().andExpect(status().isBadRequest());
 	}
 
+	private static String one(String contentType, long byteSize, String duration) {
+		return "{\"media\":[{\"contentType\":\"" + contentType + "\",\"byteSize\":" + byteSize
+				+ ",\"width\":800,\"height\":600,\"durationMs\":" + duration + "}]}";
+	}
+
+	private void givenDraftOk() {
+		given(postCommandService.createDraft(eq(1L), any())).willReturn(new PostDraftResponse(5L, List.of()));
+	}
+
+	@Test
+	void fourVideosIs400() throws Exception {
+		givenDraftOk();
+		String video = "{\"contentType\":\"video/mp4\",\"byteSize\":1000,\"width\":8,\"height\":6,\"durationMs\":1000}";
+		create("{\"media\":[" + video + "," + video + "," + video + "]}").actions().andExpect(status().isCreated());
+		create("{\"media\":[" + video + "," + video + "," + video + "," + video + "]}").actions()
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION_FAILED"));
+	}
+
+	@Test
+	void videoDuration180500Passes() throws Exception {
+		givenDraftOk();
+		create(one("video/mp4", 1000, "180500")).actions().andExpect(status().isCreated());
+	}
+
+	@Test
+	void videoDuration180501Is400() throws Exception {
+		givenDraftOk();
+		create(one("video/mp4", 1000, "180501")).actions().andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void videoBytes157286400Passes() throws Exception {
+		givenDraftOk();
+		create(one("video/mp4", 157_286_400L, "1000")).actions().andExpect(status().isCreated());
+	}
+
+	@Test
+	void videoBytes157286401Is400() throws Exception {
+		givenDraftOk();
+		create(one("video/mp4", 157_286_401L, "1000")).actions().andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void imageWithDurationIs400() throws Exception {
+		givenDraftOk();
+		create(one("image/jpeg", 1000, "1000")).actions().andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void videoWithoutDurationIs400() throws Exception {
+		givenDraftOk();
+		create(one("video/mp4", 1000, "null")).actions().andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void pngIs400() throws Exception {
+		givenDraftOk();
+		create(one("image/png", 1000, "null")).actions().andExpect(status().isBadRequest());
+	}
+
 	@Test
 	void 로그인하지_않으면_401이다() throws Exception {
 		mockMvc.perform(post("/api/v1/posts").contentType(MediaType.APPLICATION_JSON)

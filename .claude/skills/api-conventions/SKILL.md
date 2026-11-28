@@ -62,8 +62,9 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 | `PENALTY_NOT_LATE_CANCEL` | 409 | 늦은 취소로 표시된 신청이 아닙니다. |
 | `PENALTY_ALREADY_EXISTS` | 409 | 이미 블랙리스트에 기록된 건입니다. |
 | `PENALTY_ALREADY_REVOKED` | 409 | 이미 취소된 블랙리스트 기록입니다. |
-| `MEDIA_UNAVAILABLE` | 503 | 사진 올리기를 잠시 쓸 수 없습니다. 잠시 후 다시 시도해 주세요. |
-| `POST_UPLOAD_INCOMPLETE` | 409 | 아직 올라가지 않은 사진이 있습니다. 다시 올려 주세요. |
+| `MEDIA_UNAVAILABLE` | 503 | 사진·영상 올리기를 잠시 쓸 수 없습니다. 잠시 후 다시 시도해 주세요. |
+| `POST_UPLOAD_INCOMPLETE` | 409 | 아직 올라가지 않은 사진이나 영상이 있습니다. 다시 올려 주세요. |
+| `POST_VIDEO_DAILY_LIMIT` | 429 | 오늘은 영상을 더 올릴 수 없어요. 내일 다시 올려 주세요. |
 | `PROFILE_IMAGE_BUSY` | 409 | 앞서 올린 사진을 적용하는 중이에요. 잠시 뒤 다시 해 주세요. |
 | `PROFILE_IMAGE_UPLOAD_INCOMPLETE` | 409 | 사진이 아직 올라가지 않았어요. 다시 올려 주세요. |
 | `POST_NOT_DRAFT` | 409 | 이미 게시한 글입니다. |
