@@ -105,17 +105,25 @@ services:
       # 숨긴 사진의 CDN 캐시 비우기. 둘 중 하나라도 비면 비우지 않는다.
       CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
       CLOUDFLARE_CACHE_PURGE_TOKEN: ${CLOUDFLARE_CACHE_PURGE_TOKEN:-}
-      JAVA_TOOL_OPTIONS: -Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/media/work
     volumes:
       # NAS의 원본 사진 폴더. 컨테이너 app 사용자가 쓸 수 있어야 한다 (README 8장)
       - ${MEDIA_ORIGINALS_HOST_DIR:?deploy/.env에 MEDIA_ORIGINALS_HOST_DIR을 넣으세요}:/media/originals
+      # 영상 변환 작업 폴더(임시 파일, 10001:10001 소유). tmpfs는 메모리 한도에 같이 잡혀서 쓰지 않는다 (README 8장)
+      - ${MEDIA_WORK_HOST_DIR:?deploy/.env에 MEDIA_WORK_HOST_DIR을 넣으세요}:/media/work
+    # Intel 내장 GPU(VAAPI 하드웨어 인코딩). render 그룹 gid는 NAS마다 달라 직접 넣는다 (README 8장)
+    devices:
+      - "/dev/dri/renderD128:/dev/dri/renderD128"
+    group_add:
+      - "${DRI_RENDER_GID:?deploy/.env에 DRI_RENDER_GID를 넣으세요}"
     # api가 Flyway를 끝내고 healthy 가 된 뒤에 뜬다. 웹 포트가 없으니 healthcheck 는 두지 않는다.
     depends_on:
       api:
         condition: service_healthy
     # 종료 때 진행 중인 작업을 마친다. PROCESS 작업은 ffmpeg 를 최대 2번(각 30초) 돌리므로 40초로는 모자라다.
     stop_grace_period: 90s
-    mem_limit: 512m
+    # 영상 ffmpeg(libx264 대체 경로 포함)와 드라이버 몫으로 512m에서 올렸다.
+    mem_limit: 768m
     logging: *logging
     restart: unless-stopped
 

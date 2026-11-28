@@ -152,6 +152,8 @@ gunzip -c backups/theclimbingnight-<시각>.sql.gz | sudo docker compose -f depl
 | `R2_MEDIA_INCOMING_BUCKET`, `R2_MEDIA_PUBLIC_BUCKET` | 출시 전 | 비공개 업로드·격리 버킷, 공개 사진 버킷 이름. 다섯 개(계정 ID 포함)와 `MEDIA_PUBLIC_BASE_URL` 중 하나라도 비면 사진 올리기는 `MEDIA_UNAVAILABLE` |
 | `MEDIA_PUBLIC_BASE_URL` | 출시 전 | 공개 버킷의 커스텀 도메인 (예: `https://media.<도메인>`). 응답의 사진 URL 앞부분 |
 | `MEDIA_ORIGINALS_HOST_DIR` | 예 | 워커 전용, compose 전용 키. NAS의 원본 사진 폴더 (예: `/volume1/docker/theclimbingnight/media/originals`). 컨테이너 안 `/media/originals`로 마운트되고 앱은 `MEDIA_ORIGINALS_DIR`(기본 같은 값)로 읽는다 |
+| `MEDIA_WORK_HOST_DIR` | 예 | 워커 전용, compose 전용 키(Spring이 읽지 않아 `application.yml`·`apps/api/.env.example`은 그대로). 영상 변환 임시 폴더 (예: `/volume1/docker/theclimbingnight/media/work`). 컨테이너 안 `/media/work`로 마운트되고 `java.io.tmpdir`도 여기다. 10001:10001 소유 (8장) |
+| `DRI_RENDER_GID` | 예 | 워커 전용, compose 전용 키. NAS `/dev/dri/renderD128`의 그룹 gid. `ls -ln /dev/dri/renderD128`의 네 번째 칸 (8장) |
 | `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CACHE_PURGE_TOKEN` | 출시 전 | 워커 전용. 숨긴 사진의 CDN 캐시 비우기. 하나라도 비면 비우지 않는다 |
 
 API·워커 환경변수를 추가하면 `apps/api/src/main/resources/application.yml`, `apps/api/.env.example`, 이 표, `.env.example`, `compose.yml`의 api·worker `environment`를 함께 고친다.
@@ -162,11 +164,11 @@ API·워커 환경변수를 추가하면 `apps/api/src/main/resources/applicatio
 |---|---|---|
 | nginx | 32m | 8MiB |
 | api | 768m | 411MiB (`-Xmx512m`) |
-| worker | 512m | — (`-Xmx256m`, ffmpeg 포함. 로컬 실측은 첫 사진 처리 뒤 채운다) |
+| worker | 768m | — (`-Xmx256m`, ffmpeg·VAAPI 드라이버 포함. 작업 폴더는 디스크이며 tmpfs는 메모리 한도에 잡혀 쓰지 않는다) |
 | web | 256m | 41MiB |
 | mysql | 512m | 285MiB (`innodb-buffer-pool-size=128M`) |
 | cloudflared | 64m | — |
-| 합계 상한 | 약 2.1GB | |
+| 합계 상한 | 약 2.35GB | |
 
 NAS 여유는 약 4.4GB(2026-11-23 실측)다. 다른 프로젝트와 같이 쓰므로 한도를 올리기 전에 `free -m`을 확인한다.
 
@@ -218,6 +220,11 @@ cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄�
   - R2 API 토큰: 위 두 버킷에만 Object Read & Write → `R2_MEDIA_ACCESS_KEY_ID`, `R2_MEDIA_SECRET_ACCESS_KEY`. 계정 ID는 기존 `R2_ACCOUNT_ID`.
   - Cloudflare API 토큰(My Profile → API Tokens): 해당 Zone의 Cache Purge 권한만 → `CLOUDFLARE_CACHE_PURGE_TOKEN`, Zone ID(도메인 Overview 오른쪽)는 `CLOUDFLARE_ZONE_ID`.
   - NAS 원본 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/originals` 후 컨테이너 `app` 사용자(uid·gid `10001`, Dockerfile에 고정)가 쓸 수 있게 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/originals` 한다. 경로를 `MEDIA_ORIGINALS_HOST_DIR`에 넣는다. 이 폴더는 원본 보관소이니 DB 백업과 별도로 백업한다.
+- [ ] **영상 (VAAPI·작업 폴더)**
+  - 작업 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/work` 후 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/work`. 경로를 `MEDIA_WORK_HOST_DIR`에 넣는다. 임시 파일뿐이라 백업하지 않는다.
+  - render 그룹 gid: NAS에서 `ls -ln /dev/dri/renderD128`의 네 번째 칸 숫자를 `DRI_RENDER_GID`에 넣는다. 장치가 없으면 `/dev/dri`가 보이는지 먼저 확인한다 (Synology는 모듈이 안 올라와 있으면 root로 `modprobe i915`).
+  - 배포 뒤 `sudo docker exec <worker 컨테이너> vainfo`에 `VAProfileH264Main : VAEntrypointEncSlice`가 보이는지 확인한다. 안 보이면 워커가 소프트웨어 인코딩으로 동작한다.
+  - Cloudflare R2 사용량 알림: Notifications → R2 저장 용량 50GB 도달 시 알림을 만든다.
 - [ ] **스토어 등록 주소**
   - 개인정보처리방침: `https://<PUBLIC_HOST>/app/privacy`
   - 계정 삭제 안내(Google Play 데이터 보안): `https://<PUBLIC_HOST>/app/privacy#account-deletion`

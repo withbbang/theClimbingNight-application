@@ -27,11 +27,17 @@ USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
 
-# 미디어 워커 이미지. api 이미지에 ffmpeg(libwebp 포함)만 더한다. 배포는 --target api / --target worker 로 고른다.
+# 미디어 워커 이미지. api 이미지에 ffmpeg(libwebp 포함)와 Intel VAAPI 드라이버를 더한다. 배포는 --target api / --target worker 로 고른다.
+# intel-media-va-driver-non-free 는 Ubuntu multiverse 에 있다. 이 베이스(ubuntu.sources)는 이미 켜져 있지만 베이스가 바뀌어도 되도록 없으면 더한다.
+# 드라이버 두 개는 amd64 전용이다(NAS는 x86_64). 장치는 compose 가 넘긴다.
 FROM api AS worker
 USER root
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ffmpeg \
-	&& rm -rf /var/lib/apt/lists/*
+RUN grep -q 'multiverse' /etc/apt/sources.list.d/ubuntu.sources \
+	|| sed -i 's/^Components: main.*/& multiverse/' /etc/apt/sources.list.d/ubuntu.sources \
+	&& apt-get update \
+	&& apt-get install -y --no-install-recommends ffmpeg intel-media-va-driver-non-free i965-va-driver-shaders vainfo \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /media/work \
+	&& chown app:app /media/work
 USER app
 ENV SPRING_PROFILES_ACTIVE=prod,worker
