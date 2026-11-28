@@ -192,6 +192,23 @@ docker exec tcn-local-nginx-1 wget -qO- http://127.0.0.1/api/v1/health
 docker compose -p tcn-local -f deploy/compose.yml -f deploy/compose.build.yml --env-file <임시 파일> down -v --rmi local
 ```
 
+Apple Silicon Mac에서는 워커 이미지를 `linux/amd64`로 빌드해야 한다(Intel VA 드라이버 패키지가 amd64 전용). Docker Desktop에는 `/dev/dri/renderD128`도 없으니, 로컬 확인에서는 워커의 `devices`·`group_add`를 비우는 덮어쓰기 파일(저장소 밖, 예: 임시 폴더의 `compose.local-worker.yml`)을 마지막에 겹친다. `DRI_RENDER_GID`는 `:?` 검사만 통과하면 되니 임시 파일에 아무 숫자나 넣는다.
+
+```yaml
+services:
+  worker:
+    platform: linux/amd64
+    devices: !reset []
+    group_add: !reset []
+```
+
+```sh
+docker compose -p tcn-local -f deploy/compose.yml -f deploy/compose.build.yml -f <덮어쓰기 파일> --env-file <임시 파일> \
+  up -d --build --wait mysql api worker web nginx
+```
+
+`!reset`은 Docker Compose v2.24 이상에서 쓸 수 있다(v2.31로 `config` 확인). 이때 VAAPI는 없으니 워커는 소프트웨어 인코딩으로 동작한다.
+
 cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄우지 않는다. nginx 안에서 `localhost`는 IPv6로 풀려 거부되니 `127.0.0.1`을 쓴다.
 
 2026-11-26 로컬 MySQL 8.4(prod 프로필)에서 확인한 것:
@@ -230,7 +247,7 @@ cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄�
   - Cloudflare API 토큰(My Profile → API Tokens): 해당 Zone의 Cache Purge 권한만 → `CLOUDFLARE_CACHE_PURGE_TOKEN`, Zone ID(도메인 Overview 오른쪽)는 `CLOUDFLARE_ZONE_ID`.
   - NAS 원본 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/originals` 후 컨테이너 `app` 사용자(uid·gid `10001`, Dockerfile에 고정)가 쓸 수 있게 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/originals` 한다. 경로를 `MEDIA_ORIGINALS_HOST_DIR`에 넣는다. 이 폴더는 원본 보관소이니 DB 백업과 별도로 백업한다.
 - [ ] **영상 (VAAPI·작업 폴더)**
-  - **다음 `master` 배포 전에 먼저** NAS의 배포용 환경 파일에 `MEDIA_WORK_HOST_DIR`·`DRI_RENDER_GID`를 넣고 작업 폴더를 만들어 chown 해 둔다. 안 하면 배포 사전 점검이나 `pull` 단계에서 실패한다. 폴더가 없으면 Docker가 root 소유로 만들어 워커가 쓰지 못하니 mkdir과 chown을 먼저 한다.
+  - **다음 `master` 배포 전에 먼저** NAS의 배포용 환경 파일에 `MEDIA_WORK_HOST_DIR`·`DRI_RENDER_GID`를 넣고 작업 폴더를 만들어 chown 해 둔다. 키가 비어 있으면 compose 사전 점검(`${...:?}`)에서 실패한다. 값은 있는데 작업 폴더 소유자가 `10001:10001`이 아니면(폴더가 없어 Docker가 root 소유로 만든 경우 포함) 사전 점검은 통과하고 워커가 실행 중 임시 파일을 쓰지 못해 영상 변환이 실패한다. 그러니 mkdir과 `chown 10001:10001`을 먼저 한다.
   - 작업 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/work` 후 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/work`. 경로를 `MEDIA_WORK_HOST_DIR`에 넣는다. 임시 파일뿐이라 백업하지 않는다.
   - render 그룹 gid: NAS에서 `ls -ln /dev/dri/renderD128`의 네 번째 칸 숫자를 `DRI_RENDER_GID`에 넣는다. 장치가 없으면 `/dev/dri`가 보이는지 먼저 확인한다 (Synology는 모듈이 안 올라와 있으면 root로 `modprobe i915`).
   - 배포 뒤 `sudo docker exec <worker 컨테이너> vainfo`에 `VAProfileH264Main : VAEntrypointEncSlice`가 보이는지 확인한다. 안 보이면 워커가 소프트웨어 인코딩으로 동작한다.
