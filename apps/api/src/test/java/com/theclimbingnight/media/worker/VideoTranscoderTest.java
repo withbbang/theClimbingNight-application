@@ -25,6 +25,11 @@ class VideoTranscoderTest {
 	private FakeRunner runner;
 	private Path source;
 
+	@org.junit.jupiter.api.AfterEach
+	void clearInterrupt() {
+		Thread.interrupted();
+	}
+
 	@BeforeEach
 	void setUp() {
 		runner = new FakeRunner();
@@ -61,6 +66,8 @@ class VideoTranscoderTest {
 		final List<Duration> timeouts = new ArrayList<>();
 		final Deque<Integer> vaapiExits = new ArrayDeque<>();
 		final Deque<Integer> softwareExits = new ArrayDeque<>();
+		/** VAAPI 실행에서 던질 예외. 원인이 InterruptedException이면 FfmpegProcessRunner처럼 인터럽트 표시를 다시 켠다. */
+		final Deque<RuntimeException> vaapiThrows = new ArrayDeque<>();
 		String sourceProbe = probeJson("10.0");
 		String outputProbe = probeJson("10.0");
 
@@ -76,6 +83,13 @@ class VideoTranscoderTest {
 				return new ProcessResult(0, "");
 			}
 			if (command.contains("h264_vaapi")) {
+				RuntimeException thrown = vaapiThrows.poll();
+				if (thrown != null) {
+					if (thrown.getCause() instanceof InterruptedException) {
+						Thread.currentThread().interrupt();
+					}
+					throw thrown;
+				}
 				Integer exit = vaapiExits.poll();
 				return new ProcessResult(exit == null ? 0 : exit, "vaapi stderr tail");
 			}
@@ -406,5 +420,97 @@ class VideoTranscoderTest {
 		List<String> outputProbe = runner.commands.stream()
 				.filter(c -> c.get(0).equals("ffprobe") && c.get(c.size() - 1).endsWith("v.mp4")).findFirst().orElseThrow();
 		assertThat(outputProbe).containsSequence("-protocol_whitelist", "file", "-f", "mov");
+	}
+
+	@Test
+	void VAAPI_실행이_시간_초과로_끝나면_같은_호출에서_소프트웨어로_다시_인코딩한다() throws Exception {
+		// given
+		runner.vaapiThrows.add(new IllegalStateException("ffmpeg 시간 초과(70초)"));
+
+		// when
+		TranscodedVideo video = transcoder(true).transcode(source, workDir);
+
+		// then
+		List<List<String>> encodes = runner.encodes();
+		assertThat(encodes).hasSize(2);
+		assertThat(encodes.get(0)).contains("h264_vaapi");
+		assertThat(encodes.get(1)).contains("libx264");
+		assertThat(video.video()).isEqualTo(workDir.resolve("v.mp4"));
+	}
+
+	@Test
+	void VAAPI_실행_예외도_연속_실패로_세어_세_번이면_네_번째부터_VAAPI를_쓰지_않는다() throws Exception {
+		// given
+		VideoTranscoder transcoder = transcoder(true);
+		for (int i = 0; i < 3; i++) {
+			runner.vaapiThrows.add(new IllegalStateException("ffmpeg 시간 초과(70초)"));
+		}
+
+		// when
+		for (int i = 0; i < 3; i++) {
+			transcoder.transcode(source, workDir);
+		}
+		runner.commands.clear();
+		transcoder.transcode(source, workDir);
+
+		// then
+		assertThat(transcoder.vaapiEnabled()).isFalse();
+		assertThat(runner.encodes()).hasSize(1);
+		assertThat(runner.encodes().get(0)).contains("libx264").doesNotContain("h264_vaapi");
+	}
+
+	@Test
+	void VAAPI_실행_중_인터럽트되면_소프트웨어로_넘어가지_않고_예외를_올린다() {
+		// given
+		VideoTranscoder transcoder = transcoder(true);
+		runner.vaapiThrows.add(new IllegalStateException("ffmpeg 실행 중 중단됨", new InterruptedException()));
+
+		// when / then
+		assertThatThrownBy(() -> transcoder.transcode(source, workDir))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("중단됨");
+		assertThat(runner.encodes()).hasSize(1);
+		assertThat(runner.commands).noneMatch(c -> c.contains("libx264"));
+		assertThat(Thread.currentThread().isInterrupted()).isTrue();
+		assertThat(transcoder.vaapiEnabled()).isTrue();
+	}
+
+	@Test
+	void VAAPI_타임아웃은_60초에_길이의_1배를_더한다() {
+		// when / then
+		VideoTranscoder transcoder = transcoder(true);
+		assertThat(transcoder.vaapiEncodeTimeout(180)).isEqualTo(Duration.ofSeconds(240));
+		assertThat(transcoder.vaapiEncodeTimeout(10)).isEqualTo(Duration.ofSeconds(70));
+	}
+
+	@Test
+	void VAAPI_인코딩에는_짧은_타임아웃을_대체_소프트웨어에는_긴_타임아웃을_쓴다() throws Exception {
+		// given: 길이 10초
+		runner.vaapiExits.add(1);
+
+		// when
+		transcoder(true).transcode(source, workDir);
+
+		// then
+		for (int i = 0; i < runner.commands.size(); i++) {
+			List<String> command = runner.commands.get(i);
+			if (command.contains("h264_vaapi")) {
+				assertThat(runner.timeouts.get(i)).isEqualTo(Duration.ofSeconds(70));
+			} else if (command.contains("libx264")) {
+				assertThat(runner.timeouts.get(i)).isEqualTo(Duration.ofSeconds(80));
+			}
+		}
+		assertThat(runner.encodes()).hasSize(2);
+	}
+
+	@Test
+	void 소프트웨어_명령에는_threads_2가_한_번만_들어간다() throws Exception {
+		// when
+		transcoder(false).transcode(source, workDir);
+
+		// then
+		List<String> command = runner.encodes().get(0);
+		assertThat(command.stream().filter("-threads"::equals)).hasSize(1);
+		assertThat(command).containsSubsequence("-threads", "2", "-i", source.toString());
 	}
 }

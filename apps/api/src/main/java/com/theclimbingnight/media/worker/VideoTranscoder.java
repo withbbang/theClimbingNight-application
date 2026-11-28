@@ -21,7 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>검사(ffprobe): 영상 스트림 없음, 코덱이 h264·hevc가 아님, 길이 181초 초과, 한 변 4096px 초과면
  * {@link UnprocessableMediaException}(재시도 없이 실패).</li>
  * <li>인코딩: 디코딩·회전·축소·메타데이터 제거는 소프트웨어 필터로 하고, VAAPI를 쓸 수 있으면 인코딩만
- * {@code h264_vaapi}로 한다. VAAPI가 0이 아닌 코드로 끝나면 같은 호출에서 libx264로 다시 한다. 작업 연속 3번 VAAPI가
+ * {@code h264_vaapi}로 한다. VAAPI가 0이 아닌 코드나 예외(시간 초과 등)로 끝나면 같은 호출에서 libx264로 다시 한다
+ * (인터럽트는 제외). 작업 연속 3번 VAAPI가
  * 실패하면 이 인스턴스(워커가 재시작될 때까지)는 VAAPI를 건너뛴다.</li>
  * <li>변환 결과 검사(ffprobe): 크기·길이를 변환본에서 읽는다.</li>
  * <li>포스터: 변환본의 {@code min(1초, 길이/2)} 프레임으로 {@link ImageTranscoder#posterFrames}.</li>
@@ -69,7 +70,7 @@ public class VideoTranscoder {
 		Probed input = probe(source, workDir.resolve("probe-in.json"), true);
 		VideoProbe info = validate(input);
 		Path video = workDir.resolve("v.mp4");
-		encode(source, video, info, gop(input.frameRate()), encodeTimeout(info.durationSeconds()));
+		encode(source, video, info, gop(input.frameRate()));
 
 		Probed output = probe(video, workDir.resolve("probe-out.json"), false);
 		if (!output.hasVideo() || output.duration() == null || output.width() <= 0 || output.height() <= 0) {
@@ -86,6 +87,14 @@ public class VideoTranscoder {
 		return ENCODE_BASE_TIMEOUT.plusMillis(Math.round(durationSeconds * 2000));
 	}
 
+	/**
+	 * VAAPI 인코딩 한 번의 제한 시간: 60초 + 길이 × 1(하드웨어는 실시간보다 빠르다). 멈춘 VAAPI 시간 초과 뒤 소프트웨어로 다시 해도
+	 * 오래 걸린 작업 되돌리기(15분) 안에 끝나게 한다(3분 영상이면 4분 + 7분).
+	 */
+	Duration vaapiEncodeTimeout(double durationSeconds) {
+		return ENCODE_BASE_TIMEOUT.plusMillis(Math.round(durationSeconds * 1000));
+	}
+
 	/** 다음 작업에 VAAPI를 쓰는지. 장치 시험이 통과했고 연속 실패가 3번 미만이면 true. */
 	boolean vaapiEnabled() {
 		return vaapiAvailable && vaapiFailures.get() < VAAPI_FAILURE_LIMIT;
@@ -98,24 +107,54 @@ public class VideoTranscoder {
 				+ ")'";
 	}
 
-	private void encode(Path source, Path out, VideoProbe info, int gop, Duration timeout) throws IOException {
+	/**
+	 * VAAPI가 0이 아닌 코드로 끝나거나 예외(시간 초과 등)로 끝나면 연속 실패로 세고 같은 호출에서 소프트웨어로 다시 한다.
+	 * 스레드가 인터럽트됐으면(종료 신호) 넘어가지 않고 예외를 그대로 올려, 작업을 되돌릴 수 있게 한다.
+	 */
+	private void encode(Path source, Path out, VideoProbe info, int gop) throws IOException {
+		double duration = info.durationSeconds();
 		if (vaapiEnabled()) {
-			ProcessResult result = runner.run(command(source, out, info, gop, true), timeout);
-			if (result.exitCode() == 0) {
-				vaapiFailures.set(0);
-				return;
+			String failure;
+			try {
+				ProcessResult result = runner.run(command(source, out, info, gop, true), vaapiEncodeTimeout(duration));
+				if (result.exitCode() == 0) {
+					vaapiFailures.set(0);
+					return;
+				}
+				failure = "종료 코드 " + result.exitCode() + ": " + result.stderrTail();
+			} catch (IOException | RuntimeException e) {
+				if (interrupted(e)) {
+					throw e;
+				}
+				failure = "실행 실패: " + e.getMessage();
 			}
-			int failures = vaapiFailures.incrementAndGet();
-			log.warn("VAAPI 인코딩 실패(종료 코드 {}, 연속 {}번), 소프트웨어로 다시 인코딩: {}", result.exitCode(), failures,
-					result.stderrTail());
-			if (failures == VAAPI_FAILURE_LIMIT) {
-				log.warn("VAAPI가 연속 {}번 실패해 워커가 재시작될 때까지 소프트웨어로만 인코딩한다", VAAPI_FAILURE_LIMIT);
-			}
+			recordVaapiFailure(failure);
 		}
-		ProcessResult result = runner.run(command(source, out, info, gop, false), timeout);
+		ProcessResult result = runner.run(command(source, out, info, gop, false), encodeTimeout(duration));
 		if (result.exitCode() != 0) {
 			throw new IllegalStateException("ffmpeg 종료 코드 " + result.exitCode() + ": " + result.stderrTail());
 		}
+	}
+
+	private void recordVaapiFailure(String failure) {
+		int failures = vaapiFailures.incrementAndGet();
+		log.warn("VAAPI 인코딩 실패(연속 {}번), 소프트웨어로 다시 인코딩: {}", failures, failure);
+		if (failures == VAAPI_FAILURE_LIMIT) {
+			log.warn("VAAPI가 연속 {}번 실패해 워커가 재시작될 때까지 소프트웨어로만 인코딩한다", VAAPI_FAILURE_LIMIT);
+		}
+	}
+
+	/** 인터럽트 표시가 켜져 있거나 원인 사슬에 InterruptedException이 있으면 종료 신호로 본다. */
+	private static boolean interrupted(Throwable e) {
+		if (Thread.currentThread().isInterrupted()) {
+			return true;
+		}
+		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+			if (cause instanceof InterruptedException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private List<String> command(Path source, Path out, VideoProbe info, int gop, boolean vaapi) {
@@ -130,7 +169,7 @@ public class VideoTranscoder {
 			command.addAll(List.of("-vf", filter + ",format=nv12,hwupload", "-fpsmax", String.valueOf(MAX_FPS),
 					"-c:v", "h264_vaapi", "-profile:v", "main", "-rc_mode", "VBR", "-b:v", "2500k", "-maxrate", "4000k"));
 		} else {
-			command.addAll(List.of("-vf", filter, "-fpsmax", String.valueOf(MAX_FPS), "-threads", "2",
+			command.addAll(List.of("-vf", filter, "-fpsmax", String.valueOf(MAX_FPS),
 					"-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-crf", "23",
 					"-maxrate", "4000k", "-bufsize", "8000k", "-pix_fmt", "yuv420p"));
 		}
