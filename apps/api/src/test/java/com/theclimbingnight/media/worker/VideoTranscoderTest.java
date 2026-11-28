@@ -341,7 +341,7 @@ class VideoTranscoderTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"60/1, 60", "30000/1001, 60", "24/1, 48", "0/0, 60"})
+	@CsvSource({"60/1, 60", "30000/1001, 60", "24/1, 48", "0/0, 60", "2/5, 2"})
 	void GOP는_30fps를_넘지_않는_원본_fps의_2배다(String frameRate, String gop) throws Exception {
 		// given
 		runner.sourceProbe = probeJson("10.0", "h264", 1280, 720, true, frameRate);

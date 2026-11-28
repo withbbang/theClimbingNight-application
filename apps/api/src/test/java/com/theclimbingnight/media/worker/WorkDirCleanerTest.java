@@ -36,4 +36,38 @@ class WorkDirCleanerTest {
 		WorkDirCleaner.clean(workDir.resolve("missing"));
 		assertThat(workDir.resolve("missing")).doesNotExist();
 	}
+
+	@Test
+	void 준비하면_없는_작업_폴더를_만든다() throws Exception {
+		// given
+		Path missing = workDir.resolve("tmp").resolve(WorkerProperties.DEFAULT_WORK_DIR_NAME);
+
+		// when
+		WorkDirCleaner.prepare(missing);
+
+		// then
+		assertThat(missing).isDirectory();
+	}
+
+	@Test
+	void 준비하면_있는_작업_폴더의_media_찌꺼기를_지운다() throws Exception {
+		// given
+		Path leftover = Files.createDirectory(workDir.resolve("media-2-x"));
+
+		// when
+		WorkDirCleaner.prepare(workDir);
+
+		// then
+		assertThat(leftover).doesNotExist();
+	}
+
+	@Test
+	void 작업_폴더_기본값은_임시_폴더_아래_전용_폴더다() {
+		// when
+		WorkerProperties properties = new WorkerProperties(true, null, null, null, null, null, null, null);
+
+		// then: 공용 임시 폴더의 다른 프로그램 media-* 를 지우지 않게
+		assertThat(properties.workDir())
+				.isEqualTo(Path.of(System.getProperty("java.io.tmpdir"), "theclimbingnight-media"));
+	}
 }

@@ -89,6 +89,22 @@ class ProcessJobHandlerTest {
 	}
 
 	@Test
+	void 앞선_시도가_원본_경로를_남겼으면_달이_바뀌어도_같은_경로에_다시_쓴다() throws Exception {
+		// given: 지난달 시도가 원본을 저장하고 실패했다
+		media.recordOriginal("2026/10/11.jpg");
+		given(originals.saveAt(eq("2026/10/11.jpg"), eq(11L), any())).willReturn("2026/10/11.jpg");
+		given(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).willReturn(List.of(media));
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.PROCESS, 11L, 1));
+
+		// then
+		verify(originals, never()).save(anyLong(), any(), any(), any());
+		assertThat(media.getOriginalPath()).isEqualTo("2026/10/11.jpg");
+		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.READY);
+	}
+
+	@Test
 	void 임시_폴더는_작업_폴더_아래_media_이름으로_만들고_끝나면_지운다() throws Exception {
 		// given
 		given(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).willReturn(List.of(media));

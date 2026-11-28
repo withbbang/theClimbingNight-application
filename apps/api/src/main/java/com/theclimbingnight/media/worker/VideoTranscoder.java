@@ -175,7 +175,8 @@ public class VideoTranscoder {
 		if (!(frameRate > 0)) {
 			return DEFAULT_GOP;
 		}
-		return (int) Math.round(Math.min(frameRate, MAX_FPS)) * 2;
+		// 0.5fps 아래는 반올림하면 0이 되어 -g 0이 된다. 최소 1fps로 보고 2를 쓴다.
+		return (int) Math.max(1, Math.round(Math.min(frameRate, MAX_FPS))) * 2;
 	}
 
 	private static VideoProbe validate(Probed probe) {

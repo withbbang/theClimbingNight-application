@@ -155,7 +155,7 @@
 | worker `mem_limit` | 512m → **768m** | JVM 실사용 약 300~350MB(`-Xmx256m`, 메타스페이스 128m) + 영상 ffmpeg(720p 디코딩 + x264 veryfast 2스레드 약 150~250MB, VAAPI면 더 적음) + 사진 ffmpeg 약 50~100MB |
 | JVM | `-Xmx256m` 그대로 | 파일은 스트림·디스크로만 다룬다 |
 | 작업 폴더 | NAS 디스크 폴더를 `/media/work`에 마운트, `java.io.tmpdir`로 지정 | 컨테이너 쓰기 계층 대신 정리하기 쉬운 곳. **tmpfs는 쓰지 않는다**(메모리 한도에 같이 잡힘) |
-| 작업 폴더 최대 사용량 | 영상 줄 약 350MB(업로드 ≤ 150MB + 변환본 ≤ 약 100MB + 포스터) + 사진 줄 약 50MB ≈ **0.5GB** | 작업이 끝나면 지운다(지금의 `deleteRecursively`). 워커가 뜰 때 `/media/work`에 남은 `media-*` 폴더를 모두 지운다(죽은 프로세스 찌꺼기) |
+| 작업 폴더 최대 사용량 | 영상 줄 약 350MB(업로드 ≤ 150MB + 변환본 ≤ 약 100MB + 포스터) + 사진 줄 약 50MB ≈ **0.5GB** | 작업이 끝나면 지운다(지금의 `deleteRecursively`). 워커는 `java.io.tmpdir` 아래 전용 폴더(`/media/work/theclimbingnight-media`, 없으면 만듦)를 쓰고, 뜰 때 거기 남은 `media-*` 폴더를 모두 지운다(죽은 프로세스 찌꺼기). 공용 임시 폴더의 다른 프로그램 파일은 건드리지 않는다 |
 
 - 합계 상한: 2.1GB → 약 **2.35GB**. NAS 여유 약 4.4GB 안. 처음 운영 배포 뒤 영상 3개짜리 글을 올려 `docker stats` 최대값을 `deploy/README.md` 6장에 적는다.
 

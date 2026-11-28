@@ -28,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * WebP 세 파일({@link PostMedia#publicKeys()} 순서)이다.
  * 게시물 상태는 공개본을 올리기 전과 후에 다시 본다. 올린 뒤의 확인은 게시물 행을 잠근 트랜잭션에서 READY 기록과 함께
  * 해서, 숨김·삭제(같은 행을 잠근다)와 엇갈려도 "숨겼는데 공개본이 남는" 일이 없다. 숨겨졌으면 방금 올린 파일을 모두 지운다.
- * 임시 파일은 작업 폴더({@link WorkerProperties#workDir()}, 운영은 /media/work) 아래 {@code media-*} 폴더에 두고 끝나면
+ * 임시 파일은 작업 폴더({@link WorkerProperties#workDir()}, 운영은 /media/work/theclimbingnight-media) 아래 {@code media-*} 폴더에 두고 끝나면
  * 지운다. 프로세스가 죽어 남은 폴더는 워커가 뜰 때 {@link WorkDirCleaner}가 지운다. 종료 신호(인터럽트)로 업로드가 끊기면
  * 방금 올린 공개본은 인터럽트 표시를 잠시 내린 채 지운다(켜진 채면 SDK가 삭제도 실패시킬 수 있다).
  */
@@ -94,7 +94,11 @@ public class ProcessJobHandler implements JobHandler {
 			}
 			String originalPath;
 			try (InputStream in = Files.newInputStream(source)) {
-				originalPath = originals.save(media.getId(), extension(media), in, clock.instant());
+				// 앞선 시도가 이미 원본 경로를 기록했으면 같은 경로에 덮어쓴다. 달이 바뀐 재시도에서 새 경로를 만들면
+				// 먼저 쓴 원본이 어느 행에도 묶이지 않아 지워지지 않는다.
+				originalPath = media.getOriginalPath() != null
+						? originals.saveAt(media.getOriginalPath(), media.getId(), in)
+						: originals.save(media.getId(), extension(media), in, clock.instant());
 			}
 			tx.executeWithoutResult(s -> mediaRepository.findById(media.getId())
 					.ifPresent(m -> m.recordOriginal(originalPath)));

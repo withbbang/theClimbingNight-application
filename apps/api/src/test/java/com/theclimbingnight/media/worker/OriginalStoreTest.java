@@ -94,7 +94,7 @@ class OriginalStoreTest {
 		store().saveProfile(11L, new ByteArrayInputStream(new byte[] {1}), Instant.parse("2026-10-10T00:00:00Z"));
 
 		// when
-		String path = store().saveProfileAt("profile/2026/10/11.jpg", 11L, new ByteArrayInputStream(new byte[] {7, 8}));
+		String path = store().saveAt("profile/2026/10/11.jpg", 11L, new ByteArrayInputStream(new byte[] {7, 8}));
 
 		// then
 		assertThat(path).isEqualTo("profile/2026/10/11.jpg");

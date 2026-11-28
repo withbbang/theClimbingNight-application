@@ -147,7 +147,7 @@ public class WorkerConfig {
 	}
 
 	/**
-	 * 두 루프가 함께 쓰는 처리기. 만들 때(루프가 돌기 전) 작업 폴더에 남은 {@code media-*} 찌꺼기를 지운다. 루프는
+	 * 두 루프가 함께 쓰는 처리기. 만들 때(루프가 돌기 전) 작업 폴더를 (없으면) 만들고 남은 {@code media-*} 찌꺼기를 지운다. 루프는
 	 * 모든 빈이 만들어진 뒤에 시작하므로 지우는 동안 쓰는 폴더가 없다.
 	 */
 	@Bean
@@ -155,7 +155,7 @@ public class WorkerConfig {
 			PostRepository posts, PostMediaRepository mediaRepository, ProfileImageRepository profileImages,
 			UserRepository users, MediaJobScheduler scheduler, TransactionTemplate workerTransactionTemplate,
 			Clock clock, WorkerProperties properties) {
-		WorkDirCleaner.clean(properties.workDir());
+		WorkDirCleaner.prepare(properties.workDir());
 		return new MediaJobProcessor(jobs, handlers, retryPolicy, posts, mediaRepository, profileImages, users,
 				scheduler, workerTransactionTemplate, clock);
 	}
