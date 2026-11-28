@@ -125,8 +125,8 @@
 1. 앱: 사진은 편집 결과를 JPEG로 긴 변 2048px, 영상은 720p·최대 60초로 압축 **(architecture.md 결정)**.
 2. 앱 → API `게시물 초안 만들기`(미디어 개수·종류·크기) → `posts`(DRAFT) + `post_media`(UPLOADING)마다 presigned PUT URL(유효 15분, Content-Type·최대 크기 고정: 사진 15MB, 영상 150MB).
 3. 앱이 R2 `media-incoming`에 직접 올린다. 다 올리면 API `게시물 확정`(본문 포함) → API가 R2 HEAD로 각 객체 존재·크기를 확인 → `media_jobs` 생성, 미디어 PROCESSING, 게시물 PENDING.
-4. worker가 작업을 하나씩 가져와(조건부 `UPDATE ... WHERE id=? AND status='QUEUED'`로 선점, 동시성 1): 원본 다운로드 → NAS 저장 → 변환 → `media-public` 업로드 → incoming 원본 삭제 → READY. 게시물의 미디어가 모두 READY면 게시물 VISIBLE, `published_at` 기록.
-5. 실패하면 1분 → 5분 뒤에 다시 하고, 3번째 실패에서 FAILED. 워커가 처리 중 죽어 `RUNNING`으로 10분 넘게 있는 작업은 다시 `QUEUED`로 돌린다(시도 횟수는 늘어난다).
+4. worker가 작업을 하나씩 가져와(조건부 `UPDATE ... WHERE id=? AND status='QUEUED'`로 선점, 동시성 1): 원본 다운로드 → NAS 저장 → 변환 → `media-public` 업로드 → incoming 원본 삭제 → READY. 게시물의 미디어가 모두 READY면 게시물 VISIBLE, `published_at` 기록. (영상이 들어오면서 줄이 둘이 됐다: 사진·그 밖은 MAIN, 영상 변환은 VIDEO. 줄마다 동시성 1)
+5. 실패하면 1분 → 5분 뒤에 다시 하고, 3번째 실패에서 FAILED. 워커가 처리 중 죽어 `RUNNING`으로 15분 넘게 있는 작업은 다시 `QUEUED`로 돌린다(시도 횟수는 늘어난다).
 6. DRAFT로 24시간 지난 게시물은 정리 작업이 지운다.
 
 ### 변환 결과 (제안)
@@ -134,7 +134,7 @@
 | 종류 | 결과 |
 |---|---|
 | 사진 | WebP 긴 변 1080px(상세), 480px(피드 격자·썸네일). EXIF(위치 포함)는 지운다 |
-| 영상 | H.264 MP4 720p(VAAPI, 실패 시 소프트웨어 인코딩), AAC, `faststart`. 첫 프레임 WebP 썸네일 480px |
+| 영상 | H.264 MP4 긴 변 1280px 이하(VAAPI, 실패 시 소프트웨어 인코딩), AAC, `faststart` → `p/{hex}/v.mp4`. 포스터 `d.webp`(1080px)·썸네일 `t.webp`(480px). 세부는 [영상 설계](2026-11-28-phase2-video-design.md) 7장 |
 | 프로필 사진 | WebP 정사각 320px(`a/{hex}/l.webp`)·96px(`a/{hex}/s.webp`). 같은 경로(초안 없이 `profile_images` 단일 업로드, 업로드 키 `uploads/{hex}.jpg`) |
 
 - 원본 EXIF 회전값은 변환 시 반영한 뒤 제거한다.
@@ -143,9 +143,9 @@
 ### 워커 구성 **(결정, A안)**
 
 - `apps/api` 같은 코드베이스, `worker` 프로필로 별도 컨테이너. API 컨테이너에서는 워커 루프가 돌지 않고, 워커 컨테이너에서는 웹 서버를 띄우지 않는다(`spring.main.web-application-type=none`).
-- 이미지: API 이미지와 같은 소스에서 ffmpeg를 넣은 별도 타깃(Dockerfile 멀티 스테이지에 `worker` 타깃). `mem_limit` 512MB, `-Xmx256m`.
+- 이미지: API 이미지와 같은 소스에서 ffmpeg를 넣은 별도 타깃(Dockerfile 멀티 스테이지에 `worker` 타깃). `mem_limit` 768MB(영상 추가로 올림), `-Xmx256m`.
 - VAAPI: NAS `/dev/dri/renderD128`을 워커 컨테이너에 넘긴다. J4125(Gemini Lake)는 H.264 인코딩 지원. 장치가 없으면 소프트웨어 인코딩으로 떨어지고 로그에 남긴다.
-- ffmpeg는 작업마다 별도 프로세스, 타임아웃(영상 5분, 사진 30초), 스레드 제한(`-threads 2`).
+- ffmpeg는 작업마다 별도 프로세스, 타임아웃(영상 `60초 + 길이 × 2`, 사진 30초), 스레드 제한(`-threads 2`). 영상 전용 루프 스레드는 [영상 설계](2026-11-28-phase2-video-design.md) 7장.
 - 사진도 처음부터 워커를 거친다(1번 작업에서 경로를 검증하기 위해).
 
 ## 9. 데이터 모델 (제안, `architecture.md` 10장 2단계를 대체)
@@ -187,7 +187,7 @@ user_blocks     blocker_id, blocked_id, created_at   PK(blocker_id, blocked_id)
 1. **사진 피드 + 신고·차단 + 워커(사진만)** — 게시물 작성·목록·상세·삭제·본문 수정, 비로그인 3개 제한, 신고·차단·운영진 숨김·신고 목록, 워커 컨테이너와 R2 두 버킷, 탈퇴 연동. 이 단계가 끝나면 출시할 수 있다. 신고 대상 COMMENT는 2번에서 붙인다.
 2. **좋아요·댓글·대댓글(댓글 신고·숨김 포함)** — 설계: `2026-11-27-phase2-likes-comments-design.md`.
 3. **프로필(격자·프로필 사진)** — 설계: `2026-11-28-phase2-profile-design.md`.
-4. **영상** — 앱 압축, VAAPI 변환, 재생(`expo-video`), 썸네일.
+4. **영상** — 앱 압축, VAAPI 변환, 재생(`expo-video`), 썸네일. 설계: `2026-11-28-phase2-video-design.md`.
 5. **이미지 편집** — 자르기·필터. 그 전까지 작성 화면은 원본 비율 그대로 올린다.
 
 ## 12. 인프라·문서 변경

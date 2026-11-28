@@ -101,6 +101,7 @@
 - 재시도: 파일마다 한 번 더(지금 사진과 같음). 또 실패하면 멈추고 위 문구.
 - 앱을 떠났을 때 **(결정: A안)**: 압축·업로드 동안 `expo-keep-awake`로 화면을 켜 두고, `Video.activateBackgroundTask`로 iOS가 주는 짧은 유예 시간만 이어 간다. 앱이 다시 활성화됐을 때 진행 중이던 압축·업로드가 실패했으면 "올리기가 중단됐어요" 문구를 보이고, 고른 미디어와 본문을 화면에 남겨 "다시 올리기" 버튼으로 처음부터(새 초안) 한다. 남은 초안·업로드 객체는 기존 24시간 초안 정리와 `uploads/` 1일 수명 주기가 지운다.
 - 진행률 표시: "준비 중 2/3"(압축, 파일별 0~100%) → "올리는 중 45%"(전체 바이트 기준). 압축을 취소할 수 있게 `getCancellationId`를 받아 둔다(화면을 닫으면 취소).
+- **구현에서 달라진 점**: 업로드는 `expo-file-system`의 FOREGROUND 세션으로 한다(BACKGROUND 세션은 시뮬레이터에서 앱이 죽었다). 표시는 "올리는 중 n/m"이고, 바이트 진행 콜백이 한 번 온 뒤에야 퍼센트를 덧붙인다(시뮬레이터는 콜백이 오지 않아 n/m만 보인다. 실기기 확인은 아래 "배포 뒤 확인 목록").
 
 ## 7. 워커 변환 (제안)
 
@@ -129,6 +130,9 @@
 5. **변환 결과 검사**: ffprobe로 `v.mp4`의 크기·길이를 읽는다. 공개본은 화면에 보일 정보만 남는다.
 
 - 타임아웃(ffmpeg 한 번): 영상 인코딩은 `60초 + 길이 × 2`(3분이면 7분), 포스터·검사는 지금 사진 값(30초). `app.worker.video-ffmpeg-timeout-factor` 같은 설정으로 바꿀 수 있게 둔다(이름은 빌더).
+  - **구현에서 달라진 점**: VAAPI 시도 한 번은 `60초 + 길이 × 1`, 소프트웨어 시도는 `60초 + 길이 × 2`다(멈춘 VAAPI를 일찍 끊고 소프트웨어로 넘어가려고).
+- **VAAPI 사용 판정(구현)**: 장치 파일 유무만 보지 않는다. 워커가 뜰 때 1초짜리 합성 영상을 `h264_vaapi`로 인코딩해 보고(`VaapiProbe`), 되면 VAAPI를 쓴다. 드라이버가 없거나 권한이 없을 때도 첫 작업 전에 걸러진다.
+- **드라이버·처리 시간 실측**: [실측 전] 워커 이미지에 `intel-media-va-driver-non-free`와 `i965-va-driver-shaders`를 둘 다 넣었다(libva가 고른다). NAS에서 어느 쪽이 열리는지, 3분 세로 영상 3개짜리 글의 처리 시간은 배포 뒤 적는다.
 - NAS 원본: 업로드 파일(앱이 압축한 MP4) 그대로 `yyyy/MM/{post_media_id}.mp4`. `OriginalStore.save`에 확장자를 받게 한다. 앱이 위치 정보를 이미 지웠고, 외부에 나가지 않는다.
 - 안전 플래그는 지금처럼: 입력 형식 고정(`-f mov`), `-protocol_whitelist file`, `-nostdin`, 명시적 `-map`(데이터·자막·첨부 스트림 버림). 사진 쪽 `-f jpeg_pipe`는 그대로.
 
@@ -141,7 +145,7 @@
 - 영상 `RELEASE` (검토 뒤 수정, 설계자 결정): 복원은 대부분 격리본 세 개를 새 키로 복사만 하면 되므로 MAIN에서 바로 한다(앞에 쌓인 영상 변환 뒤에서 수십 분 기다리지 않게). 격리본이 없어 다시 변환해야 할 때만, MAIN의 `RELEASE` 처리기가 같은 미디어의 `RELEASE` 작업을 `VIDEO` 줄로 하나 새로 만들고 끝난다. VIDEO 줄의 `RELEASE`는 격리본 확인을 건너뛰고 NAS 원본 → 업로드 순으로 다시 변환한다. 사진 `RELEASE`는 지금처럼 MAIN에서 다시 변환까지 한다(사진 변환은 수 초).
 - 동시에 도는 ffmpeg는 영상 1 + 사진 1까지. 영상 줄은 한 번에 하나만 변환한다.
 - 두 줄이 같은 게시물을 동시에 처리해도 READY 기록과 "모두 READY면 VISIBLE"은 지금처럼 게시물 행을 잠근 트랜잭션에서 하므로, 게시물은 한 번만 VISIBLE이 되고 `published_at`도 한 번만 찍힌다.
-- `requeueStale`(10분 넘은 `RUNNING` 되돌리기)은 MAIN 루프만 돈다. 영상 작업 하나의 최악 시간(다운로드 + 인코딩 7분 + 포스터 + 업로드)이 10분에 가까우므로, `STALE_AFTER`를 **15분**으로 늘린다.
+- `requeueStale`(10분 넘은 `RUNNING` 되돌리기)은 MAIN 루프만 돈다. 영상 작업 하나의 최악 시간(다운로드 + 인코딩 7분 + 포스터 + 업로드)이 10분에 가까우므로, `STALE_AFTER`를 **15분**으로 늘린다(구현됨).
 - 종료: 종료 신호가 오면 두 루프 모두 새 작업을 가져가지 않는다. MAIN은 지금처럼 하던 작업을 마친다. VIDEO는 진행 중 ffmpeg를 멈추고(스레드 인터럽트 → `FfmpegProcessRunner`가 프로세스를 죽임) 그 작업을 **시도 횟수를 늘리지 않고** `QUEUED`로 되돌린다(배포할 때마다 재시도 횟수를 잃지 않게). 작업 폴더는 지운다. `STOP_TIMEOUT` 80초, `stop_grace_period` 90초는 그대로.
 
 ### 메모리·디스크 **(제약 반영, 제안)**
@@ -193,6 +197,7 @@ media_jobs   + lane VARCHAR(8) NOT NULL DEFAULT 'MAIN'
 - **재생할 미디어 고르기**: FlashList `onViewableItemsChanged`(`itemVisiblePercentThreshold: 60`)로 보이는 카드 중 가장 위 카드 하나를 고르고, 그 카드 안에서 지금 넘겨 둔 장이 영상이면 그것을 재생한다. 사진 장이면 재생하지 않는다. 고른 미디어 id만 `VideoView`(그 플레이어 연결)를 그리고, 나머지 영상 장은 포스터(`expo-image`, `recyclingKey` = 미디어 id, `transition` 끔) + 재생 아이콘.
 - 재생 설정: `muted = true`, `loop = true`, `audioMixingMode = 'mixWithOthers'`(소리를 끈 동안 다른 앱 음악을 멈추지 않음). 소리 버튼을 누르면 `muted = false`, `audioMixingMode = 'auto'`. 소리 켬 상태는 앱을 켜 둔 동안 기억하고(인스타그램처럼) 다음 영상에도 적용한다.
 - 영상 장을 누르면 상세 화면으로 간다(사진과 같음). 두 번 탭 좋아요는 그대로.
+  - **구현에서 달라진 점**: 상세 화면의 영상 장에는 두 번 탭 좋아요가 없다(기본 컨트롤이 터치를 받아야 해서). 피드 카드에서는 그대로다.
 - 멈춤: 피드 탭을 벗어남(`useIsFocused`), 앱이 백그라운드로 감, 카드가 60% 아래로 내려감, 다른 장으로 넘김.
 - `VideoView`: `nativeControls={false}`, `contentFit="cover"`(사진과 같은 비율 상자 안), Android는 `surfaceType="textureView"`(목록 안 애니메이션·겹침 때문에. 빌더가 실기기에서 성능을 보고 정한다).
 - 첫 프레임 전에는 포스터를 그대로 보이다가 `onFirstFrameRender` 뒤에 영상이 덮는다(깜빡임 방지). 재생 오류면 포스터 위에 "영상을 재생할 수 없어요".
@@ -296,3 +301,13 @@ media_jobs   + lane VARCHAR(8) NOT NULL DEFAULT 'MAIN'
 - 설정 이름(`app.worker.*`), 루프 두 개를 한 클래스로 둘지 나눌지.
 - 하루 상한을 셀 쿼리와 인덱스.
 - Android `surfaceType` 최종값.
+
+## 16. 배포 뒤 확인 목록
+
+- NAS: 배포 전에 NAS의 deploy 환경변수 파일에 `DRI_RENDER_GID`·`MEDIA_WORK_HOST_DIR`를 넣고, 작업 폴더를 만들어 10001:10001 소유로 둔다(없으면 배포 사전 점검에서 실패).
+- NAS: 워커 컨테이너에서 `vainfo`가 `VAProfileH264Main` 인코드를 보이는지, 워커 기동 로그의 VAAPI 판정, 3분 세로 영상 3개짜리 글의 처리 시간·`docker stats` 최대 메모리·회전·소리를 확인하고 7장과 `deploy/README.md` 6장에 적는다.
+- 색: iPhone HDR 영상은 앱 압축 뒤 8-bit H.264인데 BT.2020/HLG 색 태그가 남는다. 변환본의 색 태그와 화면 색(바램)을 실기기 영상으로 보고, 필요하면 `VideoTranscoder`에서 bt709로 태그하거나 톤 매핑한다.
+- Android 실기기: 10-bit HEVC HDR 영상 압축(에뮬레이터는 Main10 디코더가 없다)과 작성 화면 전체 흐름.
+- iOS 실기기: 업로드 바이트 진행 콜백이 오는지, 업로드 중 앱을 내렸다 오면 "중단" 문구로 끝나는지, R2 서명(`Content-Length`)이 맞는지(맞으면 이월 메모를 고친다).
+- 피드: 탭 복귀 등으로 다시 붙은 `VideoView`에서 `onFirstFrameRender`가 다시 와 영상이 보이는지(투명하게 남지 않는지), Android 재생 중 영상 위 스크롤 감각, iOS 두 번 탭 좋아요.
+- 상세: Android에서 장 넘기기, 셀룰러에서 자동 재생 차단.
