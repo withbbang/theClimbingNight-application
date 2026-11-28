@@ -46,6 +46,8 @@ class ProcessJobHandlerTest {
 	@Mock PostRepository posts;
 	@Mock PostMediaRepository mediaRepository;
 
+	@org.junit.jupiter.api.io.TempDir Path workDir;
+
 	private ProcessJobHandler handler;
 	private Post post;
 	private PostMedia media;
@@ -53,7 +55,7 @@ class ProcessJobHandlerTest {
 	@BeforeEach
 	void setUp() throws Exception {
 		handler = new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository, WorkerFixtures.tx(),
-				Clock.fixed(NOW, ZoneOffset.UTC));
+				Clock.fixed(NOW, ZoneOffset.UTC), workDir);
 		post = WorkerFixtures.post(PostStatus.PENDING);
 		media = WorkerFixtures.media(11L, PostMediaStatus.PROCESSING, "p/k11");
 		lenient().when(posts.findById(POST_ID)).thenReturn(Optional.of(post));
@@ -84,6 +86,54 @@ class ProcessJobHandlerTest {
 		assertThat(media.getByteSize()).isEqualTo(1234L);
 		assertThat(post.getStatus()).isEqualTo(PostStatus.VISIBLE);
 		assertThat(post.getPublishedAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void 임시_폴더는_작업_폴더_아래_media_이름으로_만들고_끝나면_지운다() throws Exception {
+		// given
+		given(mediaRepository.findAllByPostIdOrderBySortOrder(POST_ID)).willReturn(List.of(media));
+		java.util.concurrent.atomic.AtomicReference<Path> used = new java.util.concurrent.atomic.AtomicReference<>();
+		org.mockito.BDDMockito.willAnswer(inv -> {
+			used.set(inv.getArgument(1, Path.class));
+			return WorkerFixtures.transcoded(inv.getArgument(1, Path.class));
+		}).given(transcoder).transcode(any(), any());
+
+		// when
+		handler.handle(WorkerFixtures.job(MediaJobKind.PROCESS, 11L, 0));
+
+		// then: 워커가 뜰 때 WorkDirCleaner가 찾는 이름이다
+		assertThat(used.get().getParent()).isEqualTo(workDir);
+		assertThat(used.get().getFileName().toString()).startsWith(WorkDirCleaner.PREFIX + "11-");
+		assertThat(used.get()).doesNotExist();
+	}
+
+	@Test
+	void 종료_신호로_업로드가_끊기면_인터럽트_표시를_내린_채_올린_공개본을_지우고_표시를_되살린다() throws Exception {
+		// given: 두 번째 사본을 올리다 SDK가 인터럽트로 끊긴다(표시는 켜진 채)
+		lenient().doAnswer(inv -> {
+			if (inv.getArgument(0).equals("p/k11/t.webp")) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("aborted");
+			}
+			return null;
+		}).when(storage).putPublic(anyString(), any(), anyString());
+		java.util.List<Boolean> flags = new java.util.ArrayList<>();
+		org.mockito.Mockito.doAnswer(inv -> {
+			flags.add(Thread.currentThread().isInterrupted());
+			return null;
+		}).when(storage).deletePublic(anyString());
+
+		// when
+		try {
+			org.assertj.core.api.Assertions.assertThatThrownBy(
+					() -> handler.handle(WorkerFixtures.job(MediaJobKind.PROCESS, 11L, 0)))
+					.isInstanceOf(IllegalStateException.class);
+			// then
+			assertThat(Thread.currentThread().isInterrupted()).isTrue();
+		} finally {
+			Thread.interrupted();
+		}
+		assertThat(flags).containsExactly(false, false);
 	}
 
 	@Test

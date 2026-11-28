@@ -25,13 +25,13 @@ class WorkerContextTest {
 
 	private static final String SCHEDULING = "app.scheduling.enabled";
 
-	private static ConfigurableApplicationContext startWorker() {
+	private static ConfigurableApplicationContext startWorker(java.nio.file.Path workDir) {
 		String saved = System.clearProperty(SCHEDULING);
 		try {
 			SpringApplication app = new SpringApplication(ApiApplication.class);
 			app.setAdditionalProfiles("local", "worker");
 			return app.run("--spring.datasource.url=jdbc:h2:mem:worker-context;MODE=MySQL;DB_CLOSE_DELAY=-1",
-					"--spring.flyway.enabled=true");
+					"--spring.flyway.enabled=true", "--app.worker.work-dir=" + workDir);
 		} finally {
 			if (saved != null) {
 				System.setProperty(SCHEDULING, saved);
@@ -40,14 +40,30 @@ class WorkerContextTest {
 	}
 
 	@Test
-	void worker_프로필은_예약_작업을_등록하지_않고_웹_서버_없이_워커_루프만_돈다() {
-		try (ConfigurableApplicationContext context = startWorker()) {
+	void worker_프로필은_예약_작업을_등록하지_않고_웹_서버_없이_워커_루프만_돈다(
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path workDir) throws Exception {
+		// given: 지난 프로세스가 남긴 작업 폴더 찌꺼기
+		java.nio.file.Path leftover = java.nio.file.Files.createDirectory(workDir.resolve("media-1-x"));
+		java.nio.file.Path other = java.nio.file.Files.createDirectory(workDir.resolve("keep"));
+
+		try (ConfigurableApplicationContext context = startWorker(workDir)) {
 			// then: 기존 @Scheduled 빈은 있지만 하나도 예약되지 않았다
 			assertThat(context.getBeansOfType(PushReceiptJob.class)).hasSize(1);
 			assertThat(context.getBeansOfType(MeetupReminderJob.class)).hasSize(1);
 			assertThat(context.getBeansOfType(ScheduledTaskHolder.class).values())
 					.allSatisfy(holder -> assertThat(holder.getScheduledTasks()).isEmpty());
-			assertThat(context.getBean(MediaWorkerLoop.class).isRunning()).isTrue();
+			// MAIN·VIDEO 루프가 각자 돈다. 영상 루프만 멈출 때 인터럽트한다
+			java.util.Collection<MediaWorkerLoop> loops = context.getBeansOfType(MediaWorkerLoop.class).values();
+			assertThat(loops).hasSize(2).allSatisfy(l -> assertThat(l.isRunning()).isTrue());
+			assertThat(loops).extracting(MediaWorkerLoop::lane, MediaWorkerLoop::interruptOnStop)
+					.containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(
+							com.theclimbingnight.media.job.MediaJobLane.MAIN, false),
+							org.assertj.core.groups.Tuple.tuple(com.theclimbingnight.media.job.MediaJobLane.VIDEO,
+									true));
+			assertThat(context.getBeansOfType(VideoTranscoder.class)).hasSize(1);
+			assertThat(context.getBean(WorkerProperties.class).workDir()).isEqualTo(workDir);
+			assertThat(leftover).doesNotExist();
+			assertThat(other).exists();
 			assertThat(context.getBeansOfType(com.theclimbingnight.media.job.MediaJobScheduler.class)).hasSize(1);
 			java.util.Collection<JobHandler> handlers = context.getBeansOfType(JobHandler.class).values();
 			assertThat(handlers).hasSize(9);

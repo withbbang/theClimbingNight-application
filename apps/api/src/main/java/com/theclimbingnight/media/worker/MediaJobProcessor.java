@@ -29,6 +29,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 정책에 따라 다시 QUEUED 또는 FAILED. {@link UnprocessableMediaException}(검사 실패)은 재시도 없이 바로 FAILED. 게시물 사진을 공개하는 작업(PROCESS·RELEASE)이 FAILED로 끝나면 사진도 FAILED로,
  * 게시물이 아직 PENDING이면 게시물도 FAILED로 둔다. 숨긴 글의 상태는 바꾸지 않는다. 프로필 사진 PROCESS가 FAILED로
  * 끝나면 사진이 아직 PROCESSING일 때만 FAILED로 둔다(그새 내려진 사진은 REMOVED 그대로).
+ * 처리 중 스레드가 인터럽트되면(VIDEO 루프의 종료 신호) 실패로 세지 않고 시도 횟수 그대로 QUEUED로 되돌린다. 배포할
+ * 때마다 재시도 횟수를 잃지 않게 한다. 되돌린 뒤 인터럽트 표시를 다시 켜 루프가 멈추게 한다.
  */
 public class MediaJobProcessor {
 
@@ -66,10 +68,13 @@ public class MediaJobProcessor {
 		this.clock = clock;
 	}
 
-	/** 작업을 하나 가져가려 했으면 true(남이 먼저 가져갔어도), 할 작업이 없으면 false. */
-	public boolean runNext() {
+	/**
+	 * lane 줄에서 작업을 하나 가져가려 했으면 true(남이 먼저 가져갔어도), 할 작업이 없거나 종료 신호로 작업을 되돌렸으면
+	 * false.
+	 */
+	public boolean runNext(MediaJobLane lane) {
 		Instant now = clock.instant();
-		List<Long> ids = tx.execute(s -> jobs.findClaimable(now, MediaJobLane.MAIN, ONE));
+		List<Long> ids = tx.execute(s -> jobs.findClaimable(now, lane, ONE));
 		if (ids == null || ids.isEmpty()) {
 			return false;
 		}
@@ -92,21 +97,39 @@ public class MediaJobProcessor {
 				throw new IllegalStateException("처리기 없음: " + job.getKind() + "/" + job.getTargetType());
 			}
 			handler.handle(job);
-		} catch (UnprocessableMediaException e) {
-			// 다시 해도 결과가 같다(지원하지 않는 코덱 등). 재시도 없이 끝낸다.
-			log.warn("미디어 작업 실패(재시도 없음) id={} kind={} target={} reason={}", job.getId(), job.getKind(),
-					job.getTargetId(), e.getMessage());
-			fail(job.getId(), e.getClass().getSimpleName() + ": " + e.getMessage(), false);
-			return true;
 		} catch (Exception e) {
+			if (Interrupts.isInterrupt(e)) {
+				requeue(job);
+				return false;
+			}
+			if (e instanceof UnprocessableMediaException) {
+				// 다시 해도 결과가 같다(지원하지 않는 코덱 등). 재시도 없이 끝낸다.
+				log.warn("미디어 작업 실패(재시도 없음) id={} kind={} target={} reason={}", job.getId(), job.getKind(),
+						job.getTargetId(), e.getMessage());
+				fail(job.getId(), e.getClass().getSimpleName() + ": " + e.getMessage(), false);
+				return true;
+			}
 			String error = e.getClass().getSimpleName() + ": " + e.getMessage();
 			log.warn("미디어 작업 실패 id={} kind={} target={} attempts={} error={}", job.getId(), job.getKind(),
 					job.getTargetId(), job.getAttempts() + 1, error);
 			fail(job.getId(), error, true);
 			return true;
 		}
-		tx.executeWithoutResult(s -> jobs.findById(id).ifPresent(MediaJob::markDone));
+		// 처리를 마친 직후 종료 신호가 와도 DONE 기록은 남긴다(인터럽트 표시가 켜진 채면 JDBC가 실패할 수 있다).
+		Interrupts.runUninterrupted(() -> tx.executeWithoutResult(s -> jobs.findById(id).ifPresent(MediaJob::markDone)));
 		return true;
+	}
+
+	/** 종료 신호로 중단된 작업. 인터럽트 표시를 내린 채 따로 기록하고 다시 켠다(루프가 멈추게). */
+	private void requeue(MediaJob job) {
+		log.info("종료 신호로 미디어 작업을 되돌림 id={} kind={} target={} attempts={}", job.getId(), job.getKind(),
+				job.getTargetId(), job.getAttempts());
+		Thread.interrupted();
+		try {
+			tx.executeWithoutResult(s -> jobs.findById(job.getId()).ifPresent(MediaJob::requeueWithoutAttempt));
+		} finally {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	/** retryable이 false면 재시도 정책을 보지 않고 바로 FAILED로 끝낸다. */

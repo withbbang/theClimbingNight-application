@@ -49,6 +49,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ProfileImagePersistenceTest {
 
+	@org.junit.jupiter.api.io.TempDir Path workDir;
+
 	@Autowired UserRepository users;
 	@Autowired ProfileImageRepository images;
 	@Autowired MediaJobRepository jobs;
@@ -138,7 +140,7 @@ class ProfileImagePersistenceTest {
 		given(transcoder.transcodeSquare(any(), any()))
 				.willAnswer(inv -> WorkerFixtures.square(inv.getArgument(1, Path.class)));
 		ProfileProcessJobHandler handler = new ProfileProcessJobHandler(storage, originals, transcoder, users, images,
-				scheduler, tx, clock);
+				scheduler, tx, clock, workDir);
 
 		// when
 		handler.handle(job);
@@ -160,7 +162,7 @@ class ProfileImagePersistenceTest {
 				.willAnswer(inv -> "profile/2026/11/" + inv.getArgument(0, Long.class) + ".jpg");
 		given(transcoder.transcodeSquare(any(), any()))
 				.willAnswer(inv -> WorkerFixtures.square(inv.getArgument(1, Path.class)));
-		return new ProfileProcessJobHandler(storage, originals, transcoder, users, images, scheduler, tx, clock);
+		return new ProfileProcessJobHandler(storage, originals, transcoder, users, images, scheduler, tx, clock, workDir);
 	}
 
 	@Test

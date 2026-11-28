@@ -123,7 +123,7 @@ public class VideoTranscoder {
 				}
 				failure = "종료 코드 " + result.exitCode() + ": " + result.stderrTail();
 			} catch (IOException | RuntimeException e) {
-				if (interrupted(e)) {
+				if (Interrupts.isInterrupt(e)) {
 					throw e;
 				}
 				failure = "실행 실패: " + e.getMessage();
@@ -142,19 +142,6 @@ public class VideoTranscoder {
 		if (failures == VAAPI_FAILURE_LIMIT) {
 			log.warn("VAAPI가 연속 {}번 실패해 워커가 재시작될 때까지 소프트웨어로만 인코딩한다", VAAPI_FAILURE_LIMIT);
 		}
-	}
-
-	/** 인터럽트 표시가 켜져 있거나 원인 사슬에 InterruptedException이 있으면 종료 신호로 본다. */
-	private static boolean interrupted(Throwable e) {
-		if (Thread.currentThread().isInterrupted()) {
-			return true;
-		}
-		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-			if (cause instanceof InterruptedException) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	private List<String> command(Path source, Path out, VideoProbe info, int gop, boolean vaapi) {

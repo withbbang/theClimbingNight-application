@@ -45,10 +45,11 @@ public class ProfileProcessJobHandler implements JobHandler {
 	private final MediaJobScheduler scheduler;
 	private final TransactionTemplate tx;
 	private final Clock clock;
+	private final Path workRoot;
 
 	public ProfileProcessJobHandler(MediaStorage storage, OriginalStore originals, ImageTranscoder transcoder,
 			UserRepository users, ProfileImageRepository images, MediaJobScheduler scheduler, TransactionTemplate tx,
-			Clock clock) {
+			Clock clock, Path workRoot) {
 		this.storage = storage;
 		this.originals = originals;
 		this.transcoder = transcoder;
@@ -57,6 +58,7 @@ public class ProfileProcessJobHandler implements JobHandler {
 		this.scheduler = scheduler;
 		this.tx = tx;
 		this.clock = clock;
+		this.workRoot = workRoot;
 	}
 
 	@Override
@@ -83,7 +85,7 @@ public class ProfileProcessJobHandler implements JobHandler {
 		if (image.getStatus() != ProfileImageStatus.PROCESSING) {
 			return;
 		}
-		Path workDir = Files.createTempDirectory("profile-" + image.getId() + "-");
+		Path workDir = Files.createTempDirectory(workRoot, WorkDirCleaner.PREFIX + "profile-" + image.getId() + "-");
 		try {
 			process(image, workDir);
 		} finally {

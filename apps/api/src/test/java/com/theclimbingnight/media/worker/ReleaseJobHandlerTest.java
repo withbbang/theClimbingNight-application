@@ -45,6 +45,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 @ExtendWith(MockitoExtension.class)
 class ReleaseJobHandlerTest {
 
+	@org.junit.jupiter.api.io.TempDir Path workDir;
+
 	/** 난수를 모킹하면 nextBytes가 0으로 채운 그대로라 새 키가 정해진다. */
 	private static final String NEW_KEY = "p/" + "0".repeat(32);
 	private static final List<String> OLD_URLS = List.of("https://m.example/p/old/d.webp",
@@ -67,7 +69,7 @@ class ReleaseJobHandlerTest {
 	void setUp() throws Exception {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		ProcessJobHandler process = new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository,
-				WorkerFixtures.tx(), clock);
+				WorkerFixtures.tx(), clock, workDir);
 		MediaUrls urls = new MediaUrls(new MediaProperties(true, "a", "k", "s", "in", "pub", "https://m.example", null));
 		handler = new ReleaseJobHandler(storage, purger, urls, originals, process, scheduler, posts, mediaRepository,
 				WorkerFixtures.tx(), clock, mock(SecureRandom.class));
@@ -250,7 +252,7 @@ class ReleaseJobHandlerTest {
 		};
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		ProcessJobHandler process = new ProcessJobHandler(storage, originals, transcoder, videoTranscoder, posts, mediaRepository,
-				WorkerFixtures.tx(), clock);
+				WorkerFixtures.tx(), clock, workDir);
 		MediaUrls urls = new MediaUrls(new MediaProperties(true, "a", "k", "s", "in", "pub", "https://m.example", null));
 		ReleaseJobHandler multi = new ReleaseJobHandler(storage, purger, urls, originals, process, scheduler, posts,
 				mediaRepository, WorkerFixtures.tx(), clock, counting);

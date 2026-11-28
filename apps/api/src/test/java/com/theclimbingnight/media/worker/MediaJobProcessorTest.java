@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -19,6 +20,7 @@ import com.theclimbingnight.feed.repository.PostMediaRepository;
 import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.media.job.MediaJob;
 import com.theclimbingnight.media.job.MediaJobKind;
+import com.theclimbingnight.media.job.MediaJobLane;
 import com.theclimbingnight.media.job.MediaJobRepository;
 import com.theclimbingnight.media.job.MediaJobStatus;
 import com.theclimbingnight.media.job.MediaTargetType;
@@ -30,6 +32,10 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -70,7 +76,7 @@ class MediaJobProcessorTest {
 	}
 
 	private MediaJob givenClaimed(MediaJob job) {
-		given(jobs.findClaimable(NOW, com.theclimbingnight.media.job.MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of(job.getId()));
+		given(jobs.findClaimable(NOW, job.getLane(), PageRequest.of(0, 1))).willReturn(List.of(job.getId()));
 		given(jobs.claim(job.getId(), NOW)).willReturn(1);
 		given(jobs.findById(job.getId())).willReturn(Optional.of(job));
 		return job;
@@ -79,10 +85,10 @@ class MediaJobProcessorTest {
 	@Test
 	void 할_작업이_없으면_false다() {
 		// given
-		given(jobs.findClaimable(NOW, com.theclimbingnight.media.job.MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of());
+		given(jobs.findClaimable(NOW, MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of());
 
 		// when / then
-		assertThat(processor.runNext()).isFalse();
+		assertThat(processor.runNext(MediaJobLane.MAIN)).isFalse();
 	}
 
 	@Test
@@ -91,7 +97,7 @@ class MediaJobProcessorTest {
 		MediaJob job = givenClaimed(MediaJobKind.QUARANTINE, 0);
 
 		// when
-		boolean worked = processor.runNext();
+		boolean worked = processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(worked).isTrue();
@@ -103,11 +109,11 @@ class MediaJobProcessorTest {
 	@Test
 	void 남이_먼저_가져간_작업은_처리하지_않는다() throws Exception {
 		// given
-		given(jobs.findClaimable(NOW, com.theclimbingnight.media.job.MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of(900L));
+		given(jobs.findClaimable(NOW, MediaJobLane.MAIN, PageRequest.of(0, 1))).willReturn(List.of(900L));
 		given(jobs.claim(900L, NOW)).willReturn(0);
 
 		// when
-		boolean worked = processor.runNext();
+		boolean worked = processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(worked).isTrue();
@@ -122,7 +128,7 @@ class MediaJobProcessorTest {
 		willThrow(new IllegalStateException("ffmpeg 종료 코드 1")).given(processHandler).handle(job);
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
@@ -142,7 +148,7 @@ class MediaJobProcessorTest {
 		given(posts.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
@@ -162,7 +168,7 @@ class MediaJobProcessorTest {
 		given(posts.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.FAILED);
@@ -176,7 +182,7 @@ class MediaJobProcessorTest {
 		willThrow(new IllegalStateException("R2 503")).given(quarantineHandler).handle(job);
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
@@ -190,7 +196,7 @@ class MediaJobProcessorTest {
 		MediaJob job = givenClaimed(MediaJobKind.QUARANTINE, 3);
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		verify(quarantineHandler, never()).handle(any());
@@ -204,7 +210,7 @@ class MediaJobProcessorTest {
 		MediaJob job = givenClaimed(WorkerFixtures.profileJob(MediaJobKind.PROCESS, 7L, 0));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		verify(profileProcessHandler).handle(job);
@@ -218,7 +224,7 @@ class MediaJobProcessorTest {
 		MediaJob job = givenClaimed(WorkerFixtures.profileJob(MediaJobKind.QUARANTINE, 7L, 0));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		verify(quarantineHandler, never()).handle(any());
@@ -247,7 +253,7 @@ class MediaJobProcessorTest {
 		given(profileImages.findByIdForUpdate(7L)).willReturn(Optional.of(image));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then: 사용자 행을 먼저 잠근다
 		org.mockito.InOrder order = org.mockito.Mockito.inOrder(users, profileImages);
@@ -271,7 +277,7 @@ class MediaJobProcessorTest {
 		given(profileImages.findByIdForUpdate(7L)).willReturn(Optional.of(image));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
@@ -289,7 +295,7 @@ class MediaJobProcessorTest {
 		given(posts.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
 		// when
-		processor.runNext();
+		processor.runNext(MediaJobLane.MAIN);
 
 		// then
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
@@ -298,5 +304,87 @@ class MediaJobProcessorTest {
 		assertThat(job.getLastError()).contains("지원하지 않는 코덱: vp9");
 		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.FAILED);
 		assertThat(post.getStatus()).isEqualTo(PostStatus.FAILED);
+	}
+
+	@Test
+	void VIDEO_줄은_VIDEO_작업만_가져간다() {
+		// given
+		given(jobs.findClaimable(NOW, MediaJobLane.VIDEO, PageRequest.of(0, 1))).willReturn(List.of());
+
+		// when / then
+		assertThat(processor.runNext(MediaJobLane.VIDEO)).isFalse();
+		verify(jobs, never()).findClaimable(any(), org.mockito.ArgumentMatchers.eq(MediaJobLane.MAIN), any());
+	}
+
+	@Test
+	void 종료_신호로_중단된_영상_작업은_시도_횟수_그대로_QUEUED이고_미디어_상태도_그대로다() throws Exception {
+		// given: 영상 변환 중 블록된 처리기(FfmpegProcessRunner처럼 인터럽트를 감싸 던지고 표시를 다시 켠다)
+		MediaJob job = givenClaimed(WorkerFixtures.job(MediaJobKind.PROCESS, MediaJobLane.VIDEO, 11L, 1));
+		markRunning(job);
+		PostMedia media = WorkerFixtures.video(11L, PostMediaStatus.PROCESSING, "p/k11");
+		lenient().when(mediaRepository.findById(11L)).thenReturn(Optional.of(media));
+		CountDownLatch entered = new CountDownLatch(1);
+		willAnswer(inv -> {
+			entered.countDown();
+			try {
+				Thread.sleep(10_000);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("ffmpeg 실행 중 중단됨", e);
+			}
+			return null;
+		}).given(processHandler).handle(job);
+		// 되돌리기 기록 때 인터럽트 표시가 내려져 있어야 JDBC가 실패하지 않는다
+		AtomicReference<Boolean> flagDuringRequeue = new AtomicReference<>();
+		given(jobs.findById(job.getId())).willAnswer(inv -> {
+			if (entered.getCount() == 0) {
+				flagDuringRequeue.set(Thread.currentThread().isInterrupted());
+			}
+			return Optional.of(job);
+		});
+		AtomicReference<Boolean> result = new AtomicReference<>();
+		AtomicBoolean flagAfter = new AtomicBoolean();
+		Thread worker = new Thread(() -> {
+			result.set(processor.runNext(MediaJobLane.VIDEO));
+			flagAfter.set(Thread.currentThread().isInterrupted());
+		});
+		worker.start();
+		assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+
+		// when
+		worker.interrupt();
+		worker.join(5_000);
+
+		// then
+		assertThat(worker.isAlive()).isFalse();
+		assertThat(result.get()).isFalse();
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
+		assertThat(job.getAttempts()).isEqualTo(1);
+		assertThat(job.getLockedAt()).isNull();
+		assertThat(media.getStatus()).isEqualTo(PostMediaStatus.PROCESSING);
+		assertThat(flagDuringRequeue.get()).isFalse();
+		assertThat(flagAfter).as("루프가 멈추도록 인터럽트 표시를 되살린다").isTrue();
+	}
+
+	@Test
+	void 원인_사슬에_InterruptedException이_있으면_표시가_꺼져_있어도_종료_신호로_보고_되돌린다() throws Exception {
+		// given
+		MediaJob job = givenClaimed(WorkerFixtures.job(MediaJobKind.PROCESS, MediaJobLane.VIDEO, 11L, 0));
+		markRunning(job);
+		willThrow(new IllegalStateException("중단", new InterruptedException())).given(processHandler).handle(job);
+
+		// when
+		boolean worked = processor.runNext(MediaJobLane.VIDEO);
+
+		// then
+		assertThat(worked).isFalse();
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.QUEUED);
+		assertThat(job.getAttempts()).isZero();
+		assertThat(Thread.interrupted()).as("표시를 켜서 루프를 멈춘다(다음 테스트를 위해 여기서 지운다)").isTrue();
+	}
+
+	private static void markRunning(MediaJob job) {
+		org.springframework.test.util.ReflectionTestUtils.setField(job, "status", MediaJobStatus.RUNNING);
+		org.springframework.test.util.ReflectionTestUtils.setField(job, "lockedAt", NOW);
 	}
 }

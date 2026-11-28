@@ -28,7 +28,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * WebP 세 파일({@link PostMedia#publicKeys()} 순서)이다.
  * 게시물 상태는 공개본을 올리기 전과 후에 다시 본다. 올린 뒤의 확인은 게시물 행을 잠근 트랜잭션에서 READY 기록과 함께
  * 해서, 숨김·삭제(같은 행을 잠근다)와 엇갈려도 "숨겼는데 공개본이 남는" 일이 없다. 숨겨졌으면 방금 올린 파일을 모두 지운다.
- * 임시 파일은 작업 폴더({@code java.io.tmpdir}, 운영은 /media/work) 아래에 두고 끝나면 지운다.
+ * 임시 파일은 작업 폴더({@link WorkerProperties#workDir()}, 운영은 /media/work) 아래 {@code media-*} 폴더에 두고 끝나면
+ * 지운다. 프로세스가 죽어 남은 폴더는 워커가 뜰 때 {@link WorkDirCleaner}가 지운다. 종료 신호(인터럽트)로 업로드가 끊기면
+ * 방금 올린 공개본은 인터럽트 표시를 잠시 내린 채 지운다(켜진 채면 SDK가 삭제도 실패시킬 수 있다).
  */
 public class ProcessJobHandler implements JobHandler {
 
@@ -44,10 +46,11 @@ public class ProcessJobHandler implements JobHandler {
 	private final PostMediaRepository mediaRepository;
 	private final TransactionTemplate tx;
 	private final Clock clock;
+	private final Path workRoot;
 
 	public ProcessJobHandler(MediaStorage storage, OriginalStore originals, ImageTranscoder transcoder,
 			VideoTranscoder videoTranscoder, PostRepository posts, PostMediaRepository mediaRepository,
-			TransactionTemplate tx, Clock clock) {
+			TransactionTemplate tx, Clock clock, Path workRoot) {
 		this.storage = storage;
 		this.originals = originals;
 		this.transcoder = transcoder;
@@ -56,6 +59,7 @@ public class ProcessJobHandler implements JobHandler {
 		this.mediaRepository = mediaRepository;
 		this.tx = tx;
 		this.clock = clock;
+		this.workRoot = workRoot;
 	}
 
 	@Override
@@ -82,7 +86,7 @@ public class ProcessJobHandler implements JobHandler {
 
 	/** 업로드에서 원본을 저장하고 변환해 publicKey에 올린다. 올렸으면 업로드를 지우고 true. */
 	boolean processFromUpload(PostMedia media, String publicKey) throws IOException {
-		Path workDir = Files.createTempDirectory("media-" + media.getId() + "-");
+		Path workDir = Files.createTempDirectory(workRoot, WorkDirCleaner.PREFIX + media.getId() + "-");
 		try {
 			Path source = Files.createTempFile(workDir, "source-", "." + extension(media));
 			try (InputStream in = storage.openUpload(media.getUploadKey())) {
@@ -106,7 +110,7 @@ public class ProcessJobHandler implements JobHandler {
 
 	/** NAS 원본에서 변환해 publicKey에 올린다. 올렸으면 true. */
 	boolean processFromOriginal(PostMedia media, String publicKey) throws IOException {
-		Path workDir = Files.createTempDirectory("media-" + media.getId() + "-");
+		Path workDir = Files.createTempDirectory(workRoot, WorkDirCleaner.PREFIX + media.getId() + "-");
 		try {
 			Path source = Files.createTempFile(workDir, "source-", "." + extension(media));
 			try (InputStream in = originals.open(media.getOriginalPath())) {
@@ -137,7 +141,7 @@ public class ProcessJobHandler implements JobHandler {
 			committed = tx.execute(s -> markReadyIfPending(mediaId, originalPath, publicKey, output));
 		} catch (RuntimeException e) {
 			// READY를 기록하지 못했다. 복원(RELEASE)은 시도마다 새 키를 쓰므로 여기서 지우지 않으면 아무도 지우지 않는다.
-			deletePublicQuietly(storage, keys, e);
+			Interrupts.runUninterrupted(() -> deletePublicQuietly(storage, keys, e));
 			throw e;
 		}
 		if (!Boolean.TRUE.equals(committed)) {

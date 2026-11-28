@@ -1,10 +1,10 @@
 # 워커 컨테이너 전용(SPRING_PROFILES_ACTIVE=prod,worker). 웹 서버를 띄우지 않고, Flyway는 api가 돌리며,
-# 기존 @Scheduled 작업(벙 리마인드 등)은 api만 돌린다. 작업 루프는 MediaWorkerLoop 스레드 하나로 돈다.
+# 기존 @Scheduled 작업(벙 리마인드 등)은 api만 돌린다. 작업 루프는 MediaWorkerLoop 스레드 두 개(MAIN·VIDEO)로 돈다.
 spring:
   main:
     web-application-type: none
   lifecycle:
-    # 종료 때 MediaWorkerLoop가 진행 중 작업을 최대 80초 기다린다. 그보다 길고 compose stop_grace_period(90s)보다 짧게.
+    # 종료 때 두 MediaWorkerLoop가 함께 멈추며 각자 최대 80초 기다린다(VIDEO는 ffmpeg를 끊고 작업을 되돌린다). 그보다 길고 compose stop_grace_period(90s)보다 짧게.
     timeout-per-shutdown-phase: 85s
   flyway:
     enabled: false

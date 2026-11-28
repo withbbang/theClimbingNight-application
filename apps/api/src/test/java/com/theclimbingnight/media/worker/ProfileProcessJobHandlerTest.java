@@ -48,6 +48,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ProfileProcessJobHandlerTest {
 
+	@org.junit.jupiter.api.io.TempDir Path workDir;
+
 	private static final String ORIGINAL = "profile/2026/11/11.jpg";
 
 	@Mock MediaStorage storage;
@@ -68,7 +70,7 @@ class ProfileProcessJobHandlerTest {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		MediaJobScheduler scheduler = new MediaJobScheduler(jobs, mediaRepository, clock);
 		handler = new ProfileProcessJobHandler(storage, originals, transcoder, users, images, scheduler,
-				WorkerFixtures.tx(), clock);
+				WorkerFixtures.tx(), clock, workDir);
 		user = WorkerFixtures.user();
 		image = WorkerFixtures.profileImage(11L, ProfileImageStatus.PROCESSING);
 		lenient().when(images.findById(11L)).thenReturn(Optional.of(image));
