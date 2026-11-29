@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import * as Haptics from 'expo-haptics';
@@ -185,7 +185,10 @@ function EditorBody({
   const image = useNearbyImages(photos, current ? index : -1);
   const allowed = ratioChoices(firstIsVideo);
   const ratioValue = resolveRatio(ratio, firstSize);
-  const frame = fitFrame(stage, ratioValue);
+  // 강도를 끄는 동안 틀과 색 행렬이 새 객체가 되어 미리보기 계산이 다시 돌지 않게 한다.
+  const frame = useMemo(() => fitFrame(stage, ratioValue), [stage, ratioValue]);
+  const filter = current?.filter ?? null;
+  const matrix = useMemo(() => filterMatrix(filter), [filter]);
 
   useEffect(() => {
     if (!applied) return undefined;
@@ -224,6 +227,8 @@ function EditorBody({
     failOffsetY: [-24, 24],
     runOnJS: true,
     onDeactivate: (event) => {
+      // 다른 제스처에 밀려 취소됐으면 넘기지 않는다.
+      if (event.canceled) return;
       if (event.translationX <= -SWIPE_DISTANCE) goTo(index + 1);
       else if (event.translationX >= SWIPE_DISTANCE) goTo(index - 1);
     },
@@ -299,7 +304,7 @@ function EditorBody({
                 size={current.source}
                 ratio={ratioValue}
                 crop={current.crop}
-                matrix={filterMatrix(current.filter)}
+                matrix={matrix}
                 stage={stage}
                 frame={frame}
                 label={`${index + 1}번째 사진 자르기`}
@@ -382,18 +387,33 @@ function EditorBody({
 
 /** 작성 화면에서 여는 전체 화면 사진 편집. 편집은 사본에서 하고 완료를 눌러야 돌려준다. */
 export function PhotoEditor({ visible, ...body }: PhotoEditorProps) {
+  // iOS 모달은 닫히는 slide 동안 자식을 계속 그리므로 본문을 onDismiss까지 두고, 그 뒤에 내려 Skia 이미지를 놓는다.
+  // Android 모달은 닫는 즉시 자식을 내리고 onDismiss가 없다(RN Modal 구현). 다시 열면 열쇠를 바꿔 새로 시작한다.
+  const [mounted, setMounted] = useState(visible);
+  const [session, setSession] = useState(0);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setMounted(true);
+      setSession((count) => count + 1);
+    }
+  }
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
       presentationStyle="fullScreen"
       onRequestClose={body.onCancel}
+      onDismiss={() => {
+        if (!visible) setMounted(false);
+      }}
       testID="photo-editor"
     >
-      {/* 모달은 앱 뿌리 밖에 그려지므로 제스처 뿌리를 따로 둔다. */}
-      <GestureHandlerRootView style={styles.root}>
-        {/* 닫으면 본문을 내려 Skia 이미지를 놓고, 다시 열면 받은 사진에서 새로 시작한다. */}
-        {visible ? <EditorBody {...body} /> : null}
+      {/* 모달은 앱 뿌리 밖에 그려지므로 제스처 뿌리를 따로 둔다. 닫히는 동안에는 누를 수 없다. */}
+      <GestureHandlerRootView style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
+        {mounted ? <EditorBody key={session} {...body} /> : null}
       </GestureHandlerRootView>
     </Modal>
   );

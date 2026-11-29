@@ -26,7 +26,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/hooks/use-theme';
-import { clampCrop, MAX_ZOOM, type Crop, type Size } from '@/lib/photo-crop';
+import { clampCrop, MAX_ZOOM, rectSize, type Crop, type Size } from '@/lib/photo-crop';
 
 /** 놓기 전에는 틀 밖으로 조금 더 밀리고 당겨진다. 놓으면 `clampCrop`으로 돌아온다. */
 const UNDER_ZOOM = 0.85;
@@ -52,13 +52,6 @@ interface CropFrameProps {
   frame: FrameRect;
   label: string;
   onChange: (crop: Crop) => void;
-}
-
-/** 확대 1배일 때 틀에 들어가는 원본 사각형(원본 픽셀). `photo-crop`의 계산과 같다. */
-function baseRect(size: Size, ratio: number): Size {
-  return size.width / size.height >= ratio
-    ? { width: size.height * ratio, height: size.height }
-    : { width: size.width, height: size.width / ratio };
 }
 
 function clampBetween(value: number, min: number, max: number): number {
@@ -87,10 +80,12 @@ export function CropFrame({
   const centerX = useSharedValue(crop.centerX);
   const centerY = useSharedValue(crop.centerY);
   const zoom = useSharedValue(crop.zoom);
-  const start = useSharedValue({ centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom });
-  const touching = useSharedValue(0);
+  const pinchFrom = useSharedValue(crop.zoom);
+  const panning = useSharedValue(false);
+  const pinching = useSharedValue(false);
   const grid = useSharedValue(0);
-  const base = baseRect(size, ratio);
+  // 저장할 때 자르는 `cropRect`와 같은 식이라 미리보기와 결과가 어긋나지 않는다.
+  const base = rectSize(size, ratio, 1);
 
   function moveTo(next: Crop) {
     if (reduced) {
@@ -134,44 +129,68 @@ export function CropFrame({
   const width = useDerivedValue(() => shown.get().width);
   const height = useDerivedValue(() => shown.get().height);
 
-  function begin() {
+  function showGrid(on: boolean) {
     'worklet';
-    if (touching.get() === 0) {
-      start.set({ centerX: centerX.get(), centerY: centerY.get(), zoom: zoom.get() });
-      grid.set(withTiming(1, { duration: 140 }));
-    }
-    touching.set(touching.get() + 1);
+    const target = on ? 1 : 0;
+    grid.set(reduced ? target : withTiming(target, { duration: on ? 140 : 220 }));
   }
 
-  function finish() {
+  /** 시작한 제스처만 센다. Android의 확대는 시작 없이 끝 알림만 오기도 한다. */
+  function begin(which: 'pan' | 'pinch') {
     'worklet';
-    touching.set(Math.max(0, touching.get() - 1));
-    if (touching.get() === 0) {
-      grid.set(withTiming(0, { duration: 220 }));
+    if (!panning.get() && !pinching.get()) {
+      showGrid(true);
+    }
+    if (which === 'pan') panning.set(true);
+    else pinching.set(true);
+  }
+
+  function finish(which: 'pan' | 'pinch') {
+    'worklet';
+    const started = which === 'pan' ? panning.get() : pinching.get();
+    if (!started) return;
+    if (which === 'pan') panning.set(false);
+    else pinching.set(false);
+    if (!panning.get() && !pinching.get()) {
+      showGrid(false);
       scheduleOnRN(settle, { centerX: centerX.get(), centerY: centerY.get(), zoom: zoom.get() });
     }
   }
 
   const pan = usePanGesture({
     maxPointers: 2,
-    onBegin: begin,
+    onBegin: () => {
+      'worklet';
+      begin('pan');
+    },
     onUpdate: (event) => {
       'worklet';
-      // 확대 중에도 손가락이 움직인 만큼 사진이 따라오도록 지금 배율로 나눈다.
+      // 직전 이후 움직인 만큼만 지금 배율로 나눠 더한다. 확대 중에도 손가락 아래 사진이 따라온다.
       const scale = (frame.width * zoom.get()) / base.width;
-      centerX.set(start.get().centerX - event.translationX / (size.width * scale));
-      centerY.set(start.get().centerY - event.translationY / (size.height * scale));
+      centerX.set(centerX.get() - event.changeX / (size.width * scale));
+      centerY.set(centerY.get() - event.changeY / (size.height * scale));
     },
-    onFinalize: finish,
+    onFinalize: () => {
+      'worklet';
+      finish('pan');
+    },
   });
 
   const pinch = usePinchGesture({
-    onBegin: begin,
+    onBegin: () => {
+      'worklet';
+      // 손가락을 하나 뗐다 다시 확대해도 지금 배율에서 이어 간다.
+      pinchFrom.set(zoom.get());
+      begin('pinch');
+    },
     onUpdate: (event) => {
       'worklet';
-      zoom.set(clampBetween(start.get().zoom * event.scale, UNDER_ZOOM, OVER_ZOOM));
+      zoom.set(clampBetween(pinchFrom.get() * event.scale, UNDER_ZOOM, OVER_ZOOM));
     },
-    onFinalize: finish,
+    onFinalize: () => {
+      'worklet';
+      finish('pinch');
+    },
   });
 
   const doubleTap = useTapGesture({

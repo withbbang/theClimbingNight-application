@@ -162,3 +162,30 @@ it('starts at the photo given by startId', async () => {
   expect(screen.getByText('2/3')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '따뜻하게' })).toBeSelected();
 });
+
+it('starts over from the given photos when opened again', async () => {
+  // given
+  const { onDone, onCancel } = await show();
+  await fireEvent.press(screen.getByRole('button', { name: '흑백' }));
+  const editor = (visible: boolean) => (
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <PhotoEditor
+        visible={visible}
+        photos={PHOTOS}
+        ratio="4:5"
+        firstIsVideo={false}
+        firstSize={{ width: 1080, height: 810 }}
+        startId="a"
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    </SafeAreaProvider>
+  );
+
+  // when
+  await screen.rerender(editor(false));
+  await screen.rerender(editor(true));
+
+  // then
+  expect(screen.getByRole('button', { name: '없음' })).toBeSelected();
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import * as Haptics from 'expo-haptics';
@@ -31,11 +31,12 @@ interface TileProps {
   image: SkImage | null;
   selected: boolean;
   index: number;
-  onPress: () => void;
+  onPick: (id: string | null) => void;
 }
 
 /** 지금 사진을 작게, 필터를 건 채로 보여 준다. 고르면 노란 테가 차오르고 칸이 살짝 커진다. */
-function Tile({ id, label, image, selected, index, onPress }: TileProps) {
+// 강도를 끄는 동안 칸 9개의 캔버스를 다시 그리지 않도록 props가 같으면 건너뛴다.
+const Tile = memo(function Tile({ id, label, image, selected, index, onPick }: TileProps) {
   const { colors, motion, radius, space } = useTheme();
   const reduced = useReducedMotion();
   const on = useSharedValue(selected ? 1 : 0);
@@ -79,7 +80,7 @@ function Tile({ id, label, image, selected, index, onPress }: TileProps) {
         onPress={() => {
           if (!selected) {
             void Haptics.selectionAsync().catch(() => {});
-            onPress();
+            onPick(id);
           }
         }}
         onPressIn={() => pressTo(0.94)}
@@ -118,7 +119,7 @@ function Tile({ id, label, image, selected, index, onPress }: TileProps) {
       </Pressable>
     </Animated.View>
   );
-}
+});
 
 interface StrengthProps {
   value: number;
@@ -216,6 +217,11 @@ function StrengthSlider({ value, onChange }: StrengthProps) {
   );
 }
 
+const TILES: { id: string | null; label: string }[] = [
+  { id: null, label: '없음' },
+  ...FILTERS.map((item) => ({ id: item.id, label: item.label })),
+];
+
 interface FilterStripProps {
   /** 지금 사진의 미리보기. 칸마다 이 이미지 하나를 필터만 바꿔 그린다. */
   image: SkImage | null;
@@ -227,10 +233,14 @@ interface FilterStripProps {
 export function FilterStrip({ image, filter, onChange }: FilterStripProps) {
   const { space } = useTheme();
   const reduced = useReducedMotion();
-  const tiles: { id: string | null; label: string }[] = [
-    { id: null, label: '없음' },
-    ...FILTERS.map((item) => ({ id: item.id, label: item.label })),
-  ];
+  // 칸에는 바뀌지 않는 함수를 주고, 누를 때 가장 최근 onChange를 부른다.
+  const latest = useRef(onChange);
+  useLayoutEffect(() => {
+    latest.current = onChange;
+  });
+  const pick = useCallback((id: string | null) => {
+    latest.current(id ? { id, strength: DEFAULT_STRENGTH } : null);
+  }, []);
 
   return (
     <View style={{ gap: space(3) }}>
@@ -239,7 +249,7 @@ export function FilterStrip({ image, filter, onChange }: FilterStripProps) {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: space(3), paddingHorizontal: space(4), paddingTop: 6 }}
       >
-        {tiles.map((tile, index) => (
+        {TILES.map((tile, index) => (
           <Tile
             key={tile.id ?? 'none'}
             id={tile.id}
@@ -247,7 +257,7 @@ export function FilterStrip({ image, filter, onChange }: FilterStripProps) {
             image={image}
             index={index}
             selected={(filter?.id ?? null) === tile.id}
-            onPress={() => onChange(tile.id ? { id: tile.id, strength: DEFAULT_STRENGTH } : null)}
+            onPick={pick}
           />
         ))}
       </ScrollView>

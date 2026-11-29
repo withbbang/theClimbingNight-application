@@ -10,8 +10,12 @@ export interface Crop {
 export const CENTERED: Crop = { centerX: 0.5, centerY: 0.5, zoom: 1 };
 export const MAX_ZOOM = 4;
 
-/** 확대 1배일 때 원본 안에 들어가는 `ratio`(너비/높이) 비율의 가장 큰 사각형을 zoom으로 나눈 크기. */
-function rectSize(size: Size, ratio: number, zoom: number): Size {
+/**
+ * 확대 1배일 때 원본 안에 들어가는 `ratio`(너비/높이) 비율의 가장 큰 사각형을 zoom으로 나눈 크기.
+ * 편집 화면 미리보기가 UI 스레드에서 같은 식을 쓰도록 worklet으로 둔다.
+ */
+export function rectSize(size: Size, ratio: number, zoom: number): Size {
+  'worklet';
   const base =
     size.width / size.height >= ratio
       ? { width: size.height * ratio, height: size.height }
