@@ -188,7 +188,7 @@ user_blocks     blocker_id, blocked_id, created_at   PK(blocker_id, blocked_id)
 2. **좋아요·댓글·대댓글(댓글 신고·숨김 포함)** — 설계: `2026-11-27-phase2-likes-comments-design.md`.
 3. **프로필(격자·프로필 사진)** — 설계: `2026-11-28-phase2-profile-design.md`.
 4. **영상** — 앱 압축, VAAPI 변환, 재생(`expo-video`), 썸네일. 설계: `2026-11-28-phase2-video-design.md`.
-5. **이미지 편집** — 자르기·필터. 그 전까지 작성 화면은 원본 비율 그대로 올린다.
+5. **이미지 편집** — 자르기·필터. 설계: `2026-11-29-phase2-image-edit-design.md`.
 
 ## 12. 인프라·문서 변경
 

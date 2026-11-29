@@ -51,7 +51,7 @@
 작성 화면 ─[사진·영상 고르기]─▶ (영상은 지금처럼 바로 압축)
    │                              │ 사진이 하나라도 있으면
    │                              ▼
-   │                         편집 화면 (/posts/new/edit, 모달)
+   │                         편집 화면 (전체 화면 Modal)
    │                           고른 사진 중 첫 새 사진부터
    │                              │ [완료]
    │◀── 처리(자르기·줄이기·필터·JPEG) 진행률 표시 ──┘
@@ -59,6 +59,7 @@
    └─[사진 썸네일 누르기]─▶ 편집 화면 (그 사진부터)
 ```
 
+- 편집 화면은 라우트가 아니라 작성 화면 위에 띄우는 전체 화면 `Modal`(`components/feed/PhotoEditor.tsx`)이다. 작성 화면이 그대로 마운트되어 있어 영상 압축·초안 상태가 끊기지 않고, 결과를 콜백으로 돌려받는다.
 - 사진과 영상을 섞어 고르면 고르는 창이 닫히자마자 편집 화면을 연다. 영상 압축은 지금처럼 고른 순서대로 작성 화면(편집 화면 아래)에서 계속 돌고, 진행률은 작성 화면으로 돌아오면 보인다. 편집 화면에는 사진만 나오고 "2/5" 같은 번호도 사진만 센다. "원본" 비율과 첫 장이 영상인지는 고른 직후 원본 크기로 바로 정한다. 영상 압축이 실패해 빠지면서 첫 장이 바뀌면 위 첫 장 변경 규칙을 따른다 (제안).
 - 처리(편집 [완료] 뒤나 [올리기] 직전) 중에는 지금 준비 중일 때처럼 고르기·빼기·편집 진입·올리기를 모두 막는다 (제안).
 - 고른 직후에는 사진을 처리하지 않고 원본 `uri`와 크기만 잡아 둔다. 처리는 편집 화면 [완료] 때 바뀐 사진만 한다 (제안). 처리 전 썸네일은 원본을 가운데 기준 비율로 보여 준다.
@@ -100,15 +101,15 @@
 - `@shopify/react-native-skia`의 4×5 색 행렬(`ColorMatrix`)로 미리보기와 저장을 같은 행렬로 한다. 미리보기와 결과가 달라지지 않는 근거가 이것이다.
 - 강도: 단위 행렬과 필터 행렬을 강도 비율로 선형 보간한 행렬을 쓴다. 보간은 순수 함수로 두고 테스트한다.
 - 미리보기는 편집 화면 진입 때 사진마다 긴 변 1080px 정도로 줄인 판을 `expo-image-manipulator`로 만들어 Skia 이미지로 쓴다. 필터 줄 썸네일은 그보다 작은 판 하나를 필터 수만큼 그린다.
-- Skia·Expo SDK 58 호환은 `pnpm expo install @shopify/react-native-skia`가 고르는 버전으로 맞춘다. 네이티브 의존성이라 development build를 다시 만든다. jest에서는 Skia를 목으로 둔다.
+- Skia·Expo SDK 58 호환은 `pnpm expo install @shopify/react-native-skia`가 고른 버전(2.14.0)으로 맞췄다. 네이티브 의존성이라 development build를 다시 만든다. jest에서는 Skia를 목으로 둔다.
 
 ## 7. 처리(저장)
 
 한 장씩 차례로 한다(동시에 여러 장 디코딩하지 않음).
 
 1. `ImageManipulator.manipulate(원본)`: 자르기 사각형(원본 좌표)으로 `crop` → 긴 변 2048px로 `resize`(작으면 키우지 않음). 방향(EXIF)은 네이티브가 맞추므로 자르기 좌표는 방향을 맞춘 뒤 크기 기준이다.
-2. 필터가 없으면 지금 `preparePhoto`처럼 JPEG 0.85로 저장(15MB 넘으면 0.7).
-3. 필터가 있으면 1의 결과를 Skia 오프스크린 표면에 색 행렬로 그려 JPEG로 인코딩해 임시 파일로 쓴다. 품질·15MB 재시도 규칙은 2와 같다.
+2. 필터가 없으면 예전 `preparePhoto`처럼 JPEG 0.85로 저장(15MB 넘으면 0.7). `preparePhoto`는 `prepareEditedPhoto`로 바뀌었다.
+3. 필터가 있으면 1의 결과를 Skia 오프스크린 표면에 색 행렬로 그려 JPEG로 인코딩해 임시 파일로 쓴다(`lib/apply-filter.ts`). GPU 표면을 못 만드는 기기에서는 CPU 표면으로 그린다. 품질·15MB 재시도 규칙은 2와 같다.
 4. 결과는 지금 `PreparedPhoto`(uri·width·height·byteSize·contentType) 그대로. 업로드(`upload-media`)는 바꾸지 않는다.
 5. 메타데이터: 지금처럼 다시 인코딩한 JPEG라 원본 EXIF·GPS가 남지 않는다. 워커도 지금처럼 다시 지운다.
 
@@ -138,9 +139,14 @@ interface PhotoDraft {
 
 ## 10. 바뀌는 곳
 
-- `apps/mobile`: 편집 화면(`app/posts/new/edit.tsx` 또는 같은 뜻의 경로), 자르기·필터 컴포넌트, `lib/upload-photos.ts`(자르기·필터 처리 추가), `app/posts/new.tsx`(상태 모델·편집 진입), `MediaPickerStrip`(사진 누르면 편집), 필터 정의 파일, 테스트.
-- 의존성: `@shopify/react-native-skia` 추가.
-- 문서: 피드 설계 11장 5번에 이 문서 연결, `architecture.md` 432줄 "이미지 편집기" 라이브러리 선택 반영, 필요하면 `.claude/rules/mobile.md`.
+- `apps/mobile`:
+  - 편집 화면: `components/feed/PhotoEditor.tsx`(전체 화면 Modal) · `CropFrame.tsx`(자르기 틀·제스처) · `FilterStrip.tsx`(필터 줄)
+  - 작성 화면: `app/posts/new.tsx`는 표시만, 상태·편집 진입·처리 순서는 `hooks/use-post-draft.ts`, 초안 규칙(비율·첫 장 변경·처리 필요 여부)은 `lib/post-draft.ts`의 순수 함수
+  - 자르기 계산 `lib/photo-crop.ts`, 비율 `lib/media-ratio.ts`, 필터 정의·행렬 `lib/photo-filters.ts`(`filterMatrix`를 미리보기 `<ColorMatrix>`와 저장이 같이 씀)
+  - 처리: `lib/upload-photos.ts`(`loadPhotoDraft` 미리보기 판, `prepareEditedPhoto` 자르기·줄이기·저장), `lib/apply-filter.ts`(Skia 색 행렬, CPU 표면 대체)
+  - `MediaPickerStrip`(사진 누르면 편집), 테스트
+- 의존성: `@shopify/react-native-skia` 2.14.0.
+- 문서: 피드 설계 11장 5번에 이 문서 연결, `architecture.md` 14장 "이미지 편집기" 라이브러리 선택 반영, `.claude/rules/mobile.md`(필터 행렬 한 곳).
 - `apps/api`·`apps/web`·`deploy/`: 없음.
 
 ## 11. 고려한 방식
@@ -170,5 +176,5 @@ interface PhotoDraft {
 
 - 필터 개수·이름·색 행렬 값(벽 사진에 어울리게). 이름은 한국어.
 - 미리보기 판 크기, 확대 최대 배율, 스프링 값.
-- 편집 화면 경로 이름과 모달 표시 방식.
+- 편집 화면 표시 방식 → 라우트 대신 작성 화면 위 전체 화면 `Modal`로 정했다(4장).
 - 화면 세부 디자인·애니메이션.
