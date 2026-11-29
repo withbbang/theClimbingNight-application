@@ -1,13 +1,22 @@
 import { ImageManipulator } from 'expo-image-manipulator';
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { preparePhoto } from '@/lib/upload-photos';
+import { applyFilter } from '@/lib/apply-filter';
+import { CENTERED, cropRect } from '@/lib/photo-crop';
+import { FILTERS, filterMatrix } from '@/lib/photo-filters';
+import { loadPhotoDraft, prepareEditedPhoto, preparePhoto } from '@/lib/upload-photos';
 
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
   ImageManipulator: { manipulate: jest.fn() },
 }));
 
+jest.mock('@/lib/apply-filter', () => ({ applyFilter: jest.fn() }));
+jest.mock('expo-file-system', () => ({
+  File: jest.fn().mockImplementation((uri: string) => ({ uri, delete: jest.fn() })),
+}));
+
+const apply = applyFilter as jest.Mock;
 const manipulate = ImageManipulator.manipulate as jest.Mock;
 
 /** 저장한 파일의 크기. fetch(file://…)로 읽는다. */
@@ -51,6 +60,7 @@ function mockFetch() {
 beforeEach(() => {
   fileSizes = {};
   manipulate.mockReset();
+  apply.mockReset();
 });
 
 describe('preparePhoto', () => {
@@ -134,5 +144,224 @@ describe('preparePhoto', () => {
     );
     const image = await manipulate.mock.results[0].value.renderAsync();
     expect(image.saveAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+interface EditorRecord {
+  /** 디코딩 컨텍스트가 받은 옵션. */
+  decodeOptions: { maxWidth: number; maxHeight: number } | undefined;
+  crop: jest.Mock;
+  resize: jest.Mock;
+  decoded: { width: number; height: number; release: jest.Mock };
+  /** 자른 결과 판. */
+  edited: { width: number; height: number; release: jest.Mock; saveAsync: jest.Mock };
+  contexts: { release: jest.Mock }[];
+}
+
+/**
+ * 편집 흐름용 가짜. 문자열 소스는 4096 안으로 디코딩하고, ImageRef 소스는 crop·resize를 기록해 크기에 반영한다.
+ * `saveAsync`는 `savedSizes` 순서대로 파일 크기를 정한다.
+ */
+function fakeEditor(
+  original: { width: number; height: number },
+  savedSizes: number[],
+  failSave = false,
+): EditorRecord {
+  const record = { crop: jest.fn(), resize: jest.fn(), contexts: [] } as unknown as EditorRecord;
+  manipulate.mockImplementation((source: unknown, options?: { maxWidth: number; maxHeight: number }) => {
+    const context = { release: jest.fn() } as Record<string, unknown>;
+    record.contexts.push(context as { release: jest.Mock });
+    if (typeof source === 'string') {
+      record.decodeOptions = options;
+      const scale = Math.min(1, (options?.maxWidth ?? Infinity) / original.width);
+      const decoded = {
+        width: Math.round(original.width * scale),
+        height: Math.round(original.height * scale),
+        release: jest.fn(),
+      };
+      record.decoded = decoded;
+      context.renderAsync = jest.fn(async () => decoded);
+      return context;
+    }
+    let size = { width: record.decoded.width, height: record.decoded.height };
+    context.crop = jest.fn((rect: { width: number; height: number }) => {
+      record.crop(rect);
+      size = { width: rect.width, height: rect.height };
+      return context;
+    });
+    context.resize = jest.fn((target: { width?: number; height?: number }) => {
+      record.resize(target);
+      const scale = target.width ? target.width / size.width : (target.height as number) / size.height;
+      size = { width: Math.round(size.width * scale), height: Math.round(size.height * scale) };
+      return context;
+    });
+    context.renderAsync = jest.fn(async () => {
+      let saves = 0;
+      record.edited = {
+        ...size,
+        release: jest.fn(),
+        saveAsync: jest.fn(async () => {
+          if (failSave) throw new Error('save failed');
+          const uri = `file:///cache/edited-${saves}.jpg`;
+          fileSizes[uri] = savedSizes[saves];
+          saves += 1;
+          return { uri, ...size };
+        }),
+      };
+      return record.edited;
+    });
+    return context;
+  });
+  return record;
+}
+
+const SOURCE = { uri: 'file:///picked/a.heic', previewUri: 'file:///cache/preview.jpg', width: 1080, height: 720 };
+
+describe('prepareEditedPhoto', () => {
+  it('crops in decoded pixels and resizes to 2048 on the long side', async () => {
+    // given: 6000x4000 원본은 4096으로 디코딩돼 4096x2731이 된다.
+    mockFetch();
+    const editor = fakeEditor({ width: 6000, height: 4000 }, [2_000_000]);
+
+    // when
+    const prepared = await prepareEditedPhoto(SOURCE, 1, CENTERED, null);
+
+    // then
+    expect(editor.decodeOptions).toEqual({ maxWidth: 4096, maxHeight: 4096 });
+    const rect = cropRect({ width: 4096, height: 2731 }, 1, CENTERED);
+    expect(editor.crop).toHaveBeenCalledWith(rect);
+    expect(editor.resize).toHaveBeenCalledWith({ width: 2048 });
+    expect([prepared.width, prepared.height]).toEqual([2048, 2048]);
+  });
+
+  it('does not upscale a crop smaller than 2048', async () => {
+    // given: 300x200 원본을 4배 확대해 자른다.
+    mockFetch();
+    const editor = fakeEditor({ width: 300, height: 200 }, [10_000]);
+
+    // when
+    await prepareEditedPhoto(SOURCE, 1.5, { centerX: 0.5, centerY: 0.5, zoom: 4 }, null);
+
+    // then
+    expect(editor.crop).toHaveBeenCalledTimes(1);
+    expect(editor.resize).not.toHaveBeenCalled();
+  });
+
+  it('saves without Skia when there is no filter or strength is 0', async () => {
+    // given
+    mockFetch();
+    for (const filter of [null, { id: FILTERS[0].id, strength: 0 }]) {
+      const editor = fakeEditor({ width: 2000, height: 1000 }, [1_234_567]);
+
+      // when
+      const prepared = await prepareEditedPhoto(SOURCE, 2, CENTERED, filter);
+
+      // then
+      expect(apply).not.toHaveBeenCalled();
+      expect(editor.edited.saveAsync).toHaveBeenCalledWith({ compress: 0.85, format: 'jpeg' });
+      expect(prepared.byteSize).toBe(1_234_567);
+    }
+  });
+
+  it('runs the filter on the cropped image and returns its size and bytes', async () => {
+    // given
+    mockFetch();
+    const editor = fakeEditor({ width: 2000, height: 1000 }, [9_999]);
+    const choice = { id: FILTERS[0].id, strength: 60 };
+    apply.mockImplementation(async () => {
+      fileSizes['file:///cache/filtered.jpg'] = 777_000;
+      return { uri: 'file:///cache/filtered.jpg', width: 1000, height: 500 };
+    });
+
+    // when
+    const prepared = await prepareEditedPhoto(SOURCE, 2, CENTERED, choice);
+
+    // then: 중간 JPEG는 무손실에 가깝게(1) 저장하고, 필터는 그 파일에 건다.
+    expect(editor.edited.saveAsync).toHaveBeenCalledWith({ compress: 1, format: 'jpeg' });
+    expect(apply).toHaveBeenCalledWith('file:///cache/edited-0.jpg', filterMatrix(choice), 85);
+    expect(prepared).toEqual({
+      kind: 'photo',
+      uri: 'file:///cache/filtered.jpg',
+      width: 1000,
+      height: 500,
+      byteSize: 777_000,
+      contentType: 'image/jpeg',
+    });
+  });
+
+  it('retries the filtered photo at 0.7 when it is over 15MB', async () => {
+    // given
+    mockFetch();
+    fakeEditor({ width: 2000, height: 1000 }, [9_999]);
+    let calls = 0;
+    apply.mockImplementation(async () => {
+      const uri = `file:///cache/filtered-${calls}.jpg`;
+      fileSizes[uri] = calls === 0 ? 15_728_641 : 15_728_640;
+      calls += 1;
+      return { uri, width: 1000, height: 500 };
+    });
+
+    // when
+    const prepared = await prepareEditedPhoto(SOURCE, 2, CENTERED, { id: FILTERS[0].id, strength: 100 });
+
+    // then
+    expect(apply.mock.calls.map((call) => call[2])).toEqual([85, 70]);
+    expect(prepared.uri).toBe('file:///cache/filtered-1.jpg');
+  });
+
+  it('throws when the decoded image has no size', async () => {
+    // given
+    mockFetch();
+    fakeEditor({ width: 0, height: 0 }, [1]);
+
+    // when / then
+    await expect(prepareEditedPhoto(SOURCE, 1, CENTERED, null)).rejects.toThrow(
+      '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
+    );
+  });
+
+  it('releases every native image even when saving fails', async () => {
+    // given
+    mockFetch();
+    const editor = fakeEditor({ width: 2000, height: 1000 }, [1], true);
+
+    // when
+    await expect(prepareEditedPhoto(SOURCE, 2, CENTERED, null)).rejects.toThrow('save failed');
+
+    // then
+    expect(editor.decoded.release).toHaveBeenCalled();
+    expect(editor.edited.release).toHaveBeenCalled();
+    for (const context of editor.contexts) expect(context.release).toHaveBeenCalled();
+  });
+});
+
+describe('loadPhotoDraft', () => {
+  it('builds a 1080 preview with the oriented size', async () => {
+    // given: 4032x3024 사진은 미리보기 판이 1080x810이다.
+    mockFetch();
+    fakeManipulator({ width: 4032, height: 3024 }, [300_000]);
+
+    // when
+    const draft = await loadPhotoDraft(asset(4032, 3024));
+
+    // then
+    expect(manipulate).toHaveBeenCalledWith('file:///picked/a.heic', { maxWidth: 1080, maxHeight: 1080 });
+    expect(draft).toEqual({
+      uri: 'file:///picked/a.heic',
+      previewUri: 'file:///cache/saved-0.jpg',
+      width: 1080,
+      height: 810,
+    });
+  });
+
+  it('fails when the preview file is empty', async () => {
+    // given
+    mockFetch();
+    fakeManipulator({ width: 4032, height: 3024 }, [0]);
+
+    // when / then
+    await expect(loadPhotoDraft(asset(4032, 3024))).rejects.toThrow(
+      '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
+    );
   });
 });
