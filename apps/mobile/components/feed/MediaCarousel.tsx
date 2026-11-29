@@ -22,12 +22,10 @@ import { HeartBurst } from '@/components/feed/HeartBurst';
 import { VideoSlide } from '@/components/feed/VideoSlide';
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/hooks/use-theme';
+import { mediaRatio } from '@/lib/media-ratio';
 import { spokenDuration } from '@/lib/video-duration';
 import type { PostMediaResponse } from '@/types/api/post';
 
-/** 세로 1:1.25부터 가로 1.91:1까지. 벗어나면 잘라서 보여 준다. */
-const MIN_RATIO = 0.8;
-const MAX_RATIO = 1.91;
 const DOT = 6;
 /**
  * 한 번 탭으로 볼 손가락 이동 한계. Android에서 영상 장을 빠르게 튕겨 스크롤하면 목록이 탭을 취소하지 못해
@@ -35,13 +33,6 @@ const DOT = 6;
  * 두 번 탭이 실패하고 한 번 탭(상세 열기)이 이긴다.
  */
 const TAP_SLOP = 10;
-
-export function mediaRatio(first: PostMediaResponse | undefined): number {
-  if (!first || first.width <= 0 || first.height <= 0) {
-    return 1;
-  }
-  return Math.min(MAX_RATIO, Math.max(MIN_RATIO, first.width / first.height));
-}
 
 interface SlideProps {
   item: PostMediaResponse;

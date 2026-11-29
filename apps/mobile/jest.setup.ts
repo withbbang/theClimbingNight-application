@@ -57,3 +57,17 @@ jest.mock('expo-network', () => {
     addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
   };
 });
+
+// Skia의 jest 설정은 CanvasKit wasm을 불러와 무겁다. 네이티브 캔버스가 없는 테스트 기본값이다.
+jest.mock('@shopify/react-native-skia', () => {
+  const { View } = require('react-native');
+  return {
+    Canvas: View,
+    Image: () => null,
+    ColorMatrix: () => null,
+    Group: View,
+    Skia: {},
+    useImage: jest.fn(() => null),
+    ImageFormat: { JPEG: 3, PNG: 4 },
+  };
+});
