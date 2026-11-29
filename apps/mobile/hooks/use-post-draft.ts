@@ -8,7 +8,7 @@ import { Video } from 'react-native-compressor';
 import { useBackgrounded } from '@/hooks/use-backgrounded';
 import { useLeft } from '@/hooks/use-left';
 import { keepWorking } from '@/lib/keep-working';
-import type { RatioChoice } from '@/lib/media-ratio';
+import { resolveRatio, type RatioChoice } from '@/lib/media-ratio';
 import { CENTERED, type Size } from '@/lib/photo-crop';
 import {
   addItem,
@@ -61,8 +61,6 @@ export interface EditorSession {
   firstIsVideo: boolean;
   firstSize: Size | undefined;
   startId: string;
-  /** 편집 화면이 보여 준 비율값. [완료] 때 첫 장이 바뀌었는지 비교한다. */
-  ratioValue: number;
 }
 
 const EMPTY: PostDraft = { items: [], ratio: 'original' };
@@ -123,6 +121,7 @@ export function usePostDraft(onChange: () => void) {
   const sending = useRef(false);
   const preparing = useRef(false);
   const processWanted = useRef(false);
+  const submitting = useRef(false);
   const ids = useRef(0);
 
   useEffect(
@@ -201,7 +200,6 @@ export function usePostDraft(onChange: () => void) {
       firstIsVideo: firstIsVideo(now),
       firstSize: firstSize(now),
       startId: id,
-      ratioValue: draftRatio(now),
     });
     setEditorVisible(true);
     setNotice(false);
@@ -395,9 +393,11 @@ export function usePostDraft(onChange: () => void) {
     } finally {
       preparing.current = false;
     }
-    if (!left.current && processWanted.current) {
+    const wanted = processWanted.current;
+    processWanted.current = false;
+    // 앱을 떠나서 멈췄으면 이어서 처리하지 않는다. 다음 [완료]나 [올리기] 때 처리한다.
+    if (!left.current && wanted && result !== INTERRUPTED) {
       // 준비하는 사이 편집을 마쳤다. 이제 처리한다.
-      processWanted.current = false;
       const processed = await processPending();
       result ??= processed;
     }
@@ -428,7 +428,8 @@ export function usePostDraft(onChange: () => void) {
     }
     setEditorVisible(false);
     setNotice(false);
-    apply(applyEditorResult(current.current, photos, ratio, editor.ratioValue));
+    // 편집 화면이 마지막에 보여 준 비율값(안에서 비율을 바꿨으면 바꾼 값)과 지금 첫 장 기준 값을 비교한다.
+    apply(applyEditorResult(current.current, photos, ratio, resolveRatio(ratio, editor.firstSize)));
     if (preparing.current) {
       // 영상을 줄이는 중이다. 끝나면 이어서 처리한다.
       processWanted.current = true;
@@ -443,6 +444,19 @@ export function usePostDraft(onChange: () => void) {
 
   /** 남은 사진을 처리하고 `send`로 올린다. `send`가 값을 돌려주면 다 올린 것이다. */
   async function submit<T>(send: (media: PreparedMedia[]) => Promise<T | undefined>) {
+    // 빠르게 두 번 누르면 다시 그려지기 전에 처리 루프가 둘 생긴다.
+    if (submitting.current) {
+      return undefined;
+    }
+    submitting.current = true;
+    try {
+      return await processAndSend(send);
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function processAndSend<T>(send: (media: PreparedMedia[]) => Promise<T | undefined>) {
     if (needsProcessing(current.current).length > 0) {
       setMessage(null);
       const result = await processPending();

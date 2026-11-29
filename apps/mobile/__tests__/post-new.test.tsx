@@ -10,7 +10,9 @@ import { Video } from 'react-native-compressor';
 
 import { checkVideoAsset, prepareVideo, type PreparedVideo } from '@/lib/prepare-video';
 import { uploadMedia } from '@/lib/upload-media';
+import type { PhotoEditorProps } from '@/components/feed/PhotoEditor';
 import { CENTERED } from '@/lib/photo-crop';
+import type { PhotoDraft } from '@/lib/post-draft';
 import {
   PhotoError,
   loadPhotoDraft,
@@ -42,6 +44,18 @@ jest.mock('@/lib/upload-photos', () => ({
   prepareEditedPhoto: jest.fn(),
 }));
 jest.mock('@/lib/upload-media', () => ({ uploadMedia: jest.fn() }));
+// 자르기 제스처는 화면 테스트에서 움직일 수 없으니, 편집 화면이 받은 props를 기억해 결과를 직접 넘긴다.
+let mockEditorProps: PhotoEditorProps | null = null;
+jest.mock('@/components/feed/PhotoEditor', () => {
+  const { createElement } = jest.requireActual('react');
+  const actual = jest.requireActual('@/components/feed/PhotoEditor');
+  return {
+    PhotoEditor: (props: PhotoEditorProps) => {
+      mockEditorProps = props;
+      return createElement(actual.PhotoEditor, props);
+    },
+  };
+});
 jest.mock('@/lib/prepare-video', () => ({
   ...jest.requireActual('@/lib/prepare-video'),
   checkVideoAsset: jest.fn(),
@@ -1007,6 +1021,81 @@ describe('photo editing', () => {
       CENTERED,
       null,
     ]);
+  });
+
+  it('keeps my crops when I switch from 1:1 to 원본 inside the editor', async () => {
+    // given: 1:1로 편집을 마친 뒤 사진을 눌러 다시 연다.
+    mockServer({});
+    pickMedia('p');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await act(async () => fireEvent.press(screen.getByRole('tab', { name: '1:1' })));
+    await done();
+    await press('1번째 사진');
+    const editor = mockEditorProps as PhotoEditorProps;
+    const moved = { centerX: 0.4, centerY: 0.5, zoom: 2 };
+
+    // when: 편집 화면에서 원본으로 바꾸고 자르기를 옮긴 뒤 완료한다(제스처 대신 편집 결과를 직접 넘긴다).
+    await act(async () =>
+      editor.onDone(
+        editor.photos.map((photo: PhotoDraft) => ({ ...photo, crop: moved })),
+        'original',
+      ),
+    );
+    await flush();
+
+    // then: 첫 장은 그대로이니 옮긴 자르기로 처리하고 안내하지 않는다.
+    expect(jest.mocked(prepareEditedPhoto).mock.calls.at(-1)?.slice(1)).toEqual([
+      LANDSCAPE,
+      moved,
+      null,
+    ]);
+    expect(screen.queryByText(RESET_NOTICE)).toBeNull();
+  });
+
+  it('processes once when I tap 올리기 twice quickly', async () => {
+    // given: 처리하지 않은 사진 하나, 처리가 오래 걸린다.
+    mockServer({});
+    pickMedia('p');
+    jest
+      .mocked(prepareEditedPhoto)
+      .mockImplementationOnce(() => new Promise<PreparedPhoto>(() => {}));
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await press('편집 취소');
+
+    // when: 다시 그려지기 전에 두 번 누른다.
+    const send = screen.getByRole('button', { name: '올리기' });
+    await act(async () => {
+      fireEvent.press(send);
+      fireEvent.press(send);
+    });
+    await flush();
+
+    // then
+    expect(prepareEditedPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not process after the preparation stopped because I left the app', async () => {
+    // given: 영상을 줄이는 중에 편집을 마쳤다.
+    appState().mockClear();
+    mockServer({});
+    pickMedia('pv');
+    const video = deferred<PreparedVideo>();
+    jest.mocked(prepareVideo).mockImplementationOnce(() => video.promise);
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await done();
+
+    // when: 앱을 떠났다 돌아오니 압축이 실패해 있다.
+    await leaveAndReturn();
+    await act(async () => video.reject(new VideoError(VIDEO_FAILED)));
+    await flush();
+
+    // then: 다시 고르게 하고, 사진 처리는 다음 [완료]나 [올리기]로 미룬다.
+    expect(screen.getByText('올리기가 중단됐어요. 다시 올려 주세요.')).toBeOnTheScreen();
+    expect(prepareEditedPhoto).not.toHaveBeenCalled();
+    expect(upload()).toBeEnabled();
   });
 
   it('leaves out a photo that fails to process and says so', async () => {
