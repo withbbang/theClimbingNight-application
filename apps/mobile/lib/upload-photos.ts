@@ -51,6 +51,15 @@ const PREVIEW_LONG_SIDE = 1080;
 
 type SavedImage = { uri: string; width: number; height: number };
 
+/** 캐시 파일을 지운다. 지우지 못해도 시스템이 정리하니 무시한다. */
+function deleteQuietly(uri: string) {
+  try {
+    new File(uri).delete();
+  } catch {
+    // 무시
+  }
+}
+
 /**
  * 0.85로 저장하고 15MB를 넘으면 0.7로 한 번 더 저장한다. 빈 파일이면 바로 멈춘다.
  * `save`는 품질(0~1)을 받아 파일을 만든다.
@@ -63,16 +72,19 @@ async function saveUnderLimit(save: (quality: number) => Promise<SavedImage>): P
       // 크기 문제가 아니므로 다시 저장해도 소용없다.
       throw new PhotoError(LOAD_FAILED);
     }
-    if (byteSize <= MAX_PHOTO_BYTES) {
-      return {
-        kind: 'photo',
-        uri: saved.uri,
-        width: saved.width,
-        height: saved.height,
-        byteSize,
-        contentType: 'image/jpeg',
-      };
+    if (byteSize > MAX_PHOTO_BYTES) {
+      // 다시 저장할 것이므로 한도를 넘은 파일은 지운다.
+      deleteQuietly(saved.uri);
+      continue;
     }
+    return {
+      kind: 'photo',
+      uri: saved.uri,
+      width: saved.width,
+      height: saved.height,
+      byteSize,
+      contentType: 'image/jpeg',
+    };
   }
   throw new PhotoError('사진이 너무 커서 올릴 수 없어요. 다른 사진을 골라 주세요.');
 }
@@ -151,8 +163,9 @@ export async function prepareEditedPhoto(
     if (decoded.width <= 0 || decoded.height <= 0) throw new PhotoError(LOAD_FAILED);
 
     const rect = cropRect({ width: decoded.width, height: decoded.height }, ratio, crop);
-    const cropContext = ImageManipulator.manipulate(decoded).crop(rect);
+    const cropContext = ImageManipulator.manipulate(decoded);
     releasables.push(cropContext);
+    cropContext.crop(rect);
     const longSide = Math.max(rect.width, rect.height);
     if (longSide > MAX_LONG_SIDE) {
       // 작게 자른 사진은 키우지 않는다.
@@ -170,13 +183,7 @@ export async function prepareEditedPhoto(
     return await saveUnderLimit((compress) => applyFilter(intermediate.uri, matrix, Math.round(compress * 100)));
   } finally {
     for (const item of releasables) item.release();
-    if (intermediateUri) {
-      try {
-        new File(intermediateUri).delete();
-      } catch {
-        // 캐시 파일이라 지우지 못해도 시스템이 정리한다.
-      }
-    }
+    if (intermediateUri) deleteQuietly(intermediateUri);
   }
 }
 

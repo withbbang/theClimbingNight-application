@@ -19,7 +19,8 @@ export async function applyFilter(
   }
   const width = image.width();
   const height = image.height();
-  const surface = Skia.Surface.MakeOffscreen(width, height);
+  // GPU 표면을 못 만드는 기기는 CPU 표면으로 대신한다.
+  const surface = Skia.Surface.MakeOffscreen(width, height) ?? Skia.Surface.Make(width, height);
   const paint = Skia.Paint();
   const colorFilter = Skia.ColorFilter.MakeMatrix(matrix);
   let filtered: SkImage | null = null;
@@ -30,6 +31,7 @@ export async function applyFilter(
     surface.flush();
     filtered = surface.makeImageSnapshot();
     const bytes = filtered.encodeToBytes(ImageFormat.JPEG, quality);
+    if (!bytes || bytes.length === 0) throw new Error('Skia JPEG 인코딩 실패');
     const file = new File(Paths.cache, `filtered-${Date.now()}-${Math.round(Math.random() * 1e6)}.jpg`);
     await file.write(bytes);
     return { uri: file.uri, width, height };

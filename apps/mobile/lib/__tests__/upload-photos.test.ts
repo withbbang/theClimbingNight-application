@@ -12,8 +12,14 @@ jest.mock('expo-image-manipulator', () => ({
 }));
 
 jest.mock('@/lib/apply-filter', () => ({ applyFilter: jest.fn() }));
+const mockDeleted: string[] = [];
 jest.mock('expo-file-system', () => ({
-  File: jest.fn().mockImplementation((uri: string) => ({ uri, delete: jest.fn() })),
+  File: jest.fn().mockImplementation((uri: string) => ({
+    uri,
+    delete: () => {
+      mockDeleted.push(uri);
+    },
+  })),
 }));
 
 const apply = applyFilter as jest.Mock;
@@ -61,6 +67,7 @@ beforeEach(() => {
   fileSizes = {};
   manipulate.mockReset();
   apply.mockReset();
+  mockDeleted.length = 0;
 });
 
 describe('preparePhoto', () => {
@@ -307,6 +314,36 @@ describe('prepareEditedPhoto', () => {
     // then
     expect(apply.mock.calls.map((call) => call[2])).toEqual([85, 70]);
     expect(prepared.uri).toBe('file:///cache/filtered-1.jpg');
+  });
+
+  it('deletes the oversized file before saving again at 0.7', async () => {
+    // given
+    mockFetch();
+    fakeManipulator({ width: 2048, height: 2048 }, [15_728_641, 1_000]);
+
+    // when
+    await preparePhoto(asset(2048, 2048));
+
+    // then
+    expect(mockDeleted).toEqual(['file:///cache/saved-0.jpg']);
+  });
+
+  it('deletes the intermediate JPEG and releases images when the filter fails', async () => {
+    // given
+    mockFetch();
+    const editor = fakeEditor({ width: 2000, height: 1000 }, [9_999]);
+    apply.mockRejectedValue(new Error('skia failed'));
+
+    // when
+    await expect(
+      prepareEditedPhoto(SOURCE, 2, CENTERED, { id: FILTERS[0].id, strength: 100 }),
+    ).rejects.toThrow('skia failed');
+
+    // then
+    expect(mockDeleted).toEqual(['file:///cache/edited-0.jpg']);
+    expect(editor.decoded.release).toHaveBeenCalled();
+    expect(editor.edited.release).toHaveBeenCalled();
+    for (const context of editor.contexts) expect(context.release).toHaveBeenCalled();
   });
 
   it('throws when the decoded image has no size', async () => {
