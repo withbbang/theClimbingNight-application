@@ -23,6 +23,7 @@ paths:
 - 영상 재생(`expo-video`): 화면마다 `useVideoPlayer(null)` 플레이어 하나만 만들고, 재생할 미디어가 바뀔 때 `replaceAsync`로 바꾼다. 카드·장마다 플레이어를 만들지 않는다.
 - 디스크 업로드(`expo-file-system/legacy` `createUploadTask`): `httpMethod: 'PUT'`(기본 POST)·`sessionType: FOREGROUND`(BACKGROUND는 iOS 시뮬레이터에서 앱이 죽음)를 명시한다. iOS 시뮬레이터에서는 바이트 진행률 콜백이 오지 않는다.
 - 사진 필터 색은 `lib/photo-filters.ts`의 `filterMatrix`로만 정한다. 편집 화면 미리보기(`<ColorMatrix>`)와 저장(`lib/apply-filter.ts`)이 같은 행렬을 써야 결과가 같다.
+- 올리는 사진·편집 미리보기 판은 모두 `lib/apply-filter.ts`의 `writeSrgbJpeg`로 프로필 없는 sRGB 값으로 만든다(워커는 ICC를 지우기만 한다). 필터 미리보기 Skia `<Canvas>`는 `colorSpace="srgb"`로 둔다.
 - 이미지 표시는 `expo-image` (캐시·placeholder). 피드 같은 긴 목록은 `FlatList`가 아닌 FlashList를 쓴다.
 - FlashList 안의 `expo-image`에는 `recyclingKey`를 주고 `transition`(크로스페이드)은 기본으로 끈다. 등장 애니메이션은 한 번 나온 항목 id를 기억해, 재활용으로 다시 마운트될 때는 끝 상태에서 시작한다.
 - 내 글을 만들거나 지우는 변경은 `['posts']`와 함께 `['users', 내 id]` 접두 키(프로필·격자)도 무효화한다.

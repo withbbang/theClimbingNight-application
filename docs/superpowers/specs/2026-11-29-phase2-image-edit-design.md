@@ -98,7 +98,7 @@
 
 ## 6. 필터 구현
 
-- `@shopify/react-native-skia`의 4×5 색 행렬(`ColorMatrix`)로 미리보기와 저장을 같은 행렬로 한다. 미리보기와 결과가 달라지지 않는 근거가 이것이다.
+- `@shopify/react-native-skia`의 4×5 색 행렬(`ColorMatrix`)로 미리보기와 저장을 같은 행렬로 한다. 미리보기와 결과가 달라지지 않는 근거는 같은 행렬 + 같은 sRGB 값 + 색 공간 없는 Canvas(`colorSpace="srgb"`)다.
 - 강도: 단위 행렬과 필터 행렬을 강도 비율로 선형 보간한 행렬을 쓴다. 보간은 순수 함수로 두고 테스트한다.
 - 미리보기는 편집 화면 진입 때 사진마다 긴 변 1080px 정도로 줄인 판을 `expo-image-manipulator`로 만들어 Skia 이미지로 쓴다. 필터 줄 썸네일은 그보다 작은 판 하나를 필터 수만큼 그린다.
 - Skia·Expo SDK 58 호환은 `pnpm expo install @shopify/react-native-skia`가 고른 버전(2.14.0)으로 맞췄다. 네이티브 의존성이라 development build를 다시 만든다. jest에서는 Skia를 목으로 둔다.
@@ -108,8 +108,8 @@
 한 장씩 차례로 한다(동시에 여러 장 디코딩하지 않음).
 
 1. `ImageManipulator.manipulate(원본)`: 자르기 사각형(원본 좌표)으로 `crop` → 긴 변 2048px로 `resize`(작으면 키우지 않음). 방향(EXIF)은 네이티브가 맞추므로 자르기 좌표는 방향을 맞춘 뒤 크기 기준이다.
-2. 필터가 없으면 예전 `preparePhoto`처럼 JPEG 0.85로 저장(15MB 넘으면 0.7). `preparePhoto`는 `prepareEditedPhoto`로 바뀌었다.
-3. 필터가 있으면 1의 결과를 Skia 오프스크린 표면에 색 행렬로 그려 JPEG로 인코딩해 임시 파일로 쓴다(`lib/apply-filter.ts`). GPU 표면을 못 만드는 기기에서는 CPU 표면으로 그린다. 품질·15MB 재시도 규칙은 2와 같다.
+2. 자르기·줄이기 결과를 무손실에 가까운 중간 JPEG로 한 번 저장한다(Skia는 파일을 읽는다). 이 뒤 디코딩한 비트맵과 manipulator는 바로 놓는다. `preparePhoto`는 `prepareEditedPhoto`로 바뀌었다.
+3. 중간 JPEG를 `writeSrgbJpeg`(`lib/apply-filter.ts`)로 넘긴다: Display P3 표면에 그려 프로필을 P3 값으로 바꾸고 → P3→sRGB 선형 행렬 → (필터가 있으면) 필터 행렬 → 프로필 없는 JPEG로 인코딩해 임시 파일로 쓴다. 필터가 없어도 이 길을 거치며(필터 없으면 manipulator로 바로 저장하지 않는다) 워커는 ICC를 지우기만 한다. GPU 표면을 못 만드는 기기에서는 CPU 표면으로 그린다. JPEG 0.85, 15MB 넘으면 0.7로 다시 저장한다.
 4. 결과는 지금 `PreparedPhoto`(uri·width·height·byteSize·contentType) 그대로. 업로드(`upload-media`)는 바꾸지 않는다.
 5. 메타데이터: 지금처럼 다시 인코딩한 JPEG라 원본 EXIF·GPS가 남지 않는다. 워커도 지금처럼 다시 지운다.
 
@@ -135,6 +135,7 @@ interface PhotoDraft {
 
 - 원본 전체를 Skia에 올리지 않는다. Skia가 다루는 건 미리보기 판(1080px)과 저장 직전 2048px 판뿐이다.
 - 미리보기 판은 지금 보는 장과 양옆 장만 Skia 이미지로 들고 나머지는 놓는다 (제안).
+- 저장 때는 색 공간 변환용 Display P3 표면이 하나 더 생긴다(2048px 기준 약 16MB). 사진 한 장 처리가 끝날 때마다 `dispose()`한다.
 - 처리는 한 장씩, 끝나면 `release()`.
 
 ## 10. 바뀌는 곳
@@ -143,7 +144,7 @@ interface PhotoDraft {
   - 편집 화면: `components/feed/PhotoEditor.tsx`(전체 화면 Modal) · `CropFrame.tsx`(자르기 틀·제스처) · `FilterStrip.tsx`(필터 줄)
   - 작성 화면: `app/posts/new.tsx`는 표시만, 상태·편집 진입·처리 순서는 `hooks/use-post-draft.ts`, 초안 규칙(비율·첫 장 변경·처리 필요 여부)은 `lib/post-draft.ts`의 순수 함수
   - 자르기 계산 `lib/photo-crop.ts`, 비율 `lib/media-ratio.ts`, 필터 정의·행렬 `lib/photo-filters.ts`(`filterMatrix`를 미리보기 `<ColorMatrix>`와 저장이 같이 씀)
-  - 처리: `lib/upload-photos.ts`(`loadPhotoDraft` 미리보기 판, `prepareEditedPhoto` 자르기·줄이기·저장), `lib/apply-filter.ts`(Skia 색 행렬, CPU 표면 대체)
+  - 처리: `lib/upload-photos.ts`(`loadPhotoDraft` 미리보기 판, `prepareEditedPhoto` 자르기·줄이기·저장), `lib/apply-filter.ts`(`writeSrgbJpeg`: P3 표면 → P3→sRGB → 필터 행렬 → 프로필 없는 JPEG, CPU 표면 대체)
   - `MediaPickerStrip`(사진 누르면 편집), 테스트
 - 의존성: `@shopify/react-native-skia` 2.14.0.
 - 문서: 피드 설계 11장 5번에 이 문서 연결, `architecture.md` 14장 "이미지 편집기" 라이브러리 선택 반영, `.claude/rules/mobile.md`(필터 행렬 한 곳).
@@ -170,6 +171,8 @@ interface PhotoDraft {
 
 - 오래된 Android 기기에서 10장 편집·처리 중 앱이 죽지 않는지
 - 필터 넣은 사진의 피드 색이 편집 화면과 같은지(워커 WebP 변환 뒤)
+- 필터 없는 iPhone 카메라(HEIC, P3) 사진의 피드 색
+- 실기기 P3 화면에서 srgb Canvas 미리보기 색
 - 앱 크기 증가량(Skia)
 
 ## 14. 만드는 사람에게 맡기는 것
