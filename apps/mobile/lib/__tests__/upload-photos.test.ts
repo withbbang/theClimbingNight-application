@@ -1,7 +1,7 @@
 import { ImageManipulator } from 'expo-image-manipulator';
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { applyFilter } from '@/lib/apply-filter';
+import { writeSrgbJpeg } from '@/lib/apply-filter';
 import { CENTERED, cropRect } from '@/lib/photo-crop';
 import { FILTERS, filterMatrix } from '@/lib/photo-filters';
 import { loadPhotoDraft, prepareEditedPhoto } from '@/lib/upload-photos';
@@ -11,7 +11,7 @@ jest.mock('expo-image-manipulator', () => ({
   ImageManipulator: { manipulate: jest.fn() },
 }));
 
-jest.mock('@/lib/apply-filter', () => ({ applyFilter: jest.fn() }));
+jest.mock('@/lib/apply-filter', () => ({ writeSrgbJpeg: jest.fn() }));
 const mockDeleted: string[] = [];
 jest.mock('expo-file-system', () => ({
   File: jest.fn().mockImplementation((uri: string) => ({
@@ -22,7 +22,7 @@ jest.mock('expo-file-system', () => ({
   })),
 }));
 
-const apply = applyFilter as jest.Mock;
+const apply = writeSrgbJpeg as jest.Mock;
 const manipulate = ImageManipulator.manipulate as jest.Mock;
 
 /** 저장한 파일의 크기. fetch(file://…)로 읽는다. */
@@ -47,6 +47,7 @@ function fakeManipulator(source: { width: number; height: number }, savedSizes: 
           return { uri, width, height };
         }),
       };
+      fakeSrgb(savedSizes, () => ({ width, height }));
       return { renderAsync: jest.fn(async () => image), release: jest.fn() };
     },
   );
@@ -61,6 +62,17 @@ function mockFetch() {
   globalThis.fetch = jest.fn(async (url: string) =>
     new Response(new Uint8Array(fileSizes[url] ?? 3)),
   ) as unknown as typeof fetch;
+}
+
+/** Skia(sRGB 변환·필터)가 쓰는 파일. `sizes` 순서대로 파일 크기를 정하고 입력과 같은 크기를 돌려준다. */
+function fakeSrgb(sizes: number[], size: () => { width: number; height: number }) {
+  let calls = 0;
+  apply.mockImplementation(async () => {
+    const uri = `file:///cache/srgb-${calls}.jpg`;
+    fileSizes[uri] = sizes[calls];
+    calls += 1;
+    return { uri, ...size() };
+  });
 }
 
 beforeEach(() => {
@@ -83,7 +95,7 @@ interface EditorRecord {
 
 /**
  * 편집 흐름용 가짜. 문자열 소스는 4096 안으로 디코딩하고, ImageRef 소스는 crop·resize를 기록해 크기에 반영한다.
- * `saveAsync`는 `savedSizes` 순서대로 파일 크기를 정한다.
+ * 중간 JPEG는 `saveAsync`로 한 번 저장하고, `savedSizes`는 Skia가 쓰는 결과 파일 크기를 순서대로 정한다.
  */
 function fakeEditor(
   original: { width: number; height: number },
@@ -126,7 +138,6 @@ function fakeEditor(
         saveAsync: jest.fn(async () => {
           if (failSave) throw new Error('save failed');
           const uri = `file:///cache/edited-${saves}.jpg`;
-          fileSizes[uri] = savedSizes[saves];
           saves += 1;
           return { uri, ...size };
         }),
@@ -135,6 +146,7 @@ function fakeEditor(
     });
     return context;
   });
+  fakeSrgb(savedSizes, () => ({ width: record.edited.width, height: record.edited.height }));
   return record;
 }
 
@@ -170,18 +182,19 @@ describe('prepareEditedPhoto', () => {
     expect(editor.resize).not.toHaveBeenCalled();
   });
 
-  it('saves without Skia when there is no filter or strength is 0', async () => {
+  it('still converts to sRGB without a matrix when there is no filter or strength is 0', async () => {
     // given
     mockFetch();
     for (const filter of [null, { id: FILTERS[0].id, strength: 0 }]) {
+      apply.mockReset();
       const editor = fakeEditor({ width: 2000, height: 1000 }, [1_234_567]);
 
       // when
       const prepared = await prepareEditedPhoto(SOURCE, 2, CENTERED, filter);
 
-      // then
-      expect(apply).not.toHaveBeenCalled();
-      expect(editor.edited.saveAsync).toHaveBeenCalledWith({ compress: 0.85, format: 'jpeg' });
+      // then: 워커는 프로필을 지우기만 하므로 넓은 색역 사진도 sRGB 값으로 바꿔 올린다.
+      expect(editor.edited.saveAsync).toHaveBeenCalledWith({ compress: 1, format: 'jpeg' });
+      expect(apply).toHaveBeenCalledWith('file:///cache/edited-0.jpg', null, 85);
       expect(prepared.byteSize).toBe(1_234_567);
     }
   });
@@ -240,9 +253,10 @@ describe('prepareEditedPhoto', () => {
     // when
     await prepareEditedPhoto(SOURCE, 2, CENTERED, null);
 
-    // then
-    expect(editor.edited.saveAsync).toHaveBeenCalledTimes(2);
-    expect(mockDeleted).toEqual(['file:///cache/edited-0.jpg']);
+    // then: 한도를 넘은 결과를 지우고 다시 쓴 뒤, 끝나면 중간 JPEG도 지운다.
+    expect(apply.mock.calls.map((call) => call[2])).toEqual([85, 70]);
+    expect(editor.edited.saveAsync).toHaveBeenCalledTimes(1);
+    expect(mockDeleted).toEqual(['file:///cache/srgb-0.jpg', 'file:///cache/edited-0.jpg']);
   });
 
   it('throws when it is still over 15MB at 0.7', async () => {
@@ -265,6 +279,7 @@ describe('prepareEditedPhoto', () => {
     await expect(prepareEditedPhoto(SOURCE, 2, CENTERED, null)).rejects.toThrow(
       '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
     );
+    expect(apply).toHaveBeenCalledTimes(1);
     expect(editor.edited.saveAsync).toHaveBeenCalledTimes(1);
   });
 
@@ -313,7 +328,7 @@ describe('prepareEditedPhoto', () => {
 });
 
 describe('loadPhotoDraft', () => {
-  it('builds a 1080 preview with the oriented size', async () => {
+  it('builds a 1080 sRGB preview with the oriented size', async () => {
     // given: 4032x3024 사진은 미리보기 판이 1080x810이다.
     mockFetch();
     fakeManipulator({ width: 4032, height: 3024 }, [300_000]);
@@ -321,14 +336,27 @@ describe('loadPhotoDraft', () => {
     // when
     const draft = await loadPhotoDraft(asset(4032, 3024));
 
-    // then
+    // then: 저장과 같은 sRGB 변환을 거친 판을 보여 줘야 편집 화면과 결과 색이 같다.
     expect(manipulate).toHaveBeenCalledWith('file:///picked/a.heic', { maxWidth: 1080, maxHeight: 1080 });
+    expect(apply).toHaveBeenCalledWith('file:///cache/saved-0.jpg', null, 85);
     expect(draft).toEqual({
       uri: 'file:///picked/a.heic',
-      previewUri: 'file:///cache/saved-0.jpg',
+      previewUri: 'file:///cache/srgb-0.jpg',
       width: 1080,
       height: 810,
     });
+  });
+
+  it('deletes the intermediate preview JPEG', async () => {
+    // given
+    mockFetch();
+    fakeManipulator({ width: 4032, height: 3024 }, [300_000]);
+
+    // when
+    await loadPhotoDraft(asset(4032, 3024));
+
+    // then
+    expect(mockDeleted).toEqual(['file:///cache/saved-0.jpg']);
   });
 
   it('fails when the preview file is empty', async () => {

@@ -219,7 +219,8 @@ export function CropFrame({
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+      {/* 기본값 p3면 행렬이 P3 값에 걸린다. 미리보기 판(sRGB 값)을 그대로 그려 저장(`writeSrgbJpeg`)과 같은 값에 건다. */}
+      <Canvas style={StyleSheet.absoluteFill} pointerEvents="none" colorSpace="srgb">
         {image ? (
           <Image image={image} x={x} y={y} width={width} height={height} fit="fill">
             {applied ? <ColorMatrix matrix={applied} /> : null}

@@ -8,7 +8,7 @@ import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { applyFilter } from '@/lib/apply-filter';
+import { writeSrgbJpeg } from '@/lib/apply-filter';
 import { cropRect, type Crop } from '@/lib/photo-crop';
 import { filterMatrix, type FilterChoice } from '@/lib/photo-filters';
 import type { PostUploadResponse } from '@/types/api/post';
@@ -93,22 +93,29 @@ async function saveUnderLimit(save: (quality: number) => Promise<SavedImage>): P
 export interface PhotoSource {
   /** 고른 원본. 저장할 때 다시 디코딩한다. */
   uri: string;
-  /** 긴 변 1080px JPEG. 편집 화면에 보여 준다. */
+  /** 긴 변 1080px, sRGB 값 JPEG. 편집 화면에 보여 준다. */
   previewUri: string;
   width: number;
   height: number;
 }
 
-/** 긴 변 1080px, JPEG 0.85 미리보기를 만든다. 실패하거나 빈 파일이면 `PhotoError`. */
+/**
+ * 긴 변 1080px, JPEG 0.85 미리보기를 만든다. 실패하거나 빈 파일이면 `PhotoError`.
+ * 저장과 같은 `writeSrgbJpeg`로 sRGB 값으로 바꿔 둬야 미리보기 색이 결과와 같다.
+ */
 export async function loadPhotoDraft(asset: ImagePickerAsset): Promise<PhotoSource> {
   const context = ImageManipulator.manipulate(asset.uri, {
     maxWidth: PREVIEW_LONG_SIDE,
     maxHeight: PREVIEW_LONG_SIDE,
   });
+  let intermediateUri: string | null = null;
   try {
     const image = await context.renderAsync();
     try {
-      const saved = await image.saveAsync({ compress: QUALITY, format: SaveFormat.JPEG });
+      // HEIC 등은 Skia가 못 읽으므로 거의 무손실 JPEG로 한 번 저장한 뒤 바꾼다.
+      const intermediate = await image.saveAsync({ compress: 1, format: SaveFormat.JPEG });
+      intermediateUri = intermediate.uri;
+      const saved = await writeSrgbJpeg(intermediate.uri, null, Math.round(QUALITY * 100));
       if ((await readFile(saved.uri)).size === 0) throw new PhotoError(LOAD_FAILED);
       return { uri: asset.uri, previewUri: saved.uri, width: saved.width, height: saved.height };
     } finally {
@@ -119,10 +126,14 @@ export async function loadPhotoDraft(asset: ImagePickerAsset): Promise<PhotoSour
     throw new PhotoError(LOAD_FAILED);
   } finally {
     context.release();
+    if (intermediateUri) deleteQuietly(intermediateUri);
   }
 }
 
-/** 원본을 `ratio` 비율로 자르고 긴 변 2048px 이하로 줄여 저장한다. 필터가 있으면 자른 사진에 건다. */
+/**
+ * 원본을 `ratio` 비율로 자르고 긴 변 2048px 이하로 줄여 sRGB 값 JPEG로 저장한다. 필터가 있으면 자른 사진에 건다.
+ * 필터가 없어도 `writeSrgbJpeg`를 거친다(워커가 색 프로필을 지우기만 하므로 넓은 색역 사진은 여기서 sRGB로 바꾼다).
+ */
 export async function prepareEditedPhoto(
   source: PhotoSource,
   ratio: number,
@@ -155,13 +166,10 @@ export async function prepareEditedPhoto(
     const edited = await cropContext.renderAsync();
     releasables.push(edited);
 
-    if (!matrix) {
-      return await saveUnderLimit((compress) => edited.saveAsync({ compress, format: SaveFormat.JPEG }));
-    }
-    // Skia는 파일을 읽으므로 자른 사진을 거의 무손실로 한 번 저장한 뒤 필터를 건다.
+    // Skia는 파일을 읽으므로 자른 사진을 거의 무손실로 한 번 저장한 뒤 sRGB로 바꾸고 필터를 건다.
     const intermediate = await edited.saveAsync({ compress: 1, format: SaveFormat.JPEG });
     intermediateUri = intermediate.uri;
-    return await saveUnderLimit((compress) => applyFilter(intermediate.uri, matrix, Math.round(compress * 100)));
+    return await saveUnderLimit((compress) => writeSrgbJpeg(intermediate.uri, matrix, Math.round(compress * 100)));
   } finally {
     for (const item of releasables) item.release();
     if (intermediateUri) deleteQuietly(intermediateUri);

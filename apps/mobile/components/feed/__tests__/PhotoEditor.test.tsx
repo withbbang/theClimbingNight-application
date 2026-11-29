@@ -1,8 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { useImage } from '@shopify/react-native-skia';
+
 import { PhotoEditor } from '@/components/feed/PhotoEditor';
 import { CENTERED } from '@/lib/photo-crop';
+import { FILTERS } from '@/lib/photo-filters';
 import type { PhotoDraft } from '@/lib/post-draft';
 import type { PreparedPhoto } from '@/lib/upload-photos';
 
@@ -188,4 +191,18 @@ it('starts over from the given photos when opened again', async () => {
 
   // then
   expect(screen.getByRole('button', { name: '없음' })).toBeSelected();
+});
+
+it('draws the crop preview and filter thumbnails on sRGB canvases', async () => {
+  // given: Skia 이미지가 준비되면 필터 줄 썸네일도 캔버스로 그린다.
+  (useImage as jest.Mock).mockReturnValue({ width: () => 1080, height: () => 810 });
+
+  // when
+  await show();
+
+  // then
+  const canvases = screen.container.queryAll((node) => node.props.colorSpace !== undefined);
+  expect(canvases.length).toBeGreaterThan(FILTERS.length);
+  for (const canvas of canvases) expect(canvas.props.colorSpace).toBe('srgb');
+  (useImage as jest.Mock).mockReturnValue(null);
 });

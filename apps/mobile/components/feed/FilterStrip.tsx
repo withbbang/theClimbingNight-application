@@ -92,7 +92,8 @@ const Tile = memo(function Tile({ id, label, image, selected, index, onPick }: T
             style={[styles.thumb, { borderRadius: radius.input, backgroundColor: colors.holdOff }]}
           >
             {image ? (
-              <Canvas style={StyleSheet.absoluteFill}>
+              // 편집 화면 미리보기처럼 sRGB 값에 행렬을 건다(`CropFrame` 참고).
+              <Canvas style={StyleSheet.absoluteFill} colorSpace="srgb">
                 <Image image={image} x={0} y={0} width={TILE} height={TILE} fit="cover">
                   {matrix ? <ColorMatrix matrix={matrix} /> : null}
                 </Image>

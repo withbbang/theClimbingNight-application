@@ -33,3 +33,13 @@ it('places the frame border and gesture area at the frame position in the stage'
   const style = StyleSheet.flatten(screen.getByLabelText('1번째 사진 자르기').props.style);
   expect(style).toMatchObject({ position: 'absolute', left: 46, top: 20, width: 309, height: 309 });
 });
+
+it('draws the preview on an sRGB canvas so the filter matrix runs on the same values as the saved file', async () => {
+  // given / when
+  await show();
+
+  // then: 기본값(p3)이면 행렬이 P3 값에 걸려 저장 결과(sRGB)와 색이 달라진다.
+  const canvases = screen.container.queryAll((node) => node.props.colorSpace !== undefined);
+  expect(canvases.length).toBeGreaterThan(0);
+  for (const canvas of canvases) expect(canvas.props.colorSpace).toBe('srgb');
+});

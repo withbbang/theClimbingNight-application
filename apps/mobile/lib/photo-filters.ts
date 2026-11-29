@@ -23,6 +23,17 @@ export const IDENTITY: readonly number[] = [
   0, 0, 0, 1, 0,
 ];
 
+/**
+ * 선형 Display P3 → 선형 sRGB 4x5 행렬(두 색 공간의 원색·D65 백색점으로 계산, 각 행의 합 1).
+ * 저장할 때 P3로 받은 값을 sRGB로 옮기는 데 쓴다(`lib/apply-filter.ts`). sRGB 밖의 색은 Skia 행렬 필터가 0~1로 자른다.
+ */
+export const P3_TO_SRGB_LINEAR: readonly number[] = [
+  1.22494, -0.22494, 0, 0, 0,
+  -0.042057, 1.042057, 0, 0, 0,
+  -0.019638, -0.078636, 1.098274, 0, 0,
+  0, 0, 0, 1, 0,
+];
+
 const LUMA = { r: 0.2126, g: 0.7152, b: 0.0722 };
 
 /** 채도 `s`배(0이면 흑백, 1이면 그대로). */
