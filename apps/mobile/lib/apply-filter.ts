@@ -13,15 +13,9 @@ import {
   Skia,
   type SkColorFilter,
   type SkImage,
-  type SkSurface,
 } from '@shopify/react-native-skia';
 
 import { P3_TO_SRGB_LINEAR } from '@/lib/photo-filters';
-
-/** 색 공간 없는 표면. GPU 표면을 못 만드는 기기는 CPU 표면으로 대신한다. */
-function plainSurface(width: number, height: number): SkSurface | null {
-  return Skia.Surface.MakeOffscreen(width, height) ?? Skia.Surface.Make(width, height);
-}
 
 /**
  * `quality`는 1~100. `matrix`가 null이면 sRGB 변환만 한다. 원본과 같은 크기로 그려 새 캐시 파일에 쓴다.
@@ -66,7 +60,9 @@ export async function writeSrgbJpeg(
     if (matrix) filters.push(Skia.ColorFilter.MakeMatrix(matrix));
     disposables.push(...filters);
 
-    const surface = plainSurface(width, height);
+    const gpuSurface = Skia.Surface.MakeOffscreen(width, height);
+    const surface = gpuSurface ?? Skia.Surface.Make(width, height);
+    const gpuOutput = gpuSurface !== null;
     if (!surface) throw new Error('Skia 표면 생성 실패');
     disposables.push(surface);
     const paint = Skia.Paint();
@@ -82,7 +78,16 @@ export async function writeSrgbJpeg(
       }
     }
     if (filter) paint.setColorFilter(filter);
-    surface.getCanvas().drawImage(source, 0, 0, paint);
+    // GPU 텍스처 스냅샷을 CPU(래스터) 캔버스에 그리면 빈 그림이 나올 수 있어 CPU 표면이면 텍스처 없는 이미지로 바꾼다.
+    let drawn: SkImage = source;
+    if (source !== image && !gpuOutput) {
+      const flat = source.makeNonTextureImage();
+      if (flat) {
+        disposables.push(flat);
+        drawn = flat;
+      }
+    }
+    surface.getCanvas().drawImage(drawn, 0, 0, paint);
     surface.flush();
     const result = surface.makeImageSnapshot();
     disposables.push(result);

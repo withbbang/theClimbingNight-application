@@ -301,6 +301,26 @@ describe('prepareEditedPhoto', () => {
     for (const context of editor.contexts) expect(context.release).toHaveBeenCalled();
   });
 
+  it('releases decoded images before writing the sRGB JPEG, and only once', async () => {
+    // given
+    mockFetch();
+    const editor = fakeEditor({ width: 2000, height: 1000 }, [9_999]);
+    let releasedAtApply = -1;
+    apply.mockImplementation(async () => {
+      releasedAtApply = editor.decoded.release.mock.calls.length + editor.edited.release.mock.calls.length;
+      return { uri: 'file:///cache/out.jpg', width: 1, height: 1 };
+    });
+
+    // when
+    await prepareEditedPhoto(SOURCE, 2, CENTERED, null);
+
+    // then
+    expect(releasedAtApply).toBe(2);
+    expect(editor.decoded.release).toHaveBeenCalledTimes(1);
+    expect(editor.edited.release).toHaveBeenCalledTimes(1);
+    for (const context of editor.contexts) expect(context.release).toHaveBeenCalledTimes(1);
+  });
+
   it('throws when the decoded image has no size', async () => {
     // given
     mockFetch();

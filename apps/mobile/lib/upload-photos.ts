@@ -169,11 +169,18 @@ export async function prepareEditedPhoto(
     // Skia는 파일을 읽으므로 자른 사진을 거의 무손실로 한 번 저장한 뒤 sRGB로 바꾸고 필터를 건다.
     const intermediate = await edited.saveAsync({ compress: 1, format: SaveFormat.JPEG });
     intermediateUri = intermediate.uri;
+    // 디코딩한 큰 비트맵과 manipulator는 Skia 표면과 겹치지 않게 중간 파일을 쓴 직후 놓는다.
+    releaseAll(releasables);
     return await saveUnderLimit((compress) => writeSrgbJpeg(intermediate.uri, matrix, Math.round(compress * 100)));
   } finally {
-    for (const item of releasables) item.release();
+    releaseAll(releasables);
     if (intermediateUri) deleteQuietly(intermediateUri);
   }
+}
+
+/** 목록의 항목을 모두 놓고 비운다(두 번 놓지 않게). */
+function releaseAll(items: { release(): void }[]) {
+  for (const item of items.splice(0)) item.release();
 }
 
 export async function put(upload: Pick<PostUploadResponse, 'url' | 'headers'>, body: Blob) {

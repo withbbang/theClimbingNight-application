@@ -12,7 +12,7 @@ jest.mock('expo-file-system', () => ({
 }));
 
 /** 그린 순서를 남기는 가짜 Skia. 색 필터는 만든 방법을 이름으로 남긴다. */
-function fakeSkia({ wide }: { wide: boolean }) {
+function fakeSkia({ wide, gpuOut = true }: { wide: boolean; gpuOut?: boolean }) {
   const draws: { surface: string; image: string; filter: unknown }[] = [];
   const disposed: string[] = [];
   function surface(name: string) {
@@ -32,6 +32,10 @@ function fakeSkia({ wide }: { wide: boolean }) {
       flush: jest.fn(),
       makeImageSnapshot: () => ({
         name: `${name}-snapshot(${painted?.image})`,
+        makeNonTextureImage: () => ({
+          name: `${name}-flat(${painted?.image})`,
+          dispose: () => disposed.push(`${name}-flat`),
+        }),
         encodeToBytes: () => new Uint8Array([1, 2, 3]),
         dispose: () => disposed.push(`${name}-snapshot`),
       }),
@@ -40,7 +44,7 @@ function fakeSkia({ wide }: { wide: boolean }) {
   }
   const offscreen = jest.fn((_w: number, _h: number, opts?: { colorSpace: string }) => {
     if (opts?.colorSpace === 'display-p3') return wide ? surface('p3') : null;
-    return surface('out');
+    return gpuOut ? surface('out') : null;
   });
   const mocked = Skia as unknown as Record<string, unknown>;
   mocked.Data = { fromURI: jest.fn(async () => ({ dispose: jest.fn() })) };
@@ -136,4 +140,28 @@ it('disposes every Skia object', async () => {
   expect(skia.disposed).toEqual(
     expect.arrayContaining(['p3', 'p3-snapshot', 'out', 'out-snapshot', 'source']),
   );
+});
+
+it('flattens the GPU snapshot before drawing onto a CPU output surface', async () => {
+  // given: P3 표면은 GPU, 출력 표면만 CPU로 대신한다.
+  const skia = fakeSkia({ wide: true, gpuOut: false });
+
+  // when
+  await writeSrgbJpeg('file:///cache/edited.jpg', WARM, 85);
+
+  // then
+  expect(skia.draws[1].surface).toBe('cpu');
+  expect(skia.draws[1].image).toBe('p3-flat(source)');
+  expect(skia.disposed).toContain('p3-flat');
+});
+
+it('draws the GPU snapshot as is when the output surface is also GPU', async () => {
+  // given
+  const skia = fakeSkia({ wide: true });
+
+  // when
+  await writeSrgbJpeg('file:///cache/edited.jpg', WARM, 85);
+
+  // then
+  expect(skia.draws[1].image).toBe('p3-snapshot(source)');
 });
