@@ -283,6 +283,20 @@ describe('prepareEditedPhoto', () => {
     expect(editor.edited.saveAsync).toHaveBeenCalledTimes(1);
   });
 
+  it('deletes the empty saved file before failing', async () => {
+    // given
+    mockFetch();
+    fakeEditor({ width: 2000, height: 1000 }, [0]);
+
+    // when
+    await expect(prepareEditedPhoto(SOURCE, 2, CENTERED, null)).rejects.toThrow(
+      '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
+    );
+
+    // then: 빈 결과 파일도 중간 JPEG와 함께 지운다.
+    expect(mockDeleted).toContain('file:///cache/srgb-0.jpg');
+  });
+
   it('deletes the intermediate JPEG and releases images when the filter fails', async () => {
     // given
     mockFetch();
@@ -388,5 +402,19 @@ describe('loadPhotoDraft', () => {
     await expect(loadPhotoDraft(asset(4032, 3024))).rejects.toThrow(
       '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
     );
+  });
+
+  it('deletes the empty preview file before failing', async () => {
+    // given
+    mockFetch();
+    fakeManipulator({ width: 4032, height: 3024 }, [0]);
+
+    // when
+    await expect(loadPhotoDraft(asset(4032, 3024))).rejects.toThrow(
+      '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
+    );
+
+    // then
+    expect(mockDeleted).toContain('file:///cache/srgb-0.jpg');
   });
 });

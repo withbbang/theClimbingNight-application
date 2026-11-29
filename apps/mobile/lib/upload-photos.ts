@@ -70,6 +70,7 @@ async function saveUnderLimit(save: (quality: number) => Promise<SavedImage>): P
     const byteSize = (await readFile(saved.uri)).size;
     if (byteSize === 0) {
       // 크기 문제가 아니므로 다시 저장해도 소용없다.
+      deleteQuietly(saved.uri);
       throw new PhotoError(LOAD_FAILED);
     }
     if (byteSize > MAX_PHOTO_BYTES) {
@@ -116,7 +117,10 @@ export async function loadPhotoDraft(asset: ImagePickerAsset): Promise<PhotoSour
       const intermediate = await image.saveAsync({ compress: 1, format: SaveFormat.JPEG });
       intermediateUri = intermediate.uri;
       const saved = await writeSrgbJpeg(intermediate.uri, null, Math.round(QUALITY * 100));
-      if ((await readFile(saved.uri)).size === 0) throw new PhotoError(LOAD_FAILED);
+      if ((await readFile(saved.uri)).size === 0) {
+        deleteQuietly(saved.uri);
+        throw new PhotoError(LOAD_FAILED);
+      }
       return { uri: asset.uri, previewUri: saved.uri, width: saved.width, height: saved.height };
     } finally {
       image.release();

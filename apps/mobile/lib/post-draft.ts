@@ -15,7 +15,7 @@ export interface PhotoDraft {
   prepared: PreparedPhoto | null;
 }
 
-/** 아직 준비 중인 영상. 비율 계산에만 크기를 쓴다. */
+/** 아직 준비 중인 영상. 비율 계산에만 크기를 쓴다. 고를 때 크기이며 expo-image-picker가 회전을 반영해 준다. */
 export interface PendingVideo {
   kind: 'pending-video';
   id: string;
@@ -70,6 +70,16 @@ export function firstIsVideo(draft: PostDraft): boolean {
   return first !== undefined && first.kind !== 'photo';
 }
 
+const RATIO_TOLERANCE = 0.01;
+
+/**
+ * 원본 비율값이 같은지. 압축한 영상은 긴 변을 줄이며 짝수로 맞추므로(예: 1998×1080 → 1280×692)
+ * 고를 때 크기와 비율이 조금 어긋난다. 그 정도로 자르기를 지우지 않는다.
+ */
+export function sameRatio(a: number, b: number): boolean {
+  return Math.abs(a - b) < RATIO_TOLERANCE;
+}
+
 function resetCrops(items: MediaDraft[]): MediaDraft[] {
   return items.map((item) => (item.kind === 'photo' ? { ...item, crop: CENTERED, prepared: null } : item));
 }
@@ -85,7 +95,7 @@ function applyFirstItemRule(before: PostDraft, items: MediaDraft[]): DraftChange
     next = { ...next, ratio: 'original' };
     forced = true;
   }
-  if (next.ratio === 'original' && (forced || draftRatio(next) !== draftRatio(before))) {
+  if (next.ratio === 'original' && (forced || !sameRatio(draftRatio(next), draftRatio(before)))) {
     return { draft: { ...next, items: resetCrops(next.items) }, cropsReset: true };
   }
   return { draft: next, cropsReset: false };
@@ -170,7 +180,7 @@ export function applyEditorResult(
 
   const result: PostDraft = { items, ratio: nextRatio };
   const stale =
-    !allowed || (nextRatio === 'original' && editorRatioValue !== undefined && draftRatio(result) !== editorRatioValue);
+    !allowed || (nextRatio === 'original' && editorRatioValue !== undefined && !sameRatio(draftRatio(result), editorRatioValue));
   if (stale) {
     return { draft: { ...result, items: resetCrops(items) }, cropsReset: true };
   }
@@ -193,7 +203,7 @@ export function setPrepared(
     current.prepared !== null ||
     !sameCrop(current.crop, basis.crop) ||
     !sameFilter(current.filter, basis.filter) ||
-    draftRatio(draft) !== ratioValue
+    !sameRatio(draftRatio(draft), ratioValue)
   ) {
     return null;
   }

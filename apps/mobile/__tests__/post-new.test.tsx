@@ -1176,4 +1176,168 @@ describe('photo editing', () => {
       expect(deleteAsync).toHaveBeenCalledWith(uri, { idempotent: true });
     }
   });
+
+  describe('interruptions and races', () => {
+    const INTERRUPTED = '올리기가 중단됐어요. 다시 올려 주세요.';
+
+    it('keeps the photos and says processing stopped when it fails after leaving the app', async () => {
+      // given: 완료 뒤 첫 장을 처리하는 중이다.
+      appState().mockClear();
+      mockServer({});
+      pickMedia('pp');
+      const first = deferred<PreparedPhoto>();
+      jest.mocked(prepareEditedPhoto).mockImplementationOnce(() => first.promise);
+      await renderApp('/posts/new');
+      await press('사진·영상 고르기');
+      await done();
+      expect(activateKeepAwakeAsync).toHaveBeenCalled();
+
+      // when: 앱을 떠났다 돌아오니 처리가 실패해 있다.
+      await leaveAndReturn();
+      await act(async () => first.reject(new Error('skia decode failed')));
+      await flush();
+
+      // then: 사진(자르기·필터 포함)을 빼지 않고 다시 올리게 한다. 남은 사진은 처리하지 않는다.
+      expect(screen.getByText(INTERRUPTED)).toBeOnTheScreen();
+      expect(screen.queryByText(PICK_FAILED)).toBeNull();
+      expect(screen.getByLabelText('1번째 사진')).toBeOnTheScreen();
+      expect(screen.getByLabelText('2번째 사진')).toBeOnTheScreen();
+      expect(prepareEditedPhoto).toHaveBeenCalledTimes(1);
+      expect(deactivateKeepAwake).toHaveBeenCalled();
+      expect(upload()).toBeEnabled();
+    });
+
+    it('treats a processing failure as a real failure when I left the app before processing', async () => {
+      // given: 고른 뒤 앱을 떠났다 돌아왔다.
+      appState().mockClear();
+      mockServer({});
+      pickMedia('p');
+      jest.mocked(prepareEditedPhoto).mockRejectedValueOnce(new Error('skia decode failed'));
+      await renderApp('/posts/new');
+      await press('사진·영상 고르기');
+      await press('편집 취소');
+      await leaveAndReturn();
+
+      // when
+      await press('올리기');
+
+      // then
+      expect(screen.getByText(PICK_FAILED)).toBeOnTheScreen();
+      expect(screen.queryByText(INTERRUPTED)).toBeNull();
+      expect(screen.queryByLabelText('1번째 사진')).toBeNull();
+    });
+
+    it('says picking stopped when loading a photo fails after leaving the app', async () => {
+      // given: 첫 사진 미리보기를 만드는 중이다.
+      appState().mockClear();
+      mockServer({});
+      pickMedia('vpp');
+      const first = deferred<PhotoSource>();
+      jest.mocked(loadPhotoDraft).mockImplementationOnce(() => first.promise);
+      await renderApp('/posts/new');
+      await press('사진·영상 고르기');
+
+      // when
+      await leaveAndReturn();
+      await act(async () => first.reject(new PhotoError(PICK_FAILED)));
+      await flush();
+
+      // then: 남은 것도 준비하지 않고, 자리만 잡은 영상도 남기지 않는다.
+      expect(screen.getByText(INTERRUPTED)).toBeOnTheScreen();
+      expect(loadPhotoDraft).toHaveBeenCalledTimes(1);
+      expect(prepareVideo).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText(/번째 영상/)).toBeNull();
+    });
+
+    it('takes out videos left waiting when preparing stops unexpectedly', async () => {
+      // given: 영상 다음 사진을 읽다가 예상 못 한 오류가 난다.
+      mockServer({});
+      let reads = 0;
+      const broken = {
+        uri: 'file:///picked/2.heic',
+        width: 4032,
+        height: 3024,
+        get type() {
+          reads += 1;
+          if (reads > 1) {
+            throw new Error('broken asset');
+          }
+          return 'image' as const;
+        },
+      };
+      jest.mocked(launchImageLibraryAsync).mockResolvedValue({
+        canceled: false,
+        assets: [
+          { uri: 'file:///picked/1.mov', width: 1080, height: 1920, type: 'video', duration: 161_000 },
+          broken,
+        ],
+      });
+      await renderApp('/posts/new');
+
+      // when
+      await press('사진·영상 고르기');
+
+      // then: 뺄 수도 올릴 수도 없는 대기 영상이 남지 않는다.
+      expect(screen.getByText(PICK_FAILED)).toBeOnTheScreen();
+      expect(screen.queryByLabelText(/번째 영상/)).toBeNull();
+      expect(upload()).toBeDisabled();
+    });
+
+    it('keeps the strip locked between processing and the upload starting', async () => {
+      // given: 처리하지 않은 사진 하나를 올린다.
+      mockServer({ [CREATE]: ok(draft) });
+      jest.mocked(uploadMedia).mockImplementation(() => new Promise<void>(() => {}));
+      pickMedia('p');
+      const first = deferred<PreparedPhoto>();
+      jest.mocked(prepareEditedPhoto).mockImplementationOnce(() => first.promise);
+      await renderApp('/posts/new');
+      await press('사진·영상 고르기');
+      await press('편집 취소');
+      await press('올리기');
+
+      // when: 처리가 끝나고, 올리기 상태가 화면에 닿기 전(타이머 전)이다.
+      await act(async () => first.resolve(processed(previewOf(pickedPhoto(1)))));
+
+      // then: 올리는 파일을 빼거나 편집할 수 없다.
+      const tile = screen.getByLabelText('1번째 사진');
+      expect(tile).toBeDisabled();
+      expect(tile.props.accessibilityActions).toBeUndefined();
+      await act(async () =>
+        tile.props.onAccessibilityAction({ nativeEvent: { actionName: 'remove' } }),
+      );
+      await act(async () => fireEvent.press(tile));
+      expect(screen.getByLabelText('1번째 사진')).toBeOnTheScreen();
+      expect(editorOpen()).toBe(false);
+      expect(deleteAsync).not.toHaveBeenCalledWith('file:///cache/1.jpg', { idempotent: true });
+    });
+
+    it('says why nothing was sent when the first photo fails while uploading', async () => {
+      // given: 가로 사진 다음 세로 사진, 처리하지 않았다.
+      const server = mockServer({ [CREATE]: ok(draft) });
+      jest.mocked(uploadMedia).mockImplementation(() => new Promise<void>(() => {}));
+      jest.mocked(launchImageLibraryAsync).mockResolvedValue({
+        canceled: false,
+        assets: [pickedPhoto(1), { ...pickedPhoto(2), width: 3024, height: 4032 }],
+      });
+      jest.mocked(prepareEditedPhoto).mockRejectedValueOnce(new Error('skia decode failed'));
+      await renderApp('/posts/new');
+      await press('사진·영상 고르기');
+      await press('편집 취소');
+
+      // when
+      await press('올리기');
+
+      // then: 남은 사진은 바뀐 첫 장 비율로 처리하고, 보내지 않은 이유를 보인다.
+      expect(screen.getByText(PICK_FAILED)).toBeOnTheScreen();
+      expect(server.count(CREATE)).toBe(0);
+      expect(jest.mocked(prepareEditedPhoto).mock.calls[1].slice(1)).toEqual([0.8, CENTERED, null]);
+
+      // when: 다시 누르면 보낸다.
+      await press('올리기');
+
+      // then
+      expect(server.count(CREATE)).toBe(1);
+      expect(prepareEditedPhoto).toHaveBeenCalledTimes(2);
+    });
+  });
 });

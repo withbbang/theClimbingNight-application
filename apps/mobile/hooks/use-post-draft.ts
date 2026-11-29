@@ -281,6 +281,10 @@ export function usePostDraft(onChange: () => void) {
         if (left.current) {
           return null;
         }
+        if (backgrounded.current) {
+          // 앱을 떠나서 멈췄을 수 있다. 남은 것도 다시 고르게 한다(대기 영상은 `pick`이 뺀다).
+          return INTERRUPTED;
+        }
         // 불러오지 못한 사진만 빼고 계속한다.
         message ??= error instanceof PhotoError ? error.message : PICK_FAILED;
       }
@@ -324,9 +328,25 @@ export function usePostDraft(onChange: () => void) {
     return message;
   }
 
-  /** 처리 안 된 사진을 한 장씩 처리한다. 실패한 사진은 뺀다. 보여 줄 문구를 돌려준다. */
+  /**
+   * 처리 안 된 사진을 한 장씩 처리한다. 실패한 사진은 뺀다. 보여 줄 문구를 돌려준다.
+   * 앱을 떠나서 멈췄으면 사진(자르기·필터)을 그대로 두고 `INTERRUPTED`를 돌려준다.
+   */
   async function processPending(): Promise<string | null> {
     const targets = needsProcessing(current.current);
+    if (targets.length === 0) {
+      return null;
+    }
+    backgrounded.current = false;
+    const release = keepWorking('process-photos', { background: true });
+    try {
+      return await processTargets(targets);
+    } finally {
+      release();
+    }
+  }
+
+  async function processTargets(targets: PhotoDraft[]): Promise<string | null> {
     let message: string | null = null;
     for (const [i, target] of targets.entries()) {
       if (left.current) {
@@ -360,6 +380,10 @@ export function usePostDraft(onChange: () => void) {
         if (left.current) {
           return null;
         }
+        if (backgrounded.current) {
+          // 앱을 떠나서 멈췄을 수 있다. 사진은 그대로 두고 다시 올리게 한다.
+          return INTERRUPTED;
+        }
         // Skia·디코딩 오류도 그 사진만 빼고 계속한다.
         apply(removeItem(current.current, basis.id));
         message ??= error instanceof PhotoError ? error.message : PICK_FAILED;
@@ -392,6 +416,10 @@ export function usePostDraft(onChange: () => void) {
       result = PICK_FAILED;
     } finally {
       preparing.current = false;
+      if (!left.current) {
+        // 중간에 멈췄으면 자리만 잡은 영상이 남는다. 뺄 수도 올릴 수도 없으니 뺀다.
+        dropWaiting();
+      }
     }
     const wanted = processWanted.current;
     processWanted.current = false;
@@ -404,6 +432,14 @@ export function usePostDraft(onChange: () => void) {
     if (!left.current) {
       setMessage(result);
       setWork(null);
+    }
+  }
+
+  /** 준비가 끝나지 않은 대기 영상을 모두 뺀다. */
+  function dropWaiting() {
+    const waiting = current.current.items.filter((item) => item.kind === 'pending-video');
+    for (const item of waiting) {
+      apply(dropVideo(current.current, item.id));
     }
   }
 

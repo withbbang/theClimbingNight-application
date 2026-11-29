@@ -126,6 +126,19 @@ describe('resolveVideo / dropVideo', () => {
     expect(photos(result.draft)[0].crop).toEqual(ZOOMED);
   });
 
+  it('keeps crops when the compressed first video rounds its size to a nearly equal ratio', () => {
+    // given 고른 영상 1998×1080(1.85)을 긴 변 1280으로 줄이면 짝수로 맞춰 1280×692(1.8497)가 된다.
+    const draft = draftOf([pending('v', 1998, 1080), photo('b')]);
+
+    // when
+    const result = resolveVideo(draft, 'v', preparedVideo(1280, 692));
+
+    // then
+    expect(result.cropsReset).toBe(false);
+    expect(photos(result.draft)[0].crop).toEqual(ZOOMED);
+    expect(photos(result.draft)[0].prepared).not.toBeNull();
+  });
+
   it('drops a failed video and applies the first-item rule', () => {
     const draft = draftOf([pending('v', 1920, 1080), photo('b', 3000, 4000)]);
 
@@ -193,6 +206,19 @@ describe('applyEditorResult', () => {
       expect(item.crop).toEqual(CENTERED);
       expect(item.prepared).toBeNull();
     }
+  });
+
+  it('keeps crops when the first video finished compressing with a nearly equal ratio while editing', () => {
+    // given 편집기는 대기 영상 1998×1080 기준으로 열렸고, 그 사이 1280×692로 줄었다.
+    const editorValue = draftRatio(draftOf([pending('v', 1998, 1080)]));
+    const draft = draftOf([{ kind: 'video', id: 'v', video: preparedVideo(1280, 692) }, photo('b')]);
+
+    // when
+    const result = applyEditorResult(draft, [photo('b')], 'original', editorValue);
+
+    // then
+    expect(result.cropsReset).toBe(false);
+    expect(photos(result.draft)[0].crop).toEqual(ZOOMED);
   });
 
   it('uses original when the first item became a video while the editor was open', () => {
@@ -263,6 +289,16 @@ describe('setPrepared', () => {
 
     expect(result && photos(result)[0].prepared).toEqual(prepared('a'));
     expect(result && photos(result)[1].prepared).toBeNull();
+  });
+
+  it('stores the result when the first video ratio only moved by rounding', () => {
+    const basis = unprocessed('a');
+    const ratio = draftRatio(draftOf([pending('v', 1998, 1080), basis]));
+    const draft = draftOf([{ kind: 'video', id: 'v', video: preparedVideo(1280, 692) }, basis]);
+
+    const result = setPrepared(draft, basis, ratio, prepared('a'));
+
+    expect(result && photos(result)[0].prepared).toEqual(prepared('a'));
   });
 
   it('returns null when the photo was removed, re-edited or the ratio changed', () => {
