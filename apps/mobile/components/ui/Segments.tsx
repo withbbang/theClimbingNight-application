@@ -14,7 +14,7 @@ import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/hooks/use-theme';
 
 interface SegmentsProps<T extends string> {
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }
@@ -49,19 +49,21 @@ export function Segments<T extends string>({ options, value, onChange }: Segment
         />
         {options.map((option) => {
           const selected = option.value === value;
+          const disabled = option.disabled ?? false;
           return (
             <Pressable
               key={option.value}
               accessibilityRole="tab"
               accessibilityLabel={option.label}
-              accessibilityState={{ selected }}
+              accessibilityState={{ selected, disabled }}
+              disabled={disabled}
               onPress={() => {
                 if (!selected) {
                   void Haptics.selectionAsync().catch(() => {});
                   onChange(option.value);
                 }
               }}
-              style={styles.item}
+              style={[styles.item, disabled ? styles.disabled : null]}
             >
               <AppText
                 variant="label"
@@ -83,4 +85,5 @@ const styles = StyleSheet.create({
   track: { flexDirection: 'row' },
   thumb: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   item: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.4 },
 });

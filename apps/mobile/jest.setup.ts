@@ -65,6 +65,7 @@ jest.mock('@shopify/react-native-skia', () => {
     Canvas: View,
     Image: () => null,
     ColorMatrix: () => null,
+    Rect: () => null,
     Group: View,
     Skia: {},
     useImage: jest.fn(() => null),
