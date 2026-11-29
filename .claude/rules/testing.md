@@ -21,3 +21,4 @@ paths:
 - api: JUnit 5 + AssertJ. `assertThat(...)` 체인 사용, `assertEquals` 금지.
 - 테스트 하나에 검증 주제 하나. given / when / then 주석으로 구획.
 - 실패하는 테스트를 `skip` / `@Disabled` 로 덮지 않는다. 고치거나 이유를 적고 사용자에게 알린다.
+- 앱 jest 실행 끝의 "worker process has failed to exit gracefully"는 기존 현상이다. 새로 생긴 경고로 보지 않는다.
