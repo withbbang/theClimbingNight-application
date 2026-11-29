@@ -55,6 +55,11 @@ function sizeOf(item: MediaDraft | undefined): { width: number; height: number }
   return item;
 }
 
+/** "원본" 비율을 계산할 첫 항목 크기. */
+export function firstSize(draft: PostDraft): { width: number; height: number } | undefined {
+  return sizeOf(draft.items[0]);
+}
+
 /** 피드 카드에 쓸 비율값. 첫 장이 없으면 1. */
 export function draftRatio(draft: PostDraft): number {
   return resolveRatio(draft.ratio, sizeOf(draft.items[0]));
@@ -84,6 +89,12 @@ function applyFirstItemRule(before: PostDraft, items: MediaDraft[]): DraftChange
     return { draft: { ...next, items: resetCrops(next.items) }, cropsReset: true };
   }
   return { draft: next, cropsReset: false };
+}
+
+/** 고른 것을 줄 끝에 넣는다. 첫 장이 영상이 되면 비율을 원본으로 돌린다(빈 줄에 넣을 때만 생김). */
+export function addItem(draft: PostDraft, item: MediaDraft): PostDraft {
+  const next: PostDraft = { items: [...draft.items, item], ratio: draft.ratio };
+  return firstIsVideo(next) && next.ratio !== 'original' ? { ...next, ratio: 'original' } : next;
 }
 
 export function removeItem(draft: PostDraft, id: string): DraftChange {
@@ -164,6 +175,32 @@ export function applyEditorResult(
     return { draft: { ...result, items: resetCrops(items) }, cropsReset: true };
   }
   return { draft: result, cropsReset: false };
+}
+
+/**
+ * 처리 결과를 넣는다. 처리를 시작한 뒤 그 사진이 빠졌거나 자르기·필터·비율이 바뀌었으면
+ * 결과가 낡았으니 null을 돌려준다(부른 쪽이 결과 파일을 지운다).
+ */
+export function setPrepared(
+  draft: PostDraft,
+  basis: PhotoDraft,
+  ratioValue: number,
+  prepared: PreparedPhoto,
+): PostDraft | null {
+  const current = draft.items.find((item) => item.id === basis.id);
+  if (
+    current?.kind !== 'photo' ||
+    current.prepared !== null ||
+    !sameCrop(current.crop, basis.crop) ||
+    !sameFilter(current.filter, basis.filter) ||
+    draftRatio(draft) !== ratioValue
+  ) {
+    return null;
+  }
+  return {
+    ...draft,
+    items: draft.items.map((item) => (item.id === basis.id ? { ...current, prepared } : item)),
+  };
 }
 
 /** 올리기 전에 처리해야 하는 사진. */

@@ -4,13 +4,20 @@ import { deleteAsync } from 'expo-file-system/legacy';
 import { launchImageLibraryAsync, type ImagePickerAsset } from 'expo-image-picker';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
-import { act, screen } from 'expo-router/testing-library';
+import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { Video } from 'react-native-compressor';
 
 import { checkVideoAsset, prepareVideo, type PreparedVideo } from '@/lib/prepare-video';
 import { uploadMedia } from '@/lib/upload-media';
-import { PhotoError, preparePhoto } from '@/lib/upload-photos';
+import { CENTERED } from '@/lib/photo-crop';
+import {
+  PhotoError,
+  loadPhotoDraft,
+  prepareEditedPhoto,
+  type PhotoSource,
+  type PreparedPhoto,
+} from '@/lib/upload-photos';
 import { VideoError } from '@/lib/video-error';
 import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { post } from '@/test-utils/posts';
@@ -31,7 +38,8 @@ jest.mock('expo-keep-awake', () => ({
 jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('@/lib/upload-photos', () => ({
   ...jest.requireActual('@/lib/upload-photos'),
-  preparePhoto: jest.fn(),
+  loadPhotoDraft: jest.fn(),
+  prepareEditedPhoto: jest.fn(),
 }));
 jest.mock('@/lib/upload-media', () => ({ uploadMedia: jest.fn() }));
 jest.mock('@/lib/prepare-video', () => ({
@@ -81,6 +89,10 @@ function pickMedia(kinds: string) {
   jest.mocked(launchImageLibraryAsync).mockResolvedValue({ canceled: false, assets });
 }
 
+function pickedPhoto(n: number): ImagePickerAsset {
+  return { uri: `file:///picked/${n}.heic`, width: 4032, height: 3024, type: 'image' };
+}
+
 function preparedVideo(asset: ImagePickerAsset): PreparedVideo {
   return {
     kind: 'video',
@@ -91,6 +103,28 @@ function preparedVideo(asset: ImagePickerAsset): PreparedVideo {
     durationMs: 161_000,
     posterUri: asset.uri.replace('/picked/', '/cache/').replace('.mov', '.jpg'),
     contentType: 'video/mp4',
+  };
+}
+
+/** 긴 변 1080 미리보기. 원본 크기를 비율대로 줄인다. */
+function previewOf(asset: ImagePickerAsset): PhotoSource {
+  const scale = 1080 / Math.max(asset.width, asset.height);
+  return {
+    uri: asset.uri,
+    previewUri: asset.uri.replace('/picked/', '/cache/preview-').replace('.heic', '.jpg'),
+    width: Math.round(asset.width * scale),
+    height: Math.round(asset.height * scale),
+  };
+}
+
+function processed(source: PhotoSource): PreparedPhoto {
+  return {
+    kind: 'photo',
+    uri: source.uri.replace('/picked/', '/cache/').replace('.heic', '.jpg'),
+    width: 2048,
+    height: 1536,
+    byteSize: 1001,
+    contentType: 'image/jpeg',
   };
 }
 
@@ -120,17 +154,11 @@ beforeEach(async () => {
   jest.mocked(Video.activateBackgroundTask).mockClear();
   jest.mocked(Video.deactivateBackgroundTask).mockClear();
   jest.mocked(Video.cancelCompression).mockClear();
+  jest.mocked(loadPhotoDraft).mockReset().mockImplementation(async (asset) => previewOf(asset));
   jest
-    .mocked(preparePhoto)
+    .mocked(prepareEditedPhoto)
     .mockReset()
-    .mockImplementation(async (asset) => ({
-      kind: 'photo',
-      uri: asset.uri.replace('/picked/', '/cache/').replace('.heic', '.jpg'),
-      width: 2048,
-      height: 1536,
-      byteSize: 1001,
-      contentType: 'image/jpeg',
-    }));
+    .mockImplementation(async (source) => processed(source));
 });
 
 const upload = () => button('올리기');
@@ -167,6 +195,8 @@ it('disables 올리기 until a photo is picked', async () => {
       orderedSelection: true,
     }),
   );
+  // 고르자마자 편집 화면이 열린다. 닫으면 줄에 고른 사진이 있다.
+  await press('편집 취소');
   expect(screen.getByLabelText('1번째 사진')).toBeOnTheScreen();
   expect(screen.getByLabelText('2번째 사진')).toBeOnTheScreen();
   expect(upload()).toBeEnabled();
@@ -735,5 +765,326 @@ describe('videos', () => {
     // then
     expect(screen.getByText(INTERRUPTED)).toBeOnTheScreen();
     expect(screen.queryByText('영상을 준비하지 못했어요. 다른 영상을 골라 주세요.')).toBeNull();
+  });
+});
+
+describe('photo editing', () => {
+  const RESET_NOTICE = '첫 장이 바뀌어 자르기를 다시 맞췄어요';
+  const PICK_FAILED = '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.';
+  const VIDEO_FAILED = '영상을 준비하지 못했어요. 다른 영상을 골라 주세요.';
+  const LANDSCAPE = 1080 / 810;
+  const feedRoutes = {
+    '/posts?size=10': ok({ items: [], nextCursor: null }),
+    '/posts/mine/in-progress': ok([]),
+  };
+
+  const done = () => press('완료');
+  const editorOpen = () => button('완료') !== null;
+  const processedUris = () =>
+    jest.mocked(prepareEditedPhoto).mock.calls.map(([source]) => source.uri);
+
+  function deferred<T>() {
+    let resolve = (_: T) => {};
+    let reject = (_: Error) => {};
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function removeTile(label: string) {
+    await act(async () =>
+      screen
+        .getByLabelText(label)
+        .props.onAccessibilityAction({ nativeEvent: { actionName: 'remove' } }),
+    );
+    await flush();
+  }
+
+  it('opens the editor with the first new photo after picking', async () => {
+    // given: 사진 둘을 이미 골라 편집했다.
+    mockServer({});
+    pickMedia('pp');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    expect(screen.getByText('1/2')).toBeOnTheScreen();
+    await done();
+    expect(editorOpen()).toBe(false);
+
+    // when: 영상과 사진을 더 고른다.
+    pickMedia('vp');
+    await press('사진·영상 고르기');
+
+    // then: 편집 화면은 사진만 세고 새로 고른 사진부터 보인다.
+    expect(editorOpen()).toBe(true);
+    expect(screen.getByText('3/3')).toBeOnTheScreen();
+  });
+
+  it('opens the editor while a picked video is still compressing', async () => {
+    // given
+    mockServer({});
+    pickMedia('vp');
+    jest.mocked(prepareVideo).mockImplementationOnce(() => new Promise<PreparedVideo>(() => {}));
+    await renderApp('/posts/new');
+
+    // when
+    await press('사진·영상 고르기');
+
+    // then: 영상은 고른 자리에서 준비 중이다.
+    expect(editorOpen()).toBe(true);
+    expect(screen.getByText('1/1')).toBeOnTheScreen();
+    expect(prepareVideo).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('1번째 영상, 준비 중')).toBeOnTheScreen();
+    expect(screen.getByLabelText('2번째 사진')).toBeOnTheScreen();
+  });
+
+  it('reopens the editor at the photo I tap', async () => {
+    // given
+    mockServer({});
+    pickMedia('ppp');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await done();
+
+    // when
+    await press('2번째 사진');
+
+    // then
+    expect(screen.getByText('2/3')).toBeOnTheScreen();
+  });
+
+  it('processes the edited photos after done and sends them in picked order', async () => {
+    // given
+    const server = mockServer({ [CREATE]: ok(draft) });
+    jest.mocked(uploadMedia).mockImplementation(() => new Promise<void>(() => {}));
+    pickMedia('pvp');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await done();
+
+    // then: 첫 장 비율로, 고른 순서대로 한 장씩 처리한다.
+    expect(processedUris()).toEqual(['file:///picked/1.heic', 'file:///picked/3.heic']);
+    expect(jest.mocked(prepareEditedPhoto).mock.calls[0].slice(1)).toEqual([
+      LANDSCAPE,
+      CENTERED,
+      null,
+    ]);
+
+    // when
+    await press('올리기');
+
+    // then: 이미 처리한 사진은 다시 처리하지 않는다.
+    expect(prepareEditedPhoto).toHaveBeenCalledTimes(2);
+    expect(
+      (
+        server.calls.find((call) => `${call.method} ${call.path}` === CREATE)
+          ?.body as { media: { contentType: string }[] } | undefined
+      )?.media.map((item) => item.contentType),
+    ).toEqual(['image/jpeg', 'video/mp4', 'image/jpeg']);
+  });
+
+  it('discards the edit when I close the editor', async () => {
+    // given: 편집 화면에서 1:1을 골랐다.
+    mockServer({ [CREATE]: ok(draft) });
+    jest.mocked(uploadMedia).mockImplementation(() => new Promise<void>(() => {}));
+    pickMedia('p');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await act(async () => fireEvent.press(screen.getByRole('tab', { name: '1:1' })));
+
+    // when
+    await press('편집 취소');
+
+    // then: 처리하지 않고, 올릴 때는 들어오기 전 비율(원본)로 처리한다.
+    expect(editorOpen()).toBe(false);
+    expect(prepareEditedPhoto).not.toHaveBeenCalled();
+    await press('올리기');
+    expect(jest.mocked(prepareEditedPhoto).mock.calls[0][1]).toBe(LANDSCAPE);
+  });
+
+  it('processes unprocessed photos before uploading', async () => {
+    // given: 편집 화면을 닫아 아무것도 처리하지 않았다.
+    const server = mockServer({ [CREATE]: ok(draft) });
+    jest.mocked(uploadMedia).mockImplementation(() => new Promise<void>(() => {}));
+    pickMedia('pp');
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await press('편집 취소');
+
+    // when
+    await press('올리기');
+
+    // then
+    expect(processedUris()).toEqual(['file:///picked/1.heic', 'file:///picked/2.heic']);
+    expect(server.calls.find((call) => `${call.method} ${call.path}` === CREATE)?.body).toEqual({
+      media: [
+        { contentType: 'image/jpeg', byteSize: 1001, width: 2048, height: 1536 },
+        { contentType: 'image/jpeg', byteSize: 1001, width: 2048, height: 1536 },
+      ],
+    });
+  });
+
+  it('waits for video compression before processing photos', async () => {
+    // given: 영상을 줄이는 중에 편집을 마친다.
+    mockServer({});
+    pickMedia('pv');
+    const video = deferred<PreparedVideo>();
+    jest.mocked(prepareVideo).mockImplementationOnce(() => video.promise);
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await done();
+
+    // then: 한 번에 하나만 디코딩한다.
+    expect(prepareEditedPhoto).not.toHaveBeenCalled();
+    expect(screen.getByText('준비 중 2/2')).toBeOnTheScreen();
+
+    // when
+    await act(async () =>
+      video.resolve(preparedVideo({ uri: 'file:///picked/2.mov', width: 1080, height: 1920 })),
+    );
+    await flush();
+
+    // then
+    expect(processedUris()).toEqual(['file:///picked/1.heic']);
+  });
+
+  it('tells me the crops were reset when removing the first photo changes the ratio', async () => {
+    // given: 가로 사진 다음에 세로 사진을 골라 처리했다.
+    mockServer({ [CREATE]: ok(draft) });
+    jest.mocked(uploadMedia).mockImplementation(() => new Promise<void>(() => {}));
+    jest.mocked(launchImageLibraryAsync).mockResolvedValue({
+      canceled: false,
+      assets: [
+        { uri: 'file:///picked/1.heic', width: 4032, height: 3024, type: 'image' },
+        { uri: 'file:///picked/2.heic', width: 3024, height: 4032, type: 'image' },
+      ],
+    });
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await done();
+    expect(screen.queryByText(RESET_NOTICE)).toBeNull();
+
+    // when
+    await removeTile('1번째 사진');
+
+    // then: 세로 사진이 첫 장이 되어 다시 처리해야 한다.
+    expect(screen.getByText(RESET_NOTICE)).toBeOnTheScreen();
+    await press('올리기');
+    expect(processedUris()).toEqual([
+      'file:///picked/1.heic',
+      'file:///picked/2.heic',
+      'file:///picked/2.heic',
+    ]);
+    expect(jest.mocked(prepareEditedPhoto).mock.calls[2].slice(1)).toEqual([0.8, CENTERED, null]);
+  });
+
+  it('resets to original and tells me when a failed video makes another item first while editing', async () => {
+    // given: 첫 장이 영상이라 원본 비율만 보이는 편집 화면이 열려 있다.
+    mockServer({});
+    pickMedia('vp');
+    const video = deferred<PreparedVideo>();
+    jest.mocked(prepareVideo).mockImplementationOnce(() => video.promise);
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    expect(screen.getByRole('tab', { name: '1:1' })).toBeDisabled();
+
+    // when: 편집하는 사이 영상 준비가 실패하고, 편집을 마친다.
+    await act(async () => video.reject(new VideoError(VIDEO_FAILED)));
+    await flush();
+    await done();
+
+    // then: 사진이 첫 장이 된 비율로 다시 맞춰 처리한다.
+    expect(screen.getByText(RESET_NOTICE)).toBeOnTheScreen();
+    expect(screen.getByText(VIDEO_FAILED)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/번째 영상/)).toBeNull();
+    expect(jest.mocked(prepareEditedPhoto).mock.calls[0].slice(1)).toEqual([
+      LANDSCAPE,
+      CENTERED,
+      null,
+    ]);
+  });
+
+  it('leaves out a photo that fails to process and says so', async () => {
+    // given: 둘째 사진은 처리하다 실패한다(디코딩 오류).
+    mockServer({});
+    pickMedia('pp');
+    jest
+      .mocked(prepareEditedPhoto)
+      .mockImplementationOnce(async (source) => processed(source))
+      .mockRejectedValueOnce(new Error('skia decode failed'));
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await done();
+
+    // then
+    expect(screen.getByText(PICK_FAILED)).toBeOnTheScreen();
+    expect(screen.getByLabelText('1번째 사진')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('2번째 사진')).toBeNull();
+    expect(deleteAsync).toHaveBeenCalledWith('file:///cache/preview-2.jpg', { idempotent: true });
+    expect(upload()).toBeEnabled();
+  });
+
+  it('blocks picking, removing, editing and uploading while processing', async () => {
+    // given
+    mockServer({});
+    pickMedia('pp');
+    jest
+      .mocked(prepareEditedPhoto)
+      .mockImplementationOnce(() => new Promise<PreparedPhoto>(() => {}));
+    await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+
+    // when
+    await done();
+
+    // then
+    expect(screen.getByRole('progressbar', { name: '사진 처리 중 1/2' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '사진·영상 고르기' })).toBeDisabled();
+    expect(upload()).toBeDisabled();
+    const tile = screen.getByLabelText('1번째 사진');
+    expect(tile).toBeDisabled();
+    expect(tile.props.accessibilityActions).toBeUndefined();
+    await act(async () => fireEvent.press(tile));
+    expect(editorOpen()).toBe(false);
+  });
+
+  it('deletes preview and processed files and stops processing when I leave', async () => {
+    // given: 첫 장은 처리했고 둘째 장을 처리하는 중이다.
+    mockServer(feedRoutes);
+    pickMedia('ppp');
+    const second = deferred<PreparedPhoto>();
+    jest
+      .mocked(prepareEditedPhoto)
+      .mockImplementationOnce(async (source) => processed(source))
+      .mockImplementationOnce(() => second.promise);
+    const app = await renderApp('/posts/new');
+    await press('사진·영상 고르기');
+    await done();
+
+    // when: 떠난 뒤에 둘째 장 처리가 끝난다.
+    await act(async () => router.dismissTo('/feed'));
+    await flush();
+    await act(async () => second.resolve(processed(previewOf(pickedPhoto(2)))));
+    await flush();
+
+    // then: 셋째 장은 처리하지 않고, 임시 파일을 모두 지운다.
+    expect(app.getPathname()).toBe('/feed');
+    expect(prepareEditedPhoto).toHaveBeenCalledTimes(2);
+    for (const uri of [
+      'file:///cache/preview-1.jpg',
+      'file:///cache/preview-2.jpg',
+      'file:///cache/preview-3.jpg',
+      'file:///cache/1.jpg',
+      'file:///cache/2.jpg',
+    ]) {
+      expect(deleteAsync).toHaveBeenCalledWith(uri, { idempotent: true });
+    }
   });
 });

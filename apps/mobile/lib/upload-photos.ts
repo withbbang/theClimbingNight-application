@@ -89,25 +89,6 @@ async function saveUnderLimit(save: (quality: number) => Promise<SavedImage>): P
   throw new PhotoError('사진이 너무 커서 올릴 수 없어요. 다른 사진을 골라 주세요.');
 }
 
-/** 긴 변 2048px 이하, JPEG 0.85로 저장한다. 15MB를 넘으면 0.7로 한 번 더 저장한다. 빈 파일이면 바로 멈춘다. */
-export async function preparePhoto(asset: ImagePickerAsset): Promise<PreparedPhoto> {
-  // 디코딩할 때부터 줄여서 큰 원본을 메모리에 다 올리지 않는다. 방향(EXIF)도 네이티브가 맞춘다.
-  const context = ImageManipulator.manipulate(asset.uri, {
-    maxWidth: MAX_LONG_SIDE,
-    maxHeight: MAX_LONG_SIDE,
-  });
-  try {
-    const image = await context.renderAsync();
-    try {
-      return await saveUnderLimit((compress) => image.saveAsync({ compress, format: SaveFormat.JPEG }));
-    } finally {
-      image.release();
-    }
-  } finally {
-    context.release();
-  }
-}
-
 /** 편집 화면에 올리는 사진. 크기는 미리보기 판의 방향 맞춘 크기다. */
 export interface PhotoSource {
   /** 고른 원본. 저장할 때 다시 디코딩한다. */

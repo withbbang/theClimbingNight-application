@@ -1,11 +1,13 @@
 import { CENTERED } from '@/lib/photo-crop';
 import {
+  addItem,
   applyEditorResult,
   dropVideo,
   draftRatio,
   needsProcessing,
   removeItem,
   resolveVideo,
+  setPrepared,
   setRatio,
   toPreparedMedia,
   type MediaDraft,
@@ -229,5 +231,49 @@ describe('needsProcessing / toPreparedMedia', () => {
 
     expect(toPreparedMedia(draft)).toEqual([prepared('a'), preparedVideo(1, 1)]);
     expect(needsProcessing(draft)).toEqual([]);
+  });
+});
+
+describe('addItem', () => {
+  it('appends in order and keeps the ratio', () => {
+    const draft = draftOf([photo('a')], '1:1');
+
+    const result = addItem(draft, pending('v'));
+
+    expect(result.items.map((item) => item.id)).toEqual(['a', 'v']);
+    expect(result.ratio).toBe('1:1');
+  });
+
+  it('falls back to original when a video becomes the first item', () => {
+    const result = addItem(draftOf([], '4:5'), pending('v'));
+
+    expect(result.ratio).toBe('original');
+  });
+});
+
+describe('setPrepared', () => {
+  const unprocessed = (id: string, extra: Partial<PhotoDraft> = {}) =>
+    photo(id, 4000, 3000, { prepared: null, ...extra });
+
+  it('stores the result when nothing changed while processing', () => {
+    const basis = unprocessed('a');
+    const draft = draftOf([basis, unprocessed('b')]);
+
+    const result = setPrepared(draft, basis, draftRatio(draft), prepared('a'));
+
+    expect(result && photos(result)[0].prepared).toEqual(prepared('a'));
+    expect(result && photos(result)[1].prepared).toBeNull();
+  });
+
+  it('returns null when the photo was removed, re-edited or the ratio changed', () => {
+    const basis = unprocessed('a');
+    const draft = draftOf([basis]);
+    const ratio = draftRatio(draft);
+
+    expect(setPrepared(draftOf([]), basis, ratio, prepared('a'))).toBeNull();
+    expect(setPrepared(draftOf([unprocessed('a', { crop: CENTERED })]), basis, ratio, prepared('a'))).toBeNull();
+    expect(setPrepared(draftOf([unprocessed('a', { filter: FILTER })]), basis, ratio, prepared('a'))).toBeNull();
+    expect(setPrepared(draftOf([basis], '1:1'), basis, ratio, prepared('a'))).toBeNull();
+    expect(setPrepared(draftOf([photo('a')]), basis, ratio, prepared('x'))).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import type { ImagePickerAsset } from 'expo-image-picker';
 import { applyFilter } from '@/lib/apply-filter';
 import { CENTERED, cropRect } from '@/lib/photo-crop';
 import { FILTERS, filterMatrix } from '@/lib/photo-filters';
-import { loadPhotoDraft, prepareEditedPhoto, preparePhoto } from '@/lib/upload-photos';
+import { loadPhotoDraft, prepareEditedPhoto } from '@/lib/upload-photos';
 
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
@@ -68,90 +68,6 @@ beforeEach(() => {
   manipulate.mockReset();
   apply.mockReset();
   mockDeleted.length = 0;
-});
-
-describe('preparePhoto', () => {
-  it('resizes only when the long side is over 2048', async () => {
-    // given: 긴 변이 넘는 사진, 딱 2048인 사진, 작은 사진
-    mockFetch();
-    const cases = [
-      { source: asset(4032, 3024), expected: [2048, 1536] },
-      { source: asset(3024, 4032), expected: [1536, 2048] },
-      { source: asset(2048, 1000), expected: [2048, 1000] },
-      { source: asset(1600, 1200), expected: [1600, 1200] },
-    ];
-
-    for (const { source, expected } of cases) {
-      fakeManipulator(source, [2_000_000]);
-
-      // when
-      const prepared = await preparePhoto(source);
-
-      // then
-      expect(manipulate).toHaveBeenLastCalledWith(source.uri, { maxWidth: 2048, maxHeight: 2048 });
-      expect([prepared.width, prepared.height]).toEqual(expected);
-    }
-  });
-
-  it('saves as JPEG 0.85 and measures the saved file', async () => {
-    // given
-    mockFetch();
-    fakeManipulator(asset(4032, 3024), [2_345_678]);
-
-    // when
-    const prepared = await preparePhoto(asset(4032, 3024));
-
-    // then
-    const image = await manipulate.mock.results[0].value.renderAsync();
-    expect(image.saveAsync).toHaveBeenCalledWith({ compress: 0.85, format: 'jpeg' });
-    expect(prepared).toEqual({
-      kind: 'photo',
-      uri: 'file:///cache/saved-0.jpg',
-      width: 2048,
-      height: 1536,
-      byteSize: 2_345_678,
-      contentType: 'image/jpeg',
-    });
-  });
-
-  it('saves again at 0.7 when the first file is over 15MB', async () => {
-    // given: 첫 저장이 한도보다 1바이트 크다.
-    mockFetch();
-    fakeManipulator(asset(2048, 2048), [15_728_641, 15_728_640]);
-
-    // when
-    const prepared = await preparePhoto(asset(2048, 2048));
-
-    // then
-    const image = await manipulate.mock.results[0].value.renderAsync();
-    expect(image.saveAsync).toHaveBeenLastCalledWith({ compress: 0.7, format: 'jpeg' });
-    expect(prepared.byteSize).toBe(15_728_640);
-    expect(prepared.uri).toBe('file:///cache/saved-1.jpg');
-  });
-
-  it('throws when it is still over 15MB at 0.7', async () => {
-    // given
-    mockFetch();
-    fakeManipulator(asset(2048, 2048), [15_728_641, 15_728_641]);
-
-    // when / then
-    await expect(preparePhoto(asset(2048, 2048))).rejects.toThrow(
-      '사진이 너무 커서 올릴 수 없어요. 다른 사진을 골라 주세요.',
-    );
-  });
-
-  it('fails without saving again when the saved file is empty', async () => {
-    // given
-    mockFetch();
-    fakeManipulator(asset(2048, 2048), [0, 1000]);
-
-    // when / then: 크기 문제가 아니므로 0.7로 다시 저장하지 않는다.
-    await expect(preparePhoto(asset(2048, 2048))).rejects.toThrow(
-      '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
-    );
-    const image = await manipulate.mock.results[0].value.renderAsync();
-    expect(image.saveAsync).toHaveBeenCalledTimes(1);
-  });
 });
 
 interface EditorRecord {
@@ -319,13 +235,37 @@ describe('prepareEditedPhoto', () => {
   it('deletes the oversized file before saving again at 0.7', async () => {
     // given
     mockFetch();
-    fakeManipulator({ width: 2048, height: 2048 }, [15_728_641, 1_000]);
+    const editor = fakeEditor({ width: 2000, height: 1000 }, [15_728_641, 1_000]);
 
     // when
-    await preparePhoto(asset(2048, 2048));
+    await prepareEditedPhoto(SOURCE, 2, CENTERED, null);
 
     // then
-    expect(mockDeleted).toEqual(['file:///cache/saved-0.jpg']);
+    expect(editor.edited.saveAsync).toHaveBeenCalledTimes(2);
+    expect(mockDeleted).toEqual(['file:///cache/edited-0.jpg']);
+  });
+
+  it('throws when it is still over 15MB at 0.7', async () => {
+    // given
+    mockFetch();
+    fakeEditor({ width: 2000, height: 1000 }, [15_728_641, 15_728_641]);
+
+    // when / then
+    await expect(prepareEditedPhoto(SOURCE, 2, CENTERED, null)).rejects.toThrow(
+      '사진이 너무 커서 올릴 수 없어요. 다른 사진을 골라 주세요.',
+    );
+  });
+
+  it('fails without saving again when the saved file is empty', async () => {
+    // given
+    mockFetch();
+    const editor = fakeEditor({ width: 2000, height: 1000 }, [0, 1_000]);
+
+    // when / then: 크기 문제가 아니므로 0.7로 다시 저장하지 않는다.
+    await expect(prepareEditedPhoto(SOURCE, 2, CENTERED, null)).rejects.toThrow(
+      '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.',
+    );
+    expect(editor.edited.saveAsync).toHaveBeenCalledTimes(1);
   });
 
   it('deletes the intermediate JPEG and releases images when the filter fails', async () => {

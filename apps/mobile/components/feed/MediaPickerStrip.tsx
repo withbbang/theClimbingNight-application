@@ -18,7 +18,7 @@ import { PulseHolds } from '@/components/ui/PulseHolds';
 import { usePressScale } from '@/hooks/use-press-scale';
 import { useTheme } from '@/hooks/use-theme';
 import { MAX_VIDEOS } from '@/lib/prepare-video';
-import type { PreparedMedia } from '@/lib/upload-media';
+import type { MediaDraft } from '@/lib/post-draft';
 import { formatDuration, spokenDuration } from '@/lib/video-duration';
 
 const TILE = 104;
@@ -53,18 +53,46 @@ function VideoFace({ posterUri, durationMs }: { posterUri: string | null; durati
   );
 }
 
-interface TileProps {
-  item: PreparedMedia;
-  index: number;
-  locked: boolean;
-  onRemove: () => void;
+/** 아직 줄이는 중인 영상 칸. 홀드가 차례로 짚는다. */
+function PendingFace() {
+  const { colors } = useTheme();
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.fallback]}>
+      <PulseHolds color={colors.textMuted} />
+    </View>
+  );
 }
 
-/** 고른 사진·영상 하나. 길게 누르면 빠지며 줄어들고, 뒤의 칸이 자리를 메운다. */
-function Tile({ item, index, locked, onRemove }: TileProps) {
+function tileLabel(item: MediaDraft, index: number) {
+  if (item.kind === 'video') {
+    return `${index + 1}번째 영상, ${spokenDuration(item.video.durationMs)}`;
+  }
+  if (item.kind === 'pending-video') {
+    return `${index + 1}번째 영상, 준비 중`;
+  }
+  return `${index + 1}번째 사진`;
+}
+
+interface TileProps {
+  item: MediaDraft;
+  index: number;
+  /** 올리는 중이거나 준비·처리 중이라 빼거나 편집할 수 없다. */
+  locked: boolean;
+  onRemove: () => void;
+  onEdit: () => void;
+}
+
+/**
+ * 고른 사진·영상 하나. 사진은 눌러 편집하고, 길게 누르면 빠지며 줄어들고 뒤의 칸이 자리를 메운다.
+ * 처리한 사진은 처리 결과를, 처리 전에는 미리보기를 가운데 기준으로 채워 보인다.
+ */
+function Tile({ item, index, locked, onRemove, onEdit }: TileProps) {
   const { colors, motion, radius } = useTheme();
   const reduced = useReducedMotion();
   const press = usePressScale(0.92);
+  const photo = item.kind === 'photo';
+  // 대기 영상은 준비가 끝나야 뺄 수 있다(그동안은 늘 잠겨 있다).
+  const removable = !locked && item.kind !== 'pending-video';
 
   function remove() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -92,30 +120,32 @@ function Tile({ item, index, locked, onRemove }: TileProps) {
     >
       <Animated.View style={press.style}>
         <Pressable
-          accessibilityRole="image"
-          accessibilityLabel={
-            item.kind === 'video'
-              ? `${index + 1}번째 영상, ${spokenDuration(item.durationMs)}`
-              : `${index + 1}번째 사진`
+          accessibilityRole={photo ? 'button' : 'image'}
+          accessibilityLabel={tileLabel(item, index)}
+          accessibilityHint={
+            !removable ? undefined : photo ? '누르면 편집합니다. 길게 누르면 뺍니다.' : '길게 누르면 뺍니다.'
           }
-          accessibilityHint={locked ? undefined : '길게 누르면 뺍니다.'}
-          accessibilityActions={locked ? undefined : [{ name: 'remove', label: '빼기' }]}
+          accessibilityState={photo ? { disabled: locked } : undefined}
+          accessibilityActions={removable ? [{ name: 'remove', label: '빼기' }] : undefined}
           onAccessibilityAction={(event) => {
-            if (event.nativeEvent.actionName === 'remove') {
+            if (removable && event.nativeEvent.actionName === 'remove') {
               remove();
             }
           }}
-          disabled={locked}
+          disabled={!removable}
+          onPress={photo ? onEdit : undefined}
           delayLongPress={350}
           onLongPress={remove}
           {...press.handlers}
           style={[styles.tile, { borderRadius: radius.input, backgroundColor: colors.holdOff }]}
         >
           {item.kind === 'video' ? (
-            <VideoFace posterUri={item.posterUri} durationMs={item.durationMs} />
+            <VideoFace posterUri={item.video.posterUri} durationMs={item.video.durationMs} />
+          ) : item.kind === 'pending-video' ? (
+            <PendingFace />
           ) : (
             <Image
-              source={{ uri: item.uri }}
+              source={{ uri: item.prepared?.uri ?? item.source.previewUri }}
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               transition={reduced ? null : 180}
@@ -143,29 +173,31 @@ function Tile({ item, index, locked, onRemove }: TileProps) {
 }
 
 interface MediaPickerStripProps {
-  media: PreparedMedia[];
+  items: MediaDraft[];
   max: number;
-  /** 고른 사진·영상을 줄이는 중. */
+  /** 고른 사진·영상을 준비하거나 사진을 처리하는 중. 고르기·빼기·편집을 막는다. */
   preparing: boolean;
   /** 올리는 동안에는 고르거나 뺄 수 없다. */
   locked: boolean;
   onPick: () => void;
-  onRemove: (index: number) => void;
+  onRemove: (id: string) => void;
+  onEdit: (id: string) => void;
 }
 
 /** 고른 사진·영상 미리보기 줄. 끝의 칸을 눌러 더 고른다. */
 export function MediaPickerStrip({
-  media,
+  items,
   max,
   preparing,
   locked,
   onPick,
   onRemove,
+  onEdit,
 }: MediaPickerStripProps) {
   const { colors, radius, space } = useTheme();
   const press = usePressScale(0.94);
-  const empty = media.length === 0;
-  const canPick = media.length < max && !locked;
+  const empty = items.length === 0;
+  const canPick = items.length < max && !locked;
 
   return (
     <View style={{ gap: space(2) }}>
@@ -174,13 +206,14 @@ export function MediaPickerStrip({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: space(2) }}
       >
-        {media.map((item, index) => (
+        {items.map((item, index) => (
           <Tile
-            key={item.uri}
+            key={item.id}
             item={item}
             index={index}
-            locked={locked}
-            onRemove={() => onRemove(index)}
+            locked={locked || preparing}
+            onRemove={() => onRemove(item.id)}
+            onEdit={() => onEdit(item.id)}
           />
         ))}
         {canPick || preparing ? (
@@ -214,7 +247,7 @@ export function MediaPickerStrip({
       <AppText variant="caption" tone="muted">
         {empty
           ? `${max}개까지 고를 수 있어요. 영상은 3분 이하로 ${MAX_VIDEOS}개까지예요.`
-          : `${media.length}/${max}개. 길게 누르면 뺄 수 있어요.`}
+          : `${items.length}/${max}개. 사진을 누르면 편집하고, 길게 누르면 뺄 수 있어요.`}
       </AppText>
     </View>
   );
