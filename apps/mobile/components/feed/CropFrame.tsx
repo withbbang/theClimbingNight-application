@@ -244,7 +244,8 @@ export function CropFrame({
           accessibilityHint="끌어서 옮기고 두 손가락으로 확대해요. 두 번 탭하면 확대를 풀어요."
           style={[
             styles.frame,
-            frame,
+            // RN 스타일은 x·y를 모르므로 Skia 좌표(frame)를 left·top으로 옮긴다. 그림자 clip과 같은 자리다.
+            { left: frame.x, top: frame.y, width: frame.width, height: frame.height },
             { borderColor: colors.onPhoto, borderRadius: radius.input / 3 },
           ]}
         >
