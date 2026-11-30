@@ -66,7 +66,8 @@ class ReportServiceTest {
 	@BeforeEach
 	void setUp() {
 		service = new ReportService(reports, posts, comments, counter, users, blocks, scheduler, events,
-				mock(DmMessageRepository.class), mock(DmRoomMemberRepository.class));
+				mock(DmMessageRepository.class), mock(DmRoomMemberRepository.class),
+				mock(com.theclimbingnight.moderation.repository.DmReportScopeRepository.class));
 	}
 
 	private Post givenPost(PostStatus status) {

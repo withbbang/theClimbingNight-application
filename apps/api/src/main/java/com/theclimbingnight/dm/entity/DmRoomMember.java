@@ -12,9 +12,12 @@ import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+/** 바뀐 컬럼만 UPDATE한다. 보낸 사람의 읽음 표시(markRead)가 동시에 바뀐 muted 같은 다른 컬럼을 낡은 값으로 덮지 않게 한다. */
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity

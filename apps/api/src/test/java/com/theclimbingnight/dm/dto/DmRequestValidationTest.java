@@ -33,6 +33,13 @@ class DmRequestValidationTest {
 	}
 
 	@Test
+	void body_length_counts_code_points_so_emoji_are_single() {
+		String emoji = "\uD83D\uDE00";
+		assertThat(validator.validate(new DmTextSendRequest(UUID, emoji.repeat(1000)))).isEmpty();
+		assertThat(validator.validate(new DmTextSendRequest(UUID, emoji.repeat(1001)))).isNotEmpty();
+	}
+
+	@Test
 	void invalid_client_message_id_is_violation() {
 		assertThat(validator.validate(new DmTextSendRequest("not-a-uuid", "hi"))).isNotEmpty();
 		assertThat(validator.validate(new DmTextSendRequest(null, "hi"))).isNotEmpty();

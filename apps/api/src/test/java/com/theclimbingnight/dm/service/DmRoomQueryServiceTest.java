@@ -194,4 +194,62 @@ class DmRoomQueryServiceTest {
 		assertThatThrownBy(() -> service.get(3, 7)).isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COMMON_NOT_FOUND));
 	}
+
+	private DmRoomMember left(long roomId, long userId) {
+		DmRoomMember member = DmRoomMember.join(roomId, userId, 0, NOW);
+		member.leave(20, NOW);
+		return member;
+	}
+
+	@Test
+	void direct_list_keeps_partner_who_left() {
+		DmRoom direct = room(7, DmRoom.direct(3, 4, 3), 20);
+		given(rooms.findListedRooms(eq(3L), anyLong(), anyCollection(), any(Pageable.class)))
+				.willReturn(List.of(direct));
+		given(members.findAllByRoomIdIn(anyCollection()))
+				.willReturn(List.of(DmRoomMember.join(7, 3, 0, NOW), left(7, 4)));
+		given(messages.findAllById(anyCollection())).willReturn(List.of(text(20, 7, 3)));
+
+		DmRoomSummaryResponse summary = service.list(3, null, 20).items().get(0);
+
+		assertThat(summary.members()).extracting(m -> m.id()).containsExactly(4L);
+		assertThat(summary.members().get(0).nickname()).isEqualTo("u4");
+		assertThat(summary.memberCount()).isEqualTo(1);
+	}
+
+	@Test
+	void direct_detail_keeps_withdrawn_partner_inactive() {
+		DmRoom direct = room(7, DmRoom.direct(3, 4, 3), 20);
+		User withdrawn = user(4);
+		withdrawn.withdraw(NOW);
+		lenient().when(users.findAllById(anyCollection())).thenReturn(List.of(user(3), withdrawn));
+		DmRoomMember mine = DmRoomMember.join(7, 3, 0, NOW);
+		given(members.findByRoomIdAndUserId(7L, 3L)).willReturn(Optional.of(mine));
+		given(rooms.findById(7L)).willReturn(Optional.of(direct));
+		given(members.findAllByRoomId(7L)).willReturn(List.of(mine, left(7, 4)));
+
+		var response = service.get(3, 7);
+
+		assertThat(response.members()).hasSize(2);
+		var partner = response.members().stream().filter(m -> m.id() == 4L).findFirst().orElseThrow();
+		assertThat(partner.active()).isFalse();
+		assertThat(partner.nickname()).isNull();
+		assertThat(partner.avatarUrl()).isNull();
+		assertThat(response.members().stream().filter(m -> m.id() == 3L).findFirst().orElseThrow().active())
+				.isTrue();
+	}
+
+	@Test
+	void group_detail_lists_active_only() {
+		DmRoom group = room(8, DmRoom.group("팟", 3), 15);
+		DmRoomMember mine = DmRoomMember.join(8, 3, 0, NOW);
+		given(members.findByRoomIdAndUserId(8L, 3L)).willReturn(Optional.of(mine));
+		given(rooms.findById(8L)).willReturn(Optional.of(group));
+		given(members.findAllByRoomId(8L)).willReturn(List.of(mine, DmRoomMember.join(8, 5, 0, NOW), left(8, 4)));
+
+		var response = service.get(3, 8);
+
+		assertThat(response.members()).extracting(m -> m.id()).containsExactlyInAnyOrder(3L, 5L);
+		assertThat(response.members()).allMatch(m -> m.active());
+	}
 }

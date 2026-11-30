@@ -12,6 +12,7 @@ import com.theclimbingnight.dm.dto.DmUnreadCountResponse;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmRoom;
 import com.theclimbingnight.dm.entity.DmRoomMember;
+import com.theclimbingnight.dm.entity.DmRoomType;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
@@ -89,7 +90,7 @@ public class DmRoomQueryService {
 				.collect(Collectors.groupingBy(DmRoomMember::getRoomId));
 		Map<Long, DmMessageResponse> lastMessages = lastMessages(userId, page);
 		List<Long> blockedIds = blockedSenderIds(myBlocks);
-		Map<Long, DmSenderResponse> senders = previewSenders(userId, byRoom.values());
+		Map<Long, DmSenderResponse> senders = previewSenders(userId, page, byRoom);
 		List<DmRoomSummaryResponse> items = page.stream().map(room -> {
 			List<DmRoomMember> all = byRoom.getOrDefault(room.getId(), List.of());
 			DmRoomMember mine = all.stream().filter(m -> m.getUserId() == userId && m.isActive()).findFirst()
@@ -97,13 +98,13 @@ public class DmRoomQueryService {
 			if (mine == null) {
 				return null; // 조회 중에 나간 방은 건너뛴다
 			}
-			List<DmRoomMember> others = activeOthers(all, userId);
+			List<DmRoomMember> others = previewOthers(room, all, userId);
 			List<DmSenderResponse> preview = others.stream().limit(PREVIEW_MEMBERS)
 					.map(m -> senders.get(m.getUserId())).toList();
 			int unread = messages.countUnread(room.getId(),
 					Math.max(mine.getLastReadMessageId(), mine.getVisibleFromMessageId()), userId, blockedIds);
 			return new DmRoomSummaryResponse(room.getId(), room.getType().name(), room.getTitle(),
-					others.size() + 1, preview, lastMessages.get(room.getLastMessageId()), unread, mine.isMuted());
+					activeOthers(all, userId).size() + 1, preview, lastMessages.get(room.getLastMessageId()), unread, mine.isMuted());
 		}).filter(java.util.Objects::nonNull).toList();
 		return new CursorResponse<>(items, next);
 	}
@@ -152,6 +153,15 @@ public class DmRoomQueryService {
 				.sorted(Comparator.comparingLong(DmRoomMember::getUserId)).toList();
 	}
 
+	/** 미리보기에 쓸 상대. 1:1은 나간 상대도 넣어 방 이름을 붙일 수 있게 하고, 단체방은 활성 멤버만이다. */
+	private static List<DmRoomMember> previewOthers(DmRoom room, List<DmRoomMember> all, long userId) {
+		if (room.getType() != DmRoomType.DIRECT) {
+			return activeOthers(all, userId);
+		}
+		return all.stream().filter(m -> m.getUserId() != userId)
+				.sorted(Comparator.comparingLong(DmRoomMember::getUserId)).toList();
+	}
+
 	private Map<Long, DmMessageResponse> lastMessages(long userId, List<DmRoom> page) {
 		List<Long> ids = page.stream().map(DmRoom::getLastMessageId).toList();
 		List<DmMessage> found = messages.findAllById(ids);
@@ -163,10 +173,12 @@ public class DmRoomQueryService {
 		return result;
 	}
 
-	private Map<Long, DmSenderResponse> previewSenders(long userId, Iterable<List<DmRoomMember>> all) {
+	private Map<Long, DmSenderResponse> previewSenders(long userId, List<DmRoom> page,
+			Map<Long, List<DmRoomMember>> byRoom) {
 		Set<Long> ids = new LinkedHashSet<>();
-		for (List<DmRoomMember> list : all) {
-			activeOthers(list, userId).stream().limit(PREVIEW_MEMBERS).forEach(m -> ids.add(m.getUserId()));
+		for (DmRoom room : page) {
+			previewOthers(room, byRoom.getOrDefault(room.getId(), List.of()), userId).stream().limit(PREVIEW_MEMBERS)
+					.forEach(m -> ids.add(m.getUserId()));
 		}
 		Map<Long, User> byId = users.findAllById(ids).stream()
 				.collect(Collectors.toMap(User::getId, Function.identity()));

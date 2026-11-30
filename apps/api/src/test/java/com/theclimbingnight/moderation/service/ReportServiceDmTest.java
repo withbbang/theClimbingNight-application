@@ -57,13 +57,19 @@ class ReportServiceDmTest {
 	@Mock ApplicationEventPublisher events;
 	@Mock DmMessageRepository dmMessages;
 	@Mock DmRoomMemberRepository dmMembers;
+	@Mock com.theclimbingnight.moderation.repository.DmReportScopeRepository dmScopes;
 
 	private ReportService service;
 
 	@BeforeEach
 	void setUp() {
 		service = new ReportService(reports, posts, comments, counter, users, blocks, scheduler, events, dmMessages,
-				dmMembers);
+				dmMembers, dmScopes);
+		org.mockito.Mockito.lenient().when(reports.saveAndFlush(any())).thenAnswer(inv -> {
+			com.theclimbingnight.moderation.entity.Report report = inv.getArgument(0);
+			ReflectionTestUtils.setField(report, "id", 555L);
+			return report;
+		});
 	}
 
 	private DmMessage message() {
@@ -162,6 +168,11 @@ class ReportServiceDmTest {
 		service.submit(REPORTER, request(ReportReason.SPAM));
 
 		verify(reports).saveAndFlush(any());
+		org.mockito.ArgumentCaptor<com.theclimbingnight.moderation.entity.DmReportScope> scope = org.mockito.ArgumentCaptor
+				.forClass(com.theclimbingnight.moderation.entity.DmReportScope.class);
+		verify(dmScopes).save(scope.capture());
+		assertThat(scope.getValue().getReportId()).isEqualTo(555L);
+		assertThat(scope.getValue().getVisibleFromMessageId()).isEqualTo(0L);
 		verifyNoInteractions(blocks);
 		assertThat(message.getStatus()).isEqualTo(DmMessageStatus.VISIBLE);
 	}

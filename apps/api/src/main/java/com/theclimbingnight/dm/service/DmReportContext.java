@@ -10,6 +10,7 @@ import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
 import com.theclimbingnight.moderation.dto.ReportDmMessageResponse;
+import com.theclimbingnight.moderation.repository.DmReportScopeRepository;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -32,13 +33,15 @@ public class DmReportContext {
 	private final DmRoomMemberRepository members;
 	private final DmMessageRepository messages;
 	private final DmMessageMapper mapper;
+	private final DmReportScopeRepository scopes;
 
 	public DmReportContext(DmRoomRepository rooms, DmRoomMemberRepository members, DmMessageRepository messages,
-			DmMessageMapper mapper) {
+			DmMessageMapper mapper, DmReportScopeRepository scopes) {
 		this.rooms = rooms;
 		this.members = members;
 		this.messages = messages;
 		this.mapper = mapper;
+		this.scopes = scopes;
 	}
 
 	@Transactional(readOnly = true)
@@ -65,14 +68,17 @@ public class DmReportContext {
 		Optional<DmRoomMember> reporter = members.findByRoomIdAndUserId(message.getRoomId(), firstReporterId);
 		List<DmMessage> before = List.of();
 		List<DmMessage> after = List.of();
-		if (reporter.isPresent()) {
-			DmRoomMember member = reporter.get();
-			long maxId = member.getLeftMessageId() == null ? Long.MAX_VALUE : member.getLeftMessageId();
-			before = new ArrayList<>(messages.findContextBefore(message.getRoomId(), member.getVisibleFromMessageId(),
-					message.getId(), PageRequest.of(0, CONTEXT_SIZE)));
+		// 아래 한계는 신고 때 남긴 값이다. 없으면(있어서는 안 된다) 지금의 멤버 행으로 대신한다.
+		Optional<Long> lower = scopes.findVisibleFrom(firstReporterId, message.getId());
+		if (lower.isPresent() || reporter.isPresent()) {
+			long visibleFrom = lower.orElseGet(() -> reporter.get().getVisibleFromMessageId());
+			// 위 한계: 지금 나간 상태면 나간 시점까지, 아니면 제한 없음
+			long maxId = reporter.map(DmRoomMember::getLeftMessageId).orElse(Long.MAX_VALUE);
+			before = new ArrayList<>(messages.findContextBefore(message.getRoomId(), visibleFrom, message.getId(),
+					PageRequest.of(0, CONTEXT_SIZE)));
 			Collections.reverse(before);
-			after = messages.findContextAfter(message.getRoomId(), member.getVisibleFromMessageId(), message.getId(),
-					maxId, PageRequest.of(0, CONTEXT_SIZE));
+			after = messages.findContextAfter(message.getRoomId(), visibleFrom, message.getId(), maxId,
+					PageRequest.of(0, CONTEXT_SIZE));
 		}
 		List<DmMessage> all = new ArrayList<>(before);
 		all.add(message);

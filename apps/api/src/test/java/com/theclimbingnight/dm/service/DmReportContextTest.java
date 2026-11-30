@@ -35,6 +35,8 @@ class DmReportContextTest {
 	@Autowired DmRoomMemberRepository members;
 	@Autowired DmMessageRepository messages;
 	@Autowired UserRepository users;
+	@Autowired com.theclimbingnight.moderation.repository.ReportRepository reports;
+	@Autowired com.theclimbingnight.moderation.repository.DmReportScopeRepository scopes;
 
 	private DmReportContext context;
 	private long sender;
@@ -44,7 +46,8 @@ class DmReportContextTest {
 
 	@BeforeEach
 	void setUp() {
-		context = new DmReportContext(rooms, members, messages, new DmMessageMapper(users, mock(UserAvatars.class)));
+		context = new DmReportContext(rooms, members, messages, new DmMessageMapper(users, mock(UserAvatars.class)),
+				scopes);
 		sender = users.saveAndFlush(User.create("보낸이")).getId();
 		reporter = users.saveAndFlush(User.create("신고자")).getId();
 		room = rooms.saveAndFlush(DmRoom.group("방", sender)).getId();
@@ -123,5 +126,44 @@ class DmReportContextTest {
 		assertThat(result.message().id()).isEqualTo(ids.get(1));
 		assertThat(result.before()).isEmpty();
 		assertThat(result.after()).isEmpty();
+	}
+
+	private void report(long messageId, long visibleFrom) {
+		var saved = reports.saveAndFlush(com.theclimbingnight.moderation.entity.Report.open(reporter,
+				com.theclimbingnight.moderation.entity.ReportTargetType.DM_MESSAGE, messageId,
+				com.theclimbingnight.moderation.entity.ReportReason.SPAM, null));
+		scopes.saveAndFlush(com.theclimbingnight.moderation.entity.DmReportScope.of(saved.getId(), visibleFrom));
+	}
+
+	@Test
+	void context_survives_reporter_leaving_direct() {
+		seed(9);
+		DmRoomMember member = members.saveAndFlush(DmRoomMember.join(room, reporter, ids.get(2), T0));
+		report(ids.get(4), ids.get(2));
+		// 1:1에서 나가면 보이는 시작점이 마지막 메시지로 올라간다
+		member.leave(ids.get(8), T0);
+		member.resetVisibleFrom(ids.get(8));
+		members.saveAndFlush(member);
+
+		ReportDmMessageResponse result = context.of(ids.get(4), reporter);
+
+		assertThat(idsOf(result.before())).containsExactly(ids.get(3));
+		assertThat(idsOf(result.after())).containsExactly(ids.get(5), ids.get(6), ids.get(7), ids.get(8));
+	}
+
+	@Test
+	void context_survives_reporter_withdrawal() {
+		seed(6);
+		DmRoomMember member = members.saveAndFlush(DmRoomMember.join(room, reporter, 0, T0));
+		report(ids.get(3), 0);
+		// 탈퇴: 방을 나가고 보이는 시작점을 마지막 메시지로 올린다
+		member.leave(ids.get(5), T0);
+		member.resetVisibleFrom(ids.get(5));
+		members.saveAndFlush(member);
+
+		ReportDmMessageResponse result = context.of(ids.get(3), reporter);
+
+		assertThat(idsOf(result.before())).containsExactly(ids.get(0), ids.get(1), ids.get(2));
+		assertThat(idsOf(result.after())).containsExactly(ids.get(4), ids.get(5));
 	}
 }

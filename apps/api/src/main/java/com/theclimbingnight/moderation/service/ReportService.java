@@ -9,6 +9,7 @@ import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmMessageStatus;
 import com.theclimbingnight.dm.entity.DmMessageType;
+import com.theclimbingnight.dm.entity.DmRoomMember;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
@@ -17,10 +18,12 @@ import com.theclimbingnight.feed.entity.PostStatus;
 import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.media.job.MediaJobScheduler;
 import com.theclimbingnight.moderation.dto.ReportCreateRequest;
+import com.theclimbingnight.moderation.entity.DmReportScope;
 import com.theclimbingnight.moderation.entity.Report;
 import com.theclimbingnight.moderation.entity.ReportReason;
 import com.theclimbingnight.moderation.entity.ReportStatus;
 import com.theclimbingnight.moderation.entity.ReportTargetType;
+import com.theclimbingnight.moderation.repository.DmReportScopeRepository;
 import com.theclimbingnight.moderation.repository.ReportRepository;
 import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
@@ -58,10 +61,11 @@ public class ReportService {
 	private final ApplicationEventPublisher events;
 	private final DmMessageRepository dmMessages;
 	private final DmRoomMemberRepository dmMembers;
+	private final DmReportScopeRepository dmScopes;
 
 	public ReportService(ReportRepository reports, PostRepository posts, CommentRepository comments,
 			CommentCounter counter, UserRepository users, UserBlockRepository blocks, MediaJobScheduler scheduler, ApplicationEventPublisher events,
-			DmMessageRepository dmMessages, DmRoomMemberRepository dmMembers) {
+			DmMessageRepository dmMessages, DmRoomMemberRepository dmMembers, DmReportScopeRepository dmScopes) {
 		this.reports = reports;
 		this.posts = posts;
 		this.comments = comments;
@@ -72,6 +76,7 @@ public class ReportService {
 		this.events = events;
 		this.dmMessages = dmMessages;
 		this.dmMembers = dmMembers;
+		this.dmScopes = dmScopes;
 	}
 
 	@Transactional
@@ -146,13 +151,16 @@ public class ReportService {
 				.filter(m -> m.getType() != DmMessageType.SYSTEM && !m.isDeleted()
 						&& m.getStatus() == DmMessageStatus.VISIBLE)
 				.orElseThrow(ReportService::notFound);
-		dmMembers.findByRoomIdAndUserId(message.getRoomId(), reporterId)
+		DmRoomMember reporter = dmMembers.findByRoomIdAndUserId(message.getRoomId(), reporterId)
 				.filter(m -> m.isActive() && message.getId() > m.getVisibleFromMessageId())
 				.orElseThrow(ReportService::notFound);
 		if (message.getSenderId() != null && message.getSenderId() == reporterId) {
 			throw new BusinessException(ErrorCode.REPORT_SELF);
 		}
-		long openReports = save(reporterId, request);
+		Saved saved = saveReport(reporterId, request);
+		// 신고자가 나중에 나가거나 탈퇴해도 운영진 맥락 범위가 유지되도록 지금의 보이는 시작점을 남긴다.
+		dmScopes.save(DmReportScope.of(saved.report().getId(), reporter.getVisibleFromMessageId()));
+		long openReports = saved.openReports();
 		if (request.reason() == ReportReason.PORTRAIT_PRIVACY || openReports >= AUTO_HIDE_REPORTERS) {
 			message.hide(true);
 			events.publishEvent(new DmMessageUpdatedEvent(message.getRoomId(), message.getId()));
@@ -164,11 +172,19 @@ public class ReportService {
 	 * 호출한 쪽이 대상 행을 잠근 상태여야 한다.
 	 */
 	private long save(long reporterId, ReportCreateRequest request) {
+		return saveReport(reporterId, request).openReports();
+	}
+
+	private record Saved(Report report, long openReports) {
+	}
+
+	private Saved saveReport(long reporterId, ReportCreateRequest request) {
 		long openBefore = reports.countByTargetTypeAndTargetIdAndStatus(request.targetType(), request.targetId(),
 				ReportStatus.OPEN);
 		String detail = request.detail() == null || request.detail().isBlank() ? null : request.detail().strip();
+		Report report;
 		try {
-			reports.saveAndFlush(Report.open(reporterId, request.targetType(), request.targetId(), request.reason(),
+			report = reports.saveAndFlush(Report.open(reporterId, request.targetType(), request.targetId(), request.reason(),
 					detail));
 		} catch (DataIntegrityViolationException e) {
 			if (ConstraintViolations.violated(e).contains(CONSTRAINT_REPORTER_TARGET)) {
@@ -179,7 +195,7 @@ public class ReportService {
 		if (openBefore == 0) {
 			events.publishEvent(new ReportSubmittedEvent(request.targetType(), request.targetId(), reporterId));
 		}
-		return openBefore + 1;
+		return new Saved(report, openBefore + 1);
 	}
 
 	private static BusinessException notFound() {
