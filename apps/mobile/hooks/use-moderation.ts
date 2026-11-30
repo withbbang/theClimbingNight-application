@@ -16,11 +16,16 @@ import type {
 
 const BLOCKS = ['blocks'];
 const REPORT_TARGETS = ['report-targets'];
-const TYPE_ORDER: Record<ReportTargetType, number> = { POST: 0, COMMENT: 1, USER: 2 };
+const TYPE_ORDER: Record<ReportTargetType, number> = {
+  POST: 0,
+  COMMENT: 1,
+  USER: 2,
+  DM_MESSAGE: 3,
+};
 
-/** 게시물과 사용자의 ID가 겹칠 수 있어 종류까지 넣은 목록 키. */
+/** 게시물·사용자·메시지의 ID가 겹칠 수 있어 종류까지 넣은 목록 키. */
 export const reportTargetKey = (target: Pick<ReportTargetResponse, 'targetType' | 'targetId'>) =>
-  target.targetId * 3 + TYPE_ORDER[target.targetType];
+  target.targetId * 4 + TYPE_ORDER[target.targetType];
 
 /**
  * 이미 신고했거나(409) 글이 이미 내려갔으면(404) 신고한 사람에게는 접수와 같다.
@@ -70,6 +75,8 @@ function useBlockMutation(send: (userId: number) => Promise<unknown>) {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ['posts'] });
       void client.invalidateQueries({ queryKey: BLOCKS });
+      // 1:1 차단은 서버가 대화 목록에서 그 방을 뺀다.
+      void client.invalidateQueries({ queryKey: ['dm'] });
     },
   });
   return { ...mutation, submit: useSubmit(mutation) };

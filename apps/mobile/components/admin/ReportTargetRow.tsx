@@ -16,7 +16,7 @@ import type { ReportTargetAction, ReportTargetResponse } from '@/types/api/moder
 
 const THUMB = 64;
 const SHOWN_DETAILS = 3;
-const BADGES = { USER: '사용자', COMMENT: '댓글', POST: '게시물' } as const;
+const BADGES = { USER: '사용자', COMMENT: '댓글', POST: '게시물', DM_MESSAGE: '메시지' } as const;
 const HIDDEN = ['HIDDEN', 'HIDDEN_PENDING'];
 
 // 지운 글(DELETED) 말고도 서버가 숨김·복원을 404로 거절하는 상태(ModerationService.lockedPost). 기각만 할 수 있다.

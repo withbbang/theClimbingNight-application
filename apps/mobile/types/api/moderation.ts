@@ -1,6 +1,7 @@
+import type { ReportDmMessageResponse } from '@/types/api/dm';
 import type { PostAuthorResponse, PostResponse } from '@/types/api/post';
 
-export type ReportTargetType = 'POST' | 'COMMENT' | 'USER';
+export type ReportTargetType = 'POST' | 'COMMENT' | 'USER' | 'DM_MESSAGE';
 export type ReportReason = 'SPAM' | 'SEXUAL' | 'ABUSE' | 'PORTRAIT_PRIVACY' | 'OTHER';
 export type ReportTargetAction =
   | 'HIDE'
@@ -56,5 +57,7 @@ export interface ReportTargetResponse {
   /** USER 대상일 때만. 96px, 없으면 null. */
   userProfileImageUrl: string | null;
   userBio: string | null;
+  /** DM_MESSAGE 대상일 때만. 신고한 첫 사람이 볼 수 있던 앞뒤 맥락. */
+  dmMessage: ReportDmMessageResponse | null;
   cleanupFailed: boolean;
 }

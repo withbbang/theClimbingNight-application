@@ -28,6 +28,7 @@ const target = (over: Partial<ReportTargetResponse> = {}): ReportTargetResponse 
   userNickname: null,
   userProfileImageUrl: null,
   userBio: null,
+  dmMessage: null,
   cleanupFailed: false,
   ...over,
 });
