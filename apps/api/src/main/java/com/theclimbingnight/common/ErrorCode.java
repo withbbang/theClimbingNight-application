@@ -51,7 +51,13 @@ public enum ErrorCode {
 	POST_NOT_EDITABLE(HttpStatus.CONFLICT, "숨겨지거나 삭제된 글은 고칠 수 없습니다."),
 	BLOCK_SELF(HttpStatus.BAD_REQUEST, "자기 자신은 차단할 수 없습니다."),
 	REPORT_SELF(HttpStatus.BAD_REQUEST, "내 글은 신고할 수 없습니다."),
-	REPORT_ALREADY_SUBMITTED(HttpStatus.CONFLICT, "이미 신고한 항목입니다.");
+	REPORT_ALREADY_SUBMITTED(HttpStatus.CONFLICT, "이미 신고한 항목입니다."),
+	DM_CANNOT_SEND(HttpStatus.FORBIDDEN, "메시지를 보낼 수 없어요."),
+	DM_ROOM_FULL(HttpStatus.CONFLICT, "대화방은 100명까지 들어올 수 있어요."),
+	DM_GROUP_TOO_SMALL(HttpStatus.BAD_REQUEST, "단체방은 두 명 이상 골라 주세요."),
+	DM_CANNOT_INVITE(HttpStatus.FORBIDDEN, "초대할 수 없는 사용자가 있어요."),
+	DM_NOT_GROUP(HttpStatus.CONFLICT, "1:1 대화에서는 할 수 없어요."),
+	DM_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요.");
 
 	private final HttpStatus status;
 	private final String message;
