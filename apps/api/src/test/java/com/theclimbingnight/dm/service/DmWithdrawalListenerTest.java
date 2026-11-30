@@ -113,6 +113,27 @@ class DmWithdrawalListenerTest {
 	}
 
 	@Test
+	void messages_are_kept() {
+		DmRoom g = group(3, 30);
+		given(members.findActiveRoomIdsByUserId(ME)).willReturn(List.of(3L));
+		stub(g);
+		DmMessage normal = DmMessage.text(3, ME, "내 글", "11111111-1111-1111-1111-111111111111");
+		DmMessage deleted = DmMessage.text(3, ME, "지운 글", "22222222-2222-2222-2222-222222222222");
+		deleted.delete(NOW);
+
+		listener.on(new UserWithdrawnEvent(ME));
+
+		assertThat(normal.getBody()).isEqualTo("내 글");
+		assertThat(normal.isDeleted()).isFalse();
+		assertThat(deleted.getBody()).isEqualTo("지운 글");
+		assertThat(deleted.isDeleted()).isTrue();
+		// 리스너가 메시지에 쓰는 건 LEFT 시스템 메시지 한 건뿐이다(기존 메시지 저장·삭제 없음).
+		ArgumentCaptor<DmMessage> captor = ArgumentCaptor.forClass(DmMessage.class);
+		verify(writer).append(any(DmRoom.class), captor.capture());
+		assertThat(captor.getValue().getSystemPayload().kind()).isEqualTo(DmSystemKind.LEFT);
+	}
+
+	@Test
 	void already_left_rooms_are_skipped() {
 		DmRoom g = group(3, 30);
 		given(members.findActiveRoomIdsByUserId(ME)).willReturn(List.of(3L));

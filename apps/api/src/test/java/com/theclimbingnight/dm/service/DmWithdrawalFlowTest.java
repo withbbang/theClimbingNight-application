@@ -52,6 +52,10 @@ class DmWithdrawalFlowTest {
 		userIds.forEach(users::deleteById);
 	}
 
+	private List<DmMessage> messagesOf(long roomId) {
+		return messages.findAll().stream().filter(m -> m.getRoomId() == roomId).toList();
+	}
+
 	@Test
 	void withdrawal_leaves_group_and_direct_and_keeps_messages() {
 		User leaving = users.save(User.create("dmWdLeave"));
@@ -67,6 +71,7 @@ class DmWithdrawalFlowTest {
 			}
 			DmRoom locked = rooms.findByIdForUpdate(group.getId()).orElseThrow();
 			writer.append(locked, DmMessage.text(group.getId(), a.getId(), "안녕", UUID.randomUUID().toString()));
+			roomIds.add(group.getId());
 			return group.getId();
 		});
 		long directId = tx.execute(s -> {
@@ -75,10 +80,9 @@ class DmWithdrawalFlowTest {
 			members.save(DmRoomMember.join(direct.getId(), a.getId(), 0, clock.instant()));
 			DmRoom locked = rooms.findByIdForUpdate(direct.getId()).orElseThrow();
 			writer.append(locked, DmMessage.text(direct.getId(), a.getId(), "1:1", UUID.randomUUID().toString()));
+			roomIds.add(direct.getId());
 			return direct.getId();
 		});
-		roomIds.add(groupId);
-		roomIds.add(directId);
 
 		userService.withdraw(me);
 
@@ -87,7 +91,7 @@ class DmWithdrawalFlowTest {
 		assertThat(groupRow.isActive()).isFalse();
 		assertThat(directRow.isActive()).isFalse();
 		assertThat(members.findByRoomIdAndUserId(groupId, a.getId()).orElseThrow().isActive()).isTrue();
-		List<DmMessage> groupMessages = messages.findAll().stream().filter(m -> m.getRoomId() == groupId).toList();
+		List<DmMessage> groupMessages = messagesOf(groupId);
 		assertThat(groupMessages).hasSize(2);
 		assertThat(groupMessages).anySatisfy(m -> {
 			assertThat(m.getType()).isEqualTo(DmMessageType.SYSTEM);
@@ -95,7 +99,7 @@ class DmWithdrawalFlowTest {
 			assertThat(m.getSystemPayload().actorId()).isEqualTo(me);
 		});
 		assertThat(groupMessages).anySatisfy(m -> assertThat(m.getBody()).isEqualTo("안녕"));
-		List<DmMessage> directMessages = messages.findAll().stream().filter(m -> m.getRoomId() == directId).toList();
+		List<DmMessage> directMessages = messagesOf(directId);
 		assertThat(directMessages).hasSize(1);
 		assertThat(directRow.getVisibleFromMessageId()).isEqualTo(directMessages.get(0).getId());
 	}

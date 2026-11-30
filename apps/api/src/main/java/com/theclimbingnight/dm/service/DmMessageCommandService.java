@@ -20,6 +20,7 @@ import com.theclimbingnight.user.repository.UserRepository;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -57,7 +58,7 @@ public class DmMessageCommandService {
 
 	/**
 	 * 글을 보낸다. 같은 clientMessageId로 다시 보내면 처음 메시지를 그대로 돌려준다(제한기도 거치지 않는다).
-	 * 잠금 순서: 방 행 → 멤버 행 → 메시지 행.
+	 * 잠금 순서: 사용자 행(공유) → 방 행 → 멤버 행 → 메시지 행.
 	 */
 	@Transactional
 	public DmMessageResponse send(long me, long roomId, DmTextSendRequest request) {
@@ -66,6 +67,11 @@ public class DmMessageCommandService {
 			return replay(existing.get(), me, roomId);
 		}
 		rateLimiter.acquire(me);
+		// 메시지 INSERT의 sender FK가 사용자 행에 공유 잠금을 거므로, 탈퇴(사용자 → 방)와 같은 순서가 되게 먼저 잠근다.
+		boolean active = users.findAllByIdForShare(Set.of(me)).stream().anyMatch(User::isActive);
+		if (!active) {
+			throw new BusinessException(ErrorCode.AUTH_REQUIRED);
+		}
 		DmRoom room = access.lockRoomAsMember(roomId, me);
 		existing = messages.findBySenderIdAndClientMessageId(me, request.clientMessageId());
 		if (existing.isPresent()) {

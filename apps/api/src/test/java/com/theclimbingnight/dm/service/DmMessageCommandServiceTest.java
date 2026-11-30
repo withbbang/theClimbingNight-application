@@ -82,6 +82,12 @@ class DmMessageCommandServiceTest {
 			ReflectionTestUtils.setField(m, "createdAt", NOW);
 			return m;
 		});
+		lenient().when(users.findAllByIdForShare(anyCollection())).thenAnswer(inv -> {
+			Iterable<Long> ids = inv.getArgument(0);
+			List<User> result = new ArrayList<>();
+			ids.forEach(id -> result.add(user(id)));
+			return result;
+		});
 		lenient().when(users.findAllById(anyCollection())).thenAnswer(inv -> {
 			Iterable<Long> ids = inv.getArgument(0);
 			List<User> result = new ArrayList<>();
@@ -132,6 +138,26 @@ class DmMessageCommandServiceTest {
 		InOrder order = inOrder(rooms, messages);
 		order.verify(rooms).findByIdForUpdate(7L);
 		order.verify(messages).save(any(DmMessage.class));
+	}
+
+	@Test
+	void send_share_locks_sender_before_room_and_save() {
+		service.send(3, 7, new DmTextSendRequest(CID, "hi"));
+
+		InOrder order = inOrder(users, rooms, messages);
+		order.verify(users).findAllByIdForShare(java.util.Set.of(3L));
+		order.verify(rooms).findByIdForUpdate(7L);
+		order.verify(messages).save(any(DmMessage.class));
+	}
+
+	@Test
+	void send_by_withdrawn_sender_is_auth_required() {
+		User gone = user(3);
+		gone.withdraw(NOW);
+		given(users.findAllByIdForShare(anyCollection())).willReturn(List.of(gone));
+
+		assertCode(() -> service.send(3, 7, new DmTextSendRequest(CID, "hi")), ErrorCode.AUTH_REQUIRED);
+		verify(rooms, never()).findByIdForUpdate(anyLong());
 	}
 
 	@Test
