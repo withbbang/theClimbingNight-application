@@ -249,7 +249,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | 영상 재생 설정 (`/settings/video`, 마이 탭, 셀룰러 자동 재생 켜기·끄기, 기기에만 저장) | 네이티브 | 전체 | 2 |
 | 프로필(`/users/{id}`, 사진 격자), 프로필 편집(`/settings/profile`, 사진·자기소개) | 네이티브 | USER 이상 | 2 |
 | [운영진] 신고 목록 (`/admin/reports`, 숨김·복원·기각) | 네이티브 | ADMIN | 2 |
-| DM ([설계](superpowers/specs/2026-11-30-phase3-dm-design.md)) | 네이티브 | USER 이상 | 3 |
+| DM (`/dm`, `/dm/new`, `/dm/[id]`, `/dm/[id]/info`, [설계](superpowers/specs/2026-11-30-phase3-dm-design.md)) | 네이티브 | USER 이상 | 3 |
 | 관리자 웹 | 웹 (`apps/web/app/admin`) | ADMIN | 3 |
 
 탭 구성 (제안): 홈 / 벙 / (2단계) 피드 / 굿즈 / 마이. 벙 탭은 MEMBER가 아니면 "동호회원 인증" 안내를 보여준다. 운영진 화면은 마이 탭 안의 "운영진 메뉴"로 들어간다.

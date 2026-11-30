@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { DmInboxButton } from '@/components/dm/DmInboxButton';
 import { AppText } from '@/components/ui/AppText';
 import { Hold } from '@/components/ui/Hold';
 
@@ -19,16 +20,19 @@ export function HomeHeader() {
       <AppText variant="display" accessibilityRole="header" style={styles.title}>
         벽헤는밤
       </AppText>
-      <View
-        style={styles.route}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        {ROUTE.map(({ x, y, size }, i) => (
-          <View key={x} style={{ position: 'absolute', left: x, top: y }}>
-            <Hold on size={size} index={i * 4} />
-          </View>
-        ))}
+      <View style={styles.right}>
+        <DmInboxButton />
+        <View
+          style={styles.route}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {ROUTE.map(({ x, y, size }, i) => (
+            <View key={x} style={{ position: 'absolute', left: x, top: y }}>
+              <Hold on size={size} index={i * 4} />
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -37,5 +41,6 @@ export function HomeHeader() {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   title: { flexShrink: 1 },
+  right: { alignItems: 'flex-end', gap: 8 },
   route: { width: 164, height: 64 },
 });

@@ -2,6 +2,7 @@ import {
   addDays,
   addMonths,
   formatDateTime,
+  formatListTime,
   formatDay,
   formatRelative,
   formatTime,
@@ -87,4 +88,14 @@ it('formats elapsed time and falls back to the Seoul date after a week', () => {
   expect(formatRelative('2026-11-18T15:30:00Z', now)).toBe('11월 19일(목)');
   // 기기 시계가 조금 늦어도 미래로 적지 않는다.
   expect(formatRelative(ago(-5_000), now)).toBe('방금');
+});
+
+it('formats the conversation list time by day', () => {
+  const now = new Date('2026-11-24T03:00:00Z'); // 서울 12:00
+  expect(formatListTime('2026-11-24T06:12:00Z', now)).toBe('오후 3:12');
+  expect(formatListTime('2026-11-23T15:05:00Z', now)).toBe('오전 12:05');
+  expect(formatListTime('2026-11-24T02:59:00Z', now)).toBe('오전 11:59');
+  expect(formatListTime('2026-11-23T14:59:00Z', now)).toBe('어제');
+  expect(formatListTime('2026-11-22T14:59:00Z', now)).toBe('11월 22일');
+  expect(formatListTime('2026-11-20T03:00:00Z', now)).toBe('11월 20일');
 });

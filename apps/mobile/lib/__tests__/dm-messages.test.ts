@@ -1,6 +1,7 @@
 import {
   badgeText,
   mergeMessages,
+  previewText,
   roomTitle,
   senderName,
   statusText,
@@ -143,9 +144,9 @@ describe('texts', () => {
   it('writes the four system messages', () => {
     const base = { actor, targets: [], title: null };
     expect(systemText({ ...base, kind: 'CREATED' })).toBe('홍님이 대화방을 만들었어요');
-    expect(systemText({ ...base, kind: 'INVITED', targets: [sender(2, '가'), sender(3, '나')] })).toBe(
-      '홍님이 가, 나님을 초대했어요',
-    );
+    expect(
+      systemText({ ...base, kind: 'INVITED', targets: [sender(2, '가'), sender(3, '나')] }),
+    ).toBe('홍님이 가, 나님을 초대했어요');
     expect(systemText({ ...base, kind: 'LEFT' })).toBe('홍님이 나갔어요');
     expect(systemText({ ...base, kind: 'RENAMED', title: '번개' })).toBe(
       "홍님이 방 이름을 '번개'(으)로 바꿨어요",
@@ -204,5 +205,58 @@ describe('badgeText', () => {
     expect(badgeText(5)).toBe('5');
     expect(badgeText(99)).toBe('99');
     expect(badgeText(100)).toBe('99+');
+  });
+});
+
+describe('roomTitle fallback', () => {
+  it('falls back when only I am left in a group', () => {
+    const room = { type: 'GROUP' as const, title: null, members: [], memberCount: 1 };
+    expect(roomTitle(room, 1)).toBe('대화방');
+  });
+});
+
+describe('previewText', () => {
+  const text = (over: Partial<DmMessageResponse>): DmMessageResponse => ({
+    id: 1,
+    roomId: 1,
+    type: 'TEXT',
+    sender: { id: 2, nickname: '벽돌', avatarUrl: null },
+    body: '그럼 7시에',
+    system: null,
+    status: 'VISIBLE',
+    clientMessageId: null,
+    createdAt: '2026-11-24T03:00:00Z',
+    ...over,
+  });
+
+  it('shows the body, with a sender prefix in groups only', () => {
+    expect(previewText(text({}), 'DIRECT')).toBe('그럼 7시에');
+    expect(previewText(text({}), 'GROUP')).toBe('벽돌: 그럼 7시에');
+  });
+
+  it('shows the status text instead of the body', () => {
+    expect(previewText(text({ status: 'DELETED', body: null }), 'DIRECT')).toBe(
+      '삭제된 메시지예요',
+    );
+  });
+
+  it('shows system text without a prefix', () => {
+    const system = text({
+      type: 'SYSTEM',
+      sender: null,
+      body: null,
+      system: {
+        kind: 'LEFT',
+        actor: { id: 3, nickname: '홀드요정', avatarUrl: null },
+        targets: [],
+        title: null,
+      },
+    });
+    expect(previewText(system, 'GROUP')).toBe('홀드요정님이 나갔어요');
+  });
+
+  it('is empty without a last message and names a withdrawn sender', () => {
+    expect(previewText(null, 'GROUP')).toBe('');
+    expect(previewText(text({ sender: null }), 'GROUP')).toBe('탈퇴한 사용자: 그럼 7시에');
   });
 });

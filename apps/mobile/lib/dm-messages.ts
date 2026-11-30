@@ -71,7 +71,22 @@ export function roomTitle(room: TitleRoom, myId: number): string {
   }
   const names = others.slice(0, 3).map((member) => member.nickname ?? WITHDRAWN);
   const total = room.memberCount != null ? room.memberCount - 1 : others.length;
-  return total > 3 ? `${names.join(', ')} 외 ${total - 3}명` : names.join(', ');
+  const title = total > 3 ? `${names.join(', ')} 외 ${total - 3}명` : names.join(', ');
+  // 단체방에 나만 남았으면 부를 이름이 없다.
+  return title || '대화방';
+}
+
+/** 대화 목록 줄의 마지막 메시지 미리보기. 단체방은 보낸 사람 닉네임을 앞에 붙인다. */
+export function previewText(message: DmMessageResponse | null, type: DmRoomType): string {
+  if (!message) {
+    return '';
+  }
+  if (message.type === 'SYSTEM' && message.system) {
+    return systemText(message.system);
+  }
+  const content =
+    statusText(message.status) ?? message.body ?? (message.type === 'IMAGE' ? '사진' : '');
+  return type === 'GROUP' ? `${senderName(message.sender)}: ${content}` : content;
 }
 
 export function senderName(sender: DmSenderResponse | null): string {
@@ -118,7 +133,9 @@ export function withDaySeparators(messages: LocalMessage[]): MessageRow[] {
       lastDay = day;
     }
     const key =
-      message.id < 0 && message.clientMessageId ? `c-${message.clientMessageId}` : `m-${message.id}`;
+      message.id < 0 && message.clientMessageId
+        ? `c-${message.clientMessageId}`
+        : `m-${message.id}`;
     rows.push({ kind: 'message', key, message });
   }
   return rows;

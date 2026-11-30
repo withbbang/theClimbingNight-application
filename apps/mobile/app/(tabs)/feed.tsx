@@ -8,6 +8,7 @@ import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import Animated, { useReducedMotion, ZoomIn } from 'react-native-reanimated';
 import type { ViewToken } from '@shopify/flash-list';
 
+import { DmInboxButton } from '@/components/dm/DmInboxButton';
 import { FeedVideoProvider, useFeedVideoReport } from '@/components/feed/FeedVideoProvider';
 import { InProgressPosts } from '@/components/feed/InProgressPosts';
 import { LoginToSeeMore } from '@/components/feed/LoginToSeeMore';
@@ -39,7 +40,9 @@ function FeedEmpty({ signedIn }: { signedIn: boolean }) {
       illustration={<FloatingIcon icon={ImagesSquareIcon} />}
       title="아직 올라온 사진이 없어요"
       description={
-        signedIn ? '오늘 오른 벽을 처음으로 올려 보세요.' : '로그인하면 사진과 영상을 올릴 수 있어요.'
+        signedIn
+          ? '오늘 오른 벽을 처음으로 올려 보세요.'
+          : '로그인하면 사진과 영상을 올릴 수 있어요.'
       }
       actionLabel={signedIn ? '사진·영상 올리기' : undefined}
       onAction={signedIn ? () => router.push('/posts/new') : undefined}
@@ -129,7 +132,12 @@ export default function FeedScreen() {
           <AppText variant="display" accessibilityRole="header">
             피드
           </AppText>
-          {signedIn ? <NewPostButton /> : null}
+          {signedIn ? (
+            <View style={[styles.actions, { gap: space(3) }]}>
+              <DmInboxButton />
+              <NewPostButton />
+            </View>
+          ) : null}
         </View>
         {signedIn ? <InProgressPosts /> : null}
         <FeedVideoProvider posts={posts ?? NO_POSTS}>
@@ -145,6 +153,7 @@ const NO_POSTS: PostResponse[] = [];
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  actions: { flexDirection: 'row', alignItems: 'center' },
   add: {
     width: 44,
     height: 44,
