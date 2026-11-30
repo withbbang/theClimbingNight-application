@@ -4,6 +4,7 @@ import type {
   DmMessageResponse,
   DmRoomResponse,
   DmRoomSummaryResponse,
+  DmSocketTicketResponse,
   DmUnreadCountResponse,
   UserSearchResponse,
 } from '@/types/api/dm';
@@ -16,6 +17,10 @@ const cursorParam = (cursor?: string | null) =>
   cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
 
 export const dmApi = {
+  /** WebSocket 연결용 일회용 티켓(30초). */
+  wsTicket() {
+    return apiFetch<DmSocketTicketResponse>('/dm/ws-tickets', { method: 'POST' });
+  },
   rooms(cursor?: string | null) {
     return apiFetch<CursorResponse<DmRoomSummaryResponse>>(
       `/dm/rooms?size=${DM_ROOMS_PAGE_SIZE}${cursorParam(cursor)}`,

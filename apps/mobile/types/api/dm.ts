@@ -92,3 +92,8 @@ export interface ReportDmMessageResponse {
   before: DmAdminMessageResponse[];
   after: DmAdminMessageResponse[];
 }
+
+export interface DmSocketTicketResponse {
+  ticket: string;
+  expiresAt: string;
+}
