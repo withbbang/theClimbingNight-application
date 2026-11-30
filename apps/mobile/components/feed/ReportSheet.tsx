@@ -33,6 +33,8 @@ interface ReportSheetProps {
   targetType: ReportTargetType;
   targetId: number;
   onClose: () => void;
+  /** 접수되면(이미 신고한 경우 포함) 바로 부른다. */
+  onSent?: () => void;
   /** 접수 뒤 이어갈 일이 있으면 접수 화면의 버튼이 닫기 대신 이것을 부른다. */
   onReceived?: () => void;
 }
@@ -64,7 +66,13 @@ function Received({ onClose, onNext }: { onClose: () => void; onNext?: () => voi
 }
 
 /** 신고 사유를 고르고 보낸다. 이미 신고했거나 이미 내려간 글이어도 접수로 끝낸다. */
-export function ReportSheet({ targetType, targetId, onClose, onReceived }: ReportSheetProps) {
+export function ReportSheet({
+  targetType,
+  targetId,
+  onClose,
+  onSent,
+  onReceived,
+}: ReportSheetProps) {
   const { motion, space } = useTheme();
   const reduced = useReducedMotion();
   const report = useReport();
@@ -91,6 +99,7 @@ export function ReportSheet({ targetType, targetId, onClose, onReceived }: Repor
       detail: trimmed.length > 0 ? trimmed : null,
     });
     if (sent) {
+      onSent?.();
       setDone(true);
     }
   }

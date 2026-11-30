@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useFocusEffect } from 'expo-router';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useAppActive } from '@/hooks/use-app-active';
 import { dmKeys, useDmRoom } from '@/hooks/use-dm';
+import { DM_POLL_MS } from '@/hooks/use-dm-polling';
 import { useRole } from '@/hooks/use-role';
 import { useSession } from '@/hooks/use-session';
 import { useSubmit } from '@/hooks/use-submit';
@@ -37,6 +38,42 @@ function newestServerId(messages: LocalMessage[]) {
     }
   }
   return max;
+}
+
+function oldestId(items: { id: number }[]) {
+  let min = Infinity;
+  for (const item of items) {
+    min = Math.min(min, item.id);
+  }
+  return min;
+}
+
+/**
+ * 이미 받은 메시지의 상태(보낸 사람의 삭제, 신고로 자동 가림, 운영진 숨김)를 고치려고 최신 페이지를 다시 받는다.
+ * 캐시에 있는 메시지만 바꾼다. 새 메시지는 받기(after)가 빈틈없이 이어 받는다.
+ * 03에서 메시지 상태 이벤트로 바뀌는 임시 처리다.
+ */
+export async function refreshLatestMessages(client: QueryClient, roomId: number) {
+  try {
+    const page = await dmApi.messages(roomId, null);
+    const incoming = new Map(page.items.map((item) => [item.id, item]));
+    client.setQueryData<RoomMessages>(dmKeys.messages(roomId), (prev) =>
+      prev
+        ? {
+            ...prev,
+            messages: mergeMessages(
+              prev.messages,
+              prev.messages.flatMap((message) => {
+                const fresh = incoming.get(message.id);
+                return fresh ? [fresh] : [];
+              }),
+            ),
+          }
+        : prev,
+    );
+  } catch {
+    // 다음 주기에 다시 받는다.
+  }
 }
 
 /** 내 메시지를 모두에게 지운다. 성공하면 캐시의 그 메시지를 삭제 상태로 바꾼다. */
@@ -84,9 +121,21 @@ export function useRoomMessages(roomId: number) {
       const page = await dmApi.messages(roomId, null);
       // 이름 바꾸기·초대 등으로 다시 받으면 이미 받은 것·로컬 메시지·커서를 지킨다.
       const existing = client.getQueryData<RoomMessages>(key);
-      return existing
+      // 첫 페이지가 꽉 찼는데 모두 가진 것보다 새로우면 사이가 비었을 수 있다(id는 방마다 이어지지 않아 알 수 없다).
+      // 빈틈을 건너 이어 붙이지 않고 첫 페이지부터 새로 시작한다. 이전 쪽은 커서로 다시 받는다.
+      const gap =
+        existing !== undefined &&
+        page.nextCursor !== null &&
+        oldestId(page.items) > newestServerId(existing.messages);
+      return existing && !gap
         ? { messages: mergeMessages(existing.messages, page.items), cursor: existing.cursor }
-        : { messages: mergeMessages([], page.items), cursor: page.nextCursor };
+        : {
+            messages: mergeMessages(
+              existing?.messages.filter((message) => message.id < 0) ?? [],
+              page.items,
+            ),
+            cursor: page.nextCursor,
+          };
     },
     enabled: role !== null,
     // 새 메시지는 조회로 받는다. 첫 페이지를 다시 받는 건 무효화될 때뿐이다.
@@ -136,13 +185,7 @@ export function useRoomMessages(roomId: number) {
       return () => setFocused(false);
     }, []),
   );
-  const [appActive, setAppActive] = useState(true);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) =>
-      setAppActive(state === 'active'),
-    );
-    return () => subscription.remove();
-  }, []);
+  const appActive = useAppActive();
 
   const loaded = query.data !== undefined;
   const receiving = loaded && focused && appActive;
@@ -159,6 +202,16 @@ export function useRoomMessages(roomId: number) {
     const timer = setInterval(() => void pull(), DM_PULL_MS);
     return () => clearInterval(timer);
   }, [pull, receiving]);
+
+  // 방 정보와 같은 15초 주기로 받은 메시지의 상태를 고친다(임시, 03에서 상태 이벤트로 바뀐다).
+  // 쿼리 무효화로 하지 않는다. 함수형 갱신으로 받는 중인 메시지·로컬 메시지를 지킨다.
+  useEffect(() => {
+    if (!receiving) {
+      return;
+    }
+    const timer = setInterval(() => void refreshLatestMessages(client, roomId), DM_POLL_MS);
+    return () => clearInterval(timer);
+  }, [client, receiving, roomId]);
 
   // --- 이전 메시지 ---
   const loadingOlder = useRef(false);
@@ -190,7 +243,11 @@ export function useRoomMessages(roomId: number) {
   const post = useCallback(
     (clientMessageId: string, body: string) => {
       dmApi.send(roomId, { clientMessageId, body }).then(
-        (saved) => update((messages) => mergeMessages(messages, [saved])),
+        (saved) => {
+          update((messages) => mergeMessages(messages, [saved]));
+          // 목록의 미리보기·순서를 고친다.
+          void client.invalidateQueries({ queryKey: dmKeys.rooms });
+        },
         (error: Error) => {
           update((messages) =>
             messages.map((message) =>
@@ -204,7 +261,7 @@ export function useRoomMessages(roomId: number) {
         },
       );
     },
-    [roomId, update],
+    [client, roomId, update],
   );
 
   const send = useCallback(
@@ -288,9 +345,10 @@ export function useRoomMessages(roomId: number) {
         void client.invalidateQueries({ queryKey: dmKeys.unreadCount });
       },
       () => {
-        // 다음에 보이는 메시지에서 다시 보낸다.
-        lastRead.current = before;
-        pendingRead.current = before;
+        // 보낼 값은 남겨 두고, 받기 주기마다 다시 보낸다(아래 효과). 그 사이 더 새 값이 나갔으면 되돌리지 않는다.
+        if (lastRead.current === target) {
+          lastRead.current = before;
+        }
       },
     );
   }, [client, roomId]);
@@ -305,6 +363,19 @@ export function useRoomMessages(roomId: number) {
     },
     [flushRead],
   );
+
+  // 읽음 보내기가 실패했으면 새 메시지가 없어도 3초 주기마다 다시 묶어 보낸다.
+  useEffect(() => {
+    if (!receiving) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (!readTimer.current && pendingRead.current > lastRead.current) {
+        readTimer.current = setTimeout(flushRead, DM_READ_BATCH_MS);
+      }
+    }, DM_PULL_MS);
+    return () => clearInterval(timer);
+  }, [flushRead, receiving]);
 
   // 방을 떠날 때 묶어 둔 읽음이 있으면 바로 보낸다.
   useEffect(

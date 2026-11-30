@@ -157,7 +157,9 @@ describe('feed header button', () => {
 
     // then
     expect(screen.getByRole('button', { name: '메시지, 안 읽은 메시지 3개' })).toBeOnTheScreen();
-    expect(screen.getByText('3')).toBeOnTheScreen();
+    // 수는 버튼 이름으로 읽히고 배지는 화면 읽기에서 빠진다.
+    expect(screen.queryByText('3')).toBeNull();
+    expect(screen.getByText('3', { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('goes to the list when pressed', async () => {

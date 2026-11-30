@@ -313,6 +313,71 @@ it('receives new messages every 3 seconds', async () => {
   expect(server.count(after(3))).toBe(1);
 });
 
+it('shows a message the sender deleted after the 15-second refresh', async () => {
+  // given
+  await startAs('USER');
+  let deleted = false;
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: () =>
+      latest(message(3, deleted ? { status: 'DELETED', body: null } : { body: '곧 지울 글' })),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  expect(screen.getByText('곧 지울 글')).toBeOnTheScreen();
+
+  // when
+  deleted = true;
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(15_000);
+  });
+  await flush();
+
+  // then
+  expect(screen.getByText('삭제된 메시지예요')).toBeOnTheScreen();
+  expect(screen.queryByText('곧 지울 글')).toBeNull();
+});
+
+it('retries a failed read without new messages', async () => {
+  // given
+  await startAs('USER');
+  let readFails = true;
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    'PUT /dm/rooms/1/read': () =>
+      readFails ? fail(500, 'INTERNAL_ERROR', '잠시 후 다시 시도해 주세요.') : ok(null),
+  });
+  await renderApp('/dm/1');
+  await act(async () =>
+    fireEvent.scroll(screen.getByLabelText('메시지'), {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: { width: 400, height: 300 },
+        layoutMeasurement: { width: 400, height: 900 },
+      },
+    }),
+  );
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+
+  // when
+  readFails = false;
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(4500);
+  });
+
+  // then
+  const reads = server.calls.filter((call) => call.method === 'PUT');
+  expect(reads.map((call) => call.body)).toEqual([
+    { lastReadMessageId: 5 },
+    { lastReadMessageId: 5 },
+  ]);
+});
+
 it('stops receiving while another screen is on top and catches up on return', async () => {
   // given
   await startAs('USER');

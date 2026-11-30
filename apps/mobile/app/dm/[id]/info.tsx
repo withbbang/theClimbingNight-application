@@ -28,6 +28,7 @@ import { Screen } from '@/components/ui/Screen';
 import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { useDmRoom, useInvite, useLeaveRoom, useRenameRoom, useSetMuted } from '@/hooks/use-dm';
+import { useLeaveRoomScreens } from '@/hooks/use-leave-room-screens';
 import { usePressScale } from '@/hooks/use-press-scale';
 import { useSession } from '@/hooks/use-session';
 import { useTheme } from '@/hooks/use-theme';
@@ -222,6 +223,7 @@ function Invite({ room, activeCount }: { room: DmRoomResponse; activeCount: numb
 }
 
 function MuteToggle({ room }: { room: DmRoomResponse }) {
+  const { space } = useTheme();
   const setMuted = useSetMuted(room.id);
   // 누르는 즉시 보여 주고, 서버 값이 바뀌어 오면 서버 값을 따른다. 실패하면 되돌린다.
   const [optimistic, setOptimistic] = useState<{ value: boolean; from: boolean } | null>(null);
@@ -235,7 +237,7 @@ function MuteToggle({ room }: { room: DmRoomResponse }) {
   }
 
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: space(2) }}>
       <Toggle
         label="알림 끄기"
         description="이 대화방의 새 메시지 알림을 받지 않아요."
@@ -248,7 +250,7 @@ function MuteToggle({ room }: { room: DmRoomResponse }) {
 }
 
 function Info({ room, myId }: { room: DmRoomResponse; myId: number }) {
-  const router = useRouter();
+  const leaveScreens = useLeaveRoomScreens();
   const { space } = useTheme();
   const leave = useLeaveRoom(room.id);
   const group = room.type === 'GROUP';
@@ -260,7 +262,8 @@ function Info({ room, myId }: { room: DmRoomResponse; myId: number }) {
     if ((await leave.submit(undefined)) === undefined) {
       return false;
     }
-    router.dismissTo('/dm');
+    // 방 화면도 스택에서 빼야 목록에서 뒤로 갔을 때 나간 방이 나오지 않는다.
+    leaveScreens(room.id);
     return true;
   }
 

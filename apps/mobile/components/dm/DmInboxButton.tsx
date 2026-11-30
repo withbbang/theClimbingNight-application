@@ -48,7 +48,13 @@ export function DmInboxButton() {
       >
         <ChatCircleIcon size={24} color={colors.text} weight="bold" />
       </Pressable>
-      <View style={styles.badge} pointerEvents="none">
+      {/* 수는 버튼 이름에 들어 있어 배지는 화면 읽기에서 뺀다. */}
+      <View
+        style={styles.badge}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <CountBadge count={count} />
       </View>
     </Animated.View>

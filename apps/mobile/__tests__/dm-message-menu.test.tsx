@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { clearSessionCache } from '@/lib/query-client';
-import { flush, mockServer, ok, renderApp } from '@/test-utils/app';
+import { flush, mockServer, ok, renderApp, stackNames } from '@/test-utils/app';
 import { press } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
 import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
@@ -149,7 +149,7 @@ it('blocks from a direct room and goes back to the list', async () => {
     '/dm/unread-count': ok({ count: 0 }),
     'POST /blocks': ok(blocked),
   });
-  await renderApp('/dm');
+  const app = await renderApp('/dm');
   await act(async () => {
     require('expo-router').router.push('/dm/1');
   });
@@ -162,6 +162,71 @@ it('blocks from a direct room and goes back to the list', async () => {
 
   expect(server.count('POST /blocks')).toBe(1);
   expect(screen.queryByRole('header', { name: '클라이밍왕' })).toBeNull();
+  expect(screen).toHavePathname('/dm');
+  expect(stackNames(app)).toEqual(['(tabs)', 'dm/index']);
+});
+
+it('blocks from a 1:1 opened on the profile and takes the room and profile off the stack', async () => {
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(direct),
+    [MESSAGES]: latest(message(7, { body: '1대1 글' })),
+    [AFTER(7)]: none,
+    '/blocks': ok([]),
+    '/dm/rooms?size=20': none,
+    '/dm/unread-count': ok({ count: 0 }),
+    '/users/2/profile': ok({
+      id: 2,
+      nickname: '클라이밍왕',
+      bio: null,
+      profileImage: null,
+      postCount: 0,
+      mine: false,
+    }),
+    '/users/2/posts?size=18': none,
+    'POST /dm/rooms/direct': ok(direct),
+    'POST /blocks': ok(blocked),
+  });
+  const app = await renderApp('/users/2');
+  await act(async () => fireEvent.press(screen.getByRole('button', { name: '메시지' })));
+  await flush();
+  await flush();
+  expect(screen).toHavePathname('/dm/1');
+
+  await longPress(/^클라이밍왕, 1대1 글/);
+  await press('클라이밍왕님 차단');
+  await press('차단 확정');
+  await flush();
+
+  expect(screen).toHavePathname('/dm');
+  expect(stackNames(app)).toEqual(['(tabs)', 'dm/index']);
+});
+
+it('shows a reported message as pending review when the refresh says it was hidden', async () => {
+  await startAs('USER');
+  let hidden = false;
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: () =>
+      latest(message(7, hidden ? { status: 'HIDDEN_PENDING', body: null } : { body: '못된 말' })),
+    [AFTER(7)]: none,
+    '/blocks': ok([]),
+    'POST /reports': () => {
+      // 신고가 쌓여 서버가 바로 가렸다.
+      hidden = true;
+      return ok({ id: 1 });
+    },
+  });
+  await renderApp('/dm/1');
+
+  await longPress(/^클라이밍왕, 못된 말/);
+  await press('신고');
+  await fireEvent.press(screen.getByRole('radio', { name: '스팸·광고' }));
+  await press('신고 보내기');
+  await flush();
+
+  expect(screen.getByText('운영진 확인 중인 메시지예요')).toBeOnTheScreen();
+  expect(screen.queryByText('못된 말')).toBeNull();
 });
 
 it('has no menu for deleted messages', async () => {

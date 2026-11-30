@@ -45,3 +45,14 @@ export async function renderApp(initialUrl: string) {
   await flush();
   return app;
 }
+
+type App = Awaited<ReturnType<typeof renderApp>>;
+
+/** 루트 스택의 화면 이름(동적이면 `이름:id`). 바깥은 __root 하나이고 화면은 그 안의 스택에 있다. */
+export function stackNames(app: App) {
+  const root = app.getRouterState()?.routes[0]?.state;
+  return root?.routes.map((route) => {
+    const id = (route.params as { id?: unknown } | undefined)?.id;
+    return route.name === '(tabs)' || id === undefined ? route.name : `${route.name}:${String(id)}`;
+  });
+}

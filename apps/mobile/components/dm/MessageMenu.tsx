@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { useRouter } from 'expo-router';
-
+import { useQueryClient } from '@tanstack/react-query';
 import { FlagIcon } from 'phosphor-react-native/src/icons/Flag';
 
 import { MenuItem } from '@/components/dm/MessageBubble';
 import { ReportSheet } from '@/components/feed/ReportSheet';
 import { Button } from '@/components/ui/Button';
 import { ConfirmAction, ConfirmPanel } from '@/components/ui/ConfirmAction';
+import { forgetDmRoom } from '@/hooks/use-dm';
+import { useLeaveRoomScreens } from '@/hooks/use-leave-room-screens';
 import { useBlocks, useBlockUser } from '@/hooks/use-moderation';
-import { useDeleteDmMessage } from '@/hooks/use-room-messages';
+import { refreshLatestMessages, useDeleteDmMessage } from '@/hooks/use-room-messages';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/error-message';
 import type { LocalMessage } from '@/lib/dm-messages';
@@ -32,7 +33,8 @@ export function hasMessageMenu(message: LocalMessage) {
 
 /** 말풍선 아래에 펼쳐지는 메뉴. 내 것은 삭제, 남의 것은 신고(1:1은 차단도). */
 export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) {
-  const router = useRouter();
+  const client = useQueryClient();
+  const leaveScreens = useLeaveRoomScreens();
   const { colors, space } = useTheme();
   const remove = useDeleteDmMessage(room.id);
   const block = useBlockUser();
@@ -53,12 +55,10 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
     const done = (await block.submit(sender.id)) === true;
     if (done) {
       // 차단하면 서버가 대화 목록에서 1:1 방을 뺀다. 무효화는 useBlockUser가 한다.
+      // 1:1이면 방 캐시와 방·그 사람 프로필 화면을 걷어 내고 목록으로 간다.
       if (direct) {
-        if (router.canGoBack()) {
-          router.back();
-        } else {
-          router.replace('/dm');
-        }
+        forgetDmRoom(client, room.id);
+        leaveScreens(room.id, sender.id);
       } else {
         onClose();
       }
@@ -72,6 +72,8 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
         targetType="DM_MESSAGE"
         targetId={message.id}
         onClose={onClose}
+        // 신고가 쌓여 바로 가려졌을 수 있다. 03에서 상태 이벤트로 바뀌는 임시 처리.
+        onSent={() => void refreshLatestMessages(client, room.id)}
         onReceived={canBlock ? () => setStep('block') : undefined}
       />
     );

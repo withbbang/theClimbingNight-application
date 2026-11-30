@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { DmInboxButton } from '@/components/dm/DmInboxButton';
 import { AppText } from '@/components/ui/AppText';
 import { Hold } from '@/components/ui/Hold';
+import { useTheme } from '@/hooks/use-theme';
 
 // 왼쪽 아래에서 오른쪽 위로 오르는 루트.
 const ROUTE = [
@@ -15,12 +16,13 @@ const ROUTE = [
 
 /** 홀드가 루트를 따라 하나씩 켜진다. */
 export function HomeHeader() {
+  const { space } = useTheme();
   return (
     <View style={styles.row}>
       <AppText variant="display" accessibilityRole="header" style={styles.title}>
         벽헤는밤
       </AppText>
-      <View style={styles.right}>
+      <View style={[styles.right, { gap: space(2) }]}>
         <DmInboxButton />
         <View
           style={styles.route}
@@ -41,6 +43,6 @@ export function HomeHeader() {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   title: { flexShrink: 1 },
-  right: { alignItems: 'flex-end', gap: 8 },
+  right: { alignItems: 'flex-end' },
   route: { width: 164, height: 64 },
 });

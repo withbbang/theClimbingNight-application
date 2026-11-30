@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useCursorQuery } from '@/hooks/use-cursor-query';
 import { useRole } from '@/hooks/use-role';
@@ -50,15 +50,26 @@ export function useUserSearch(nickname: string) {
   });
 }
 
+/**
+ * 나가거나 차단해 더는 볼 수 없는 방의 캐시를 지운다. 같은 방 id로 다시 열리면(1:1 다시 열기·재초대)
+ * 예전 대화를 이어 붙이지 않고 첫 페이지부터 새로 받는다.
+ */
+export function forgetDmRoom(client: QueryClient, id: number) {
+  client.removeQueries({ queryKey: dmKeys.messages(id), exact: true });
+  client.removeQueries({ queryKey: dmKeys.room(id), exact: true });
+}
+
 function useDmMutation<TData, TVariables>(
   send: (variables: TVariables) => Promise<TData>,
   invalidate: (variables: TVariables, data: TData) => readonly (readonly unknown[])[],
+  succeeded?: (client: QueryClient) => void,
 ) {
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: send,
     onError: notifyError,
     onSuccess: (data, variables) => {
+      succeeded?.(client);
       for (const queryKey of invalidate(variables, data)) {
         void client.invalidateQueries({ queryKey });
       }
@@ -93,6 +104,7 @@ export function useLeaveRoom(id: number) {
   return useDmMutation(
     () => dmApi.leave(id).then(() => true),
     () => [dmKeys.rooms, dmKeys.unreadCount],
+    (client) => forgetDmRoom(client, id),
   );
 }
 

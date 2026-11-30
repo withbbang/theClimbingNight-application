@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { clearSessionCache } from '@/lib/query-client';
-import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
+import { fail, flush, mockServer, ok, renderApp, stackNames } from '@/test-utils/app';
 import { press, type } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
 import type { DmRoomResponse } from '@/types/api/dm';
@@ -197,10 +197,10 @@ it('leaves a group and goes back to the list', async () => {
   expect(screen.getByText('다른 멤버에게 나갔다고 보여요')).toBeOnTheScreen();
   await press('나가기');
 
-  expect(server.calls.some((c) => c.method === 'DELETE' && c.path === '/dm/rooms/1/members/me')).toBe(
-    true,
-  );
-  expect(mockDismissTo).toHaveBeenCalledWith('/dm');
+  expect(
+    server.calls.some((c) => c.method === 'DELETE' && c.path === '/dm/rooms/1/members/me'),
+  ).toBe(true);
+  expect(screen).toHavePathname('/dm');
 });
 
 it('uses the direct leave message', async () => {
@@ -212,4 +212,111 @@ it('uses the direct leave message', async () => {
   await press('나가기');
 
   expect(screen.getByText('내 목록에서 대화가 사라져요')).toBeOnTheScreen();
+});
+
+describe('after leaving', () => {
+  const MESSAGES = '/dm/rooms/1/messages?size=20';
+  const text = (id: number, body: string) => ({
+    id,
+    roomId: 1,
+    type: 'TEXT' as const,
+    sender: king,
+    body,
+    system: null,
+    status: 'VISIBLE' as const,
+    clientMessageId: null,
+    createdAt: '2026-11-24T02:00:00Z',
+  });
+  const kingProfile = {
+    id: 2,
+    nickname: '클라이밍왕',
+    bio: null,
+    profileImage: null,
+    postCount: 0,
+    mine: false,
+  };
+
+  /** 나가기 전·나간 뒤·다시 연 뒤로 서버 응답이 바뀐다. 나간 방의 메시지는 볼 수 없다. */
+  function serverFor(room: DmRoomResponse) {
+    let phase: 'before' | 'left' | 'reopened' = 'before';
+    const server = mockServer({
+      [ROOM]: () =>
+        phase === 'left' ? fail(404, 'COMMON_NOT_FOUND', '찾을 수 없어요.') : ok(room),
+      [MESSAGES]: () => {
+        if (phase === 'left') {
+          return fail(404, 'COMMON_NOT_FOUND', '찾을 수 없어요.');
+        }
+        return ok({
+          items: [phase === 'before' ? text(3, '예전 대화') : text(10, '다시 만난 대화')],
+          nextCursor: null,
+        });
+      },
+      '/dm/rooms/1/messages?after=3': empty,
+      '/dm/rooms/1/messages?after=10': empty,
+      'DELETE /dm/rooms/1/members/me': () => {
+        phase = 'left';
+        return ok(null);
+      },
+      'POST /dm/rooms/direct': () => {
+        if (phase === 'left') {
+          phase = 'reopened';
+        }
+        return ok(room);
+      },
+      '/dm/rooms?size=20': empty,
+      '/dm/unread-count': ok({ count: 0 }),
+      '/blocks': ok([]),
+      '/users/2/profile': ok(kingProfile),
+      '/users/2/posts?size=18': empty,
+    });
+    return server;
+  }
+
+  async function openFromProfile() {
+    await act(async () => fireEvent.press(screen.getByRole('button', { name: '메시지' })));
+    // 방 정보 다음에 메시지를 받는다.
+    await flush();
+    await flush();
+  }
+
+  async function leaveFromInfo() {
+    await act(async () => fireEvent.press(screen.getByRole('button', { name: '대화방 정보' })));
+    await flush();
+    await press('나가기');
+    await press('나가기');
+    await flush();
+  }
+
+  it('takes the room and its info off the stack, so back from the list does not return to it', async () => {
+    await startAs('USER');
+    serverFor(direct);
+    const app = await renderApp('/users/2');
+    await openFromProfile();
+    expect(screen).toHavePathname('/dm/1');
+
+    await leaveFromInfo();
+
+    expect(screen).toHavePathname('/dm');
+    expect(stackNames(app)).toEqual(['(tabs)', 'users/[id]:2', 'dm/index']);
+    await act(async () => require('expo-router').router.back());
+    await flush();
+    expect(screen).toHavePathname('/users/2');
+  });
+
+  it('does not show the earlier conversation when the same 1:1 is opened again', async () => {
+    await startAs('USER');
+    serverFor(direct);
+    await renderApp('/users/2');
+    await openFromProfile();
+    expect(screen.getByText('예전 대화')).toBeOnTheScreen();
+
+    await leaveFromInfo();
+    await act(async () => require('expo-router').router.push('/users/2'));
+    await flush();
+    await openFromProfile();
+
+    expect(screen).toHavePathname('/dm/1');
+    expect(screen.getByText('다시 만난 대화')).toBeOnTheScreen();
+    expect(screen.queryByText('예전 대화')).toBeNull();
+  });
 });
