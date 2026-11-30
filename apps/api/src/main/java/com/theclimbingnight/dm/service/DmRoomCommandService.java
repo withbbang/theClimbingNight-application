@@ -3,7 +3,11 @@ package com.theclimbingnight.dm.service;
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.dm.dto.DmGroupCreateRequest;
+import com.theclimbingnight.dm.dto.DmInviteRequest;
+import com.theclimbingnight.dm.dto.DmRenameRequest;
 import com.theclimbingnight.dm.dto.DmRoomResponse;
+import com.theclimbingnight.dm.entity.DmRoomType;
+import com.theclimbingnight.dm.service.event.DmRoomUpdatedEvent;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmRoom;
 import com.theclimbingnight.dm.entity.DmRoomMember;
@@ -19,10 +23,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +39,7 @@ public class DmRoomCommandService {
 	/** 만드는 사람을 뺀 단체방 인원 범위. 나까지 최대 100명. */
 	private static final int MAX_INVITEES = 99;
 	private static final int MIN_INVITEES = 2;
+	private static final int MAX_MEMBERS = 100;
 
 	private final UserRepository users;
 	private final UserBlockRepository blocks;
@@ -40,16 +47,21 @@ public class DmRoomCommandService {
 	private final DmRoomMemberRepository members;
 	private final DmMessageWriter writer;
 	private final DmRoomResponder responder;
+	private final DmAccess access;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
 	public DmRoomCommandService(UserRepository users, UserBlockRepository blocks, DmRoomRepository rooms,
-			DmRoomMemberRepository members, DmMessageWriter writer, DmRoomResponder responder, Clock clock) {
+			DmRoomMemberRepository members, DmMessageWriter writer, DmRoomResponder responder, DmAccess access,
+			ApplicationEventPublisher events, Clock clock) {
 		this.users = users;
 		this.blocks = blocks;
 		this.rooms = rooms;
 		this.members = members;
 		this.writer = writer;
 		this.responder = responder;
+		this.access = access;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -82,6 +94,9 @@ public class DmRoomCommandService {
 			DmRoomMember mineMember = members.findByRoomIdAndUserId(existing.getId(), me)
 					.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 			if (!mineMember.isActive()) {
+				// 잠금 순서: 사용자 → 방 → 멤버. 방을 잠근 뒤 다시 읽어 되살린다.
+				existing = rooms.findByIdForUpdate(existing.getId())
+						.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 				mineMember.revive();
 			}
 			return new OpenResult(respond(existing, mineMember), false);
@@ -130,6 +145,92 @@ public class DmRoomCommandService {
 		writer.append(locked,
 				DmMessage.system(locked.getId(), DmSystemKind.CREATED, me, List.copyOf(invitees), null));
 		return responder.toResponse(locked, created, mineMember);
+	}
+
+	/** 단체방에 사람을 들어오게 한다. 이미 활성인 사람은 건너뛰고, 남는 사람이 없으면 아무것도 바꾸지 않는다. */
+	@Transactional
+	public DmRoomResponse invite(long me, long roomId, DmInviteRequest request) {
+		DmRoom room = access.lockRoomAsMember(roomId, me);
+		requireGroup(room);
+		LinkedHashSet<Long> targets = new LinkedHashSet<>(request.userIds());
+		targets.remove(me);
+		List<DmRoomMember> all = members.findAllByRoomId(roomId);
+		Map<Long, DmRoomMember> byUser = all.stream()
+				.collect(Collectors.toMap(DmRoomMember::getUserId, Function.identity()));
+		DmRoomMember mine = byUser.get(me);
+		targets.removeIf(id -> byUser.get(id) != null && byUser.get(id).isActive());
+		if (targets.isEmpty()) {
+			return responder.toResponse(room, all, mine);
+		}
+		// 탈퇴와 교차 잠금이 되지 않게 사용자 행은 잠그지 않고 읽는다(탈퇴가 이어서 방 → 멤버를 정리한다).
+		Map<Long, User> found = users.findAllById(targets).stream()
+				.collect(Collectors.toMap(User::getId, Function.identity()));
+		for (long id : targets) {
+			User target = found.get(id);
+			if (target == null || !target.isActive() || blocks.existsBetween(me, id)) {
+				throw new BusinessException(ErrorCode.DM_CANNOT_INVITE);
+			}
+		}
+		long activeCount = all.stream().filter(DmRoomMember::isActive).count();
+		if (activeCount + targets.size() > MAX_MEMBERS) {
+			throw new BusinessException(ErrorCode.DM_ROOM_FULL);
+		}
+		Instant now = clock.instant();
+		long visibleFrom = room.getLastMessageId() == null ? 0 : room.getLastMessageId();
+		List<DmRoomMember> result = new ArrayList<>(all);
+		for (long id : targets) {
+			DmRoomMember row = byUser.get(id);
+			if (row != null) {
+				row.rejoin(visibleFrom);
+			} else {
+				result.add(members.save(DmRoomMember.join(roomId, id, visibleFrom, now)));
+			}
+		}
+		writer.append(room, DmMessage.system(roomId, DmSystemKind.INVITED, me, List.copyOf(targets), null));
+		events.publishEvent(new DmRoomUpdatedEvent(roomId, Set.of()));
+		return responder.toResponse(room, result, mine);
+	}
+
+	/** 방에서 나간다. 단체방은 LEFT 메시지를 남기고, 1:1은 그때까지의 대화를 가린다. */
+	@Transactional
+	public void leave(long me, long roomId) {
+		DmRoom room = access.lockRoomAsMember(roomId, me);
+		DmRoomMember mine = access.activeMember(roomId, me);
+		long last = room.getLastMessageId() == null ? 0 : room.getLastMessageId();
+		mine.leave(last, clock.instant());
+		if (room.getType() == DmRoomType.DIRECT) {
+			mine.resetVisibleFrom(last);
+		} else {
+			writer.append(room, DmMessage.system(roomId, DmSystemKind.LEFT, me, List.of(), null));
+		}
+		events.publishEvent(new DmRoomUpdatedEvent(roomId, Set.of(me)));
+	}
+
+	/** 단체방 이름을 바꾼다. 빈 값이면 이름을 지운다. 같은 이름이면 아무것도 하지 않는다. */
+	@Transactional
+	public DmRoomResponse rename(long me, long roomId, DmRenameRequest request) {
+		DmRoom room = access.lockRoomAsMember(roomId, me);
+		requireGroup(room);
+		DmRoomMember mine = access.activeMember(roomId, me);
+		String title = request.normalizedTitle();
+		if (!Objects.equals(title, room.getTitle())) {
+			room.rename(title);
+			writer.append(room, DmMessage.system(roomId, DmSystemKind.RENAMED, me, List.of(), title));
+			events.publishEvent(new DmRoomUpdatedEvent(roomId, Set.of()));
+		}
+		return respond(room, mine);
+	}
+
+	/** 내 알림 설정만 바꾼다. */
+	@Transactional
+	public void setMuted(long me, long roomId, boolean muted) {
+		access.activeMember(roomId, me).mute(muted);
+	}
+
+	private static void requireGroup(DmRoom room) {
+		if (room.getType() != DmRoomType.GROUP) {
+			throw new BusinessException(ErrorCode.DM_NOT_GROUP);
+		}
 	}
 
 	private DmRoomResponse respond(DmRoom room, DmRoomMember mine) {

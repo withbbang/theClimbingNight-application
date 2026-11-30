@@ -54,13 +54,15 @@ class DmRoomCommandServiceTest {
 	@Mock DmRoomMemberRepository members;
 	@Mock DmMessageWriter writer;
 	@Mock UserAvatars avatars;
+	@Mock DmAccess access;
+	@Mock org.springframework.context.ApplicationEventPublisher events;
 
 	private DmRoomCommandService service;
 
 	@BeforeEach
 	void setUp() {
 		service = new DmRoomCommandService(users, blocks, rooms, members, writer,
-				new DmRoomResponder(users, avatars),
+				new DmRoomResponder(users, avatars), access, events,
 				Clock.fixed(NOW, ZoneOffset.UTC));
 		lenient().when(users.findByIdForUpdate(anyLong())).thenAnswer(inv -> Optional.of(user(inv.getArgument(0))));
 		lenient().when(users.findAllByIdForShare(anyCollection())).thenAnswer(inv -> {
@@ -163,6 +165,7 @@ class DmRoomCommandServiceTest {
 		mine.leave(40, NOW);
 		DmRoomMember theirs = DmRoomMember.join(7, 9, 0, NOW);
 		given(rooms.findByDirectKey("3:9")).willReturn(Optional.of(room));
+		given(rooms.findByIdForUpdate(7L)).willReturn(Optional.of(room));
 		given(members.findByRoomIdAndUserId(7L, 3L)).willReturn(Optional.of(mine));
 		given(members.findAllByRoomId(7L)).willReturn(List.of(mine, theirs));
 

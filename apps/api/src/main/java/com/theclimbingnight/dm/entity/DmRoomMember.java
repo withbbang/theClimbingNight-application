@@ -65,6 +65,12 @@ public class DmRoomMember extends BaseTimeEntity {
 		this.leftMessageId = lastMessageId;
 	}
 
+	/** 1:1에서 나갈 때 쓴다. 나가기 전 메시지를 모두 가리고 읽은 곳도 같은 값으로 맞춘다. */
+	public void resetVisibleFrom(long value) {
+		this.visibleFromMessageId = value;
+		this.lastReadMessageId = value;
+	}
+
 	/** 단체방에 다시 들어온다. 나가기 전 메시지는 보이지 않는다. */
 	public void rejoin(long visibleFrom) {
 		this.leftAt = null;

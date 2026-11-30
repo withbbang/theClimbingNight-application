@@ -7,7 +7,10 @@ import com.theclimbingnight.common.ApiResponse;
 import com.theclimbingnight.common.CursorResponse;
 import com.theclimbingnight.dm.dto.DmDirectOpenRequest;
 import com.theclimbingnight.dm.dto.DmGroupCreateRequest;
+import com.theclimbingnight.dm.dto.DmInviteRequest;
 import com.theclimbingnight.dm.dto.DmReadRequest;
+import com.theclimbingnight.dm.dto.DmRenameRequest;
+import com.theclimbingnight.dm.dto.DmRoomSettingsRequest;
 import com.theclimbingnight.dm.dto.DmRoomResponse;
 import com.theclimbingnight.dm.dto.DmRoomSummaryResponse;
 import com.theclimbingnight.dm.dto.DmUnreadCountResponse;
@@ -20,7 +23,9 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -89,5 +94,34 @@ public class DmRoomController {
 	@GetMapping("/unread-count")
 	public ApiResponse<DmUnreadCountResponse> unreadCount(@CurrentUser AuthenticatedUser user) {
 		return ApiResponse.success(queryService.unreadCount(user.id()));
+	}
+
+	@RequireRole(Role.USER)
+	@PostMapping("/rooms/{id}/members")
+	public ApiResponse<DmRoomResponse> invite(@CurrentUser AuthenticatedUser user, @PathVariable long id,
+			@Valid @RequestBody DmInviteRequest request) {
+		return ApiResponse.success(commandService.invite(user.id(), id, request));
+	}
+
+	@RequireRole(Role.USER)
+	@DeleteMapping("/rooms/{id}/members/me")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void leave(@CurrentUser AuthenticatedUser user, @PathVariable long id) {
+		commandService.leave(user.id(), id);
+	}
+
+	@RequireRole(Role.USER)
+	@PatchMapping("/rooms/{id}")
+	public ApiResponse<DmRoomResponse> rename(@CurrentUser AuthenticatedUser user, @PathVariable long id,
+			@Valid @RequestBody DmRenameRequest request) {
+		return ApiResponse.success(commandService.rename(user.id(), id, request));
+	}
+
+	@RequireRole(Role.USER)
+	@PutMapping("/rooms/{id}/settings")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void settings(@CurrentUser AuthenticatedUser user, @PathVariable long id,
+			@Valid @RequestBody DmRoomSettingsRequest request) {
+		commandService.setMuted(user.id(), id, request.muted());
 	}
 }

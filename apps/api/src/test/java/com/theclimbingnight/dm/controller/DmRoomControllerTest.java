@@ -4,7 +4,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,6 +20,8 @@ import com.theclimbingnight.common.GlobalExceptionHandler;
 import com.theclimbingnight.common.config.ClockConfig;
 import com.theclimbingnight.common.config.WebConfig;
 import com.theclimbingnight.dm.dto.DmGroupCreateRequest;
+import com.theclimbingnight.dm.dto.DmInviteRequest;
+import com.theclimbingnight.dm.dto.DmRenameRequest;
 import com.theclimbingnight.dm.dto.DmRoomResponse;
 import com.theclimbingnight.dm.service.DmReadService;
 import com.theclimbingnight.dm.service.DmRoomCommandService;
@@ -116,6 +120,35 @@ class DmRoomControllerTest {
 				.andExpect(status().isNoContent());
 		verify(readService).read(1L, 7L, 30L);
 		mockMvc.perform(put("/api/v1/dm/rooms/7/read").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void invite_leave_rename_and_settings() throws Exception {
+		String bearer = bearer(1L);
+		given(commandService.invite(eq(1L), eq(7L), any(DmInviteRequest.class))).willReturn(room());
+		given(commandService.rename(eq(1L), eq(7L), any(DmRenameRequest.class))).willReturn(room());
+
+		mockMvc.perform(post("/api/v1/dm/rooms/7/members").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"userIds\":[2,3]}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data.id").value(7));
+		mockMvc.perform(post("/api/v1/dm/rooms/7/members").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"userIds\":[]}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(delete("/api/v1/dm/rooms/7/members/me").header("Authorization", bearer))
+				.andExpect(status().isNoContent());
+		verify(commandService).leave(1L, 7L);
+		mockMvc.perform(patch("/api/v1/dm/rooms/7").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"새 이름\"}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(patch("/api/v1/dm/rooms/7").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"" + "가".repeat(31) + "\"}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(put("/api/v1/dm/rooms/7/settings").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"muted\":true}"))
+				.andExpect(status().isNoContent());
+		verify(commandService).setMuted(1L, 7L, true);
+		mockMvc.perform(put("/api/v1/dm/rooms/7/settings").header("Authorization", bearer)
 				.contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
 	}
 }
