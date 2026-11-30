@@ -224,7 +224,9 @@ public class DmRoomCommandService {
 	/** 내 알림 설정만 바꾼다. */
 	@Transactional
 	public void setMuted(long me, long roomId, boolean muted) {
-		access.activeMember(roomId, me).mute(muted);
+		if (members.updateMuted(roomId, me, muted) == 0) {
+			throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+		}
 	}
 
 	private static void requireGroup(DmRoom room) {

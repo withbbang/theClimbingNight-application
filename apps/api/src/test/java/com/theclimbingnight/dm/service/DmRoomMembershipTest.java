@@ -76,8 +76,16 @@ class DmRoomMembershipTest {
 		lenient().when(members.save(any(DmRoomMember.class))).thenAnswer(inv -> inv.getArgument(0));
 		lenient().when(users.findAllById(anyCollection())).thenAnswer(inv -> {
 			List<User> result = new ArrayList<>();
-			((Iterable<Long>) inv.getArgument(0)).forEach(id -> result.add(user(id)));
+			Iterable<Long> ids = inv.getArgument(0);
+			ids.forEach(id -> result.add(user(id)));
 			return result;
+		});
+		lenient().when(writer.append(any(DmRoom.class), any(DmMessage.class))).thenAnswer(inv -> {
+			DmRoom r = inv.getArgument(0);
+			DmMessage m = inv.getArgument(1);
+			ReflectionTestUtils.setField(m, "id", 51L);
+			r.recordMessage(51, NOW);
+			return m;
 		});
 		lenient().when(avatars.of(anyCollection())).thenReturn(new HashMap<>());
 	}
@@ -168,6 +176,8 @@ class DmRoomMembershipTest {
 		assertThat(saved.getValue().getVisibleFromMessageId()).isEqualTo(50L);
 		assertThat(saved.getValue().getLastReadMessageId()).isEqualTo(50L);
 		DmMessage message = appended();
+		assertThat(saved.getValue().getVisibleFromMessageId()).isLessThan(message.getId());
+		assertThat(message.getId()).isEqualTo(51L);
 		assertThat(message.getSystemPayload().kind()).isEqualTo(DmSystemKind.INVITED);
 		assertThat(message.getSystemPayload().actorId()).isEqualTo(1L);
 		assertThat(message.getSystemPayload().targetIds()).containsExactly(3L);
@@ -199,6 +209,7 @@ class DmRoomMembershipTest {
 		assertThat(row(2).getLeftMessageId()).isEqualTo(50L);
 		assertThat(row(2).getVisibleFromMessageId()).isZero();
 		DmMessage message = appended();
+		assertThat(row(2).getLeftMessageId()).isLessThan(message.getId());
 		assertThat(message.getSystemPayload().kind()).isEqualTo(DmSystemKind.LEFT);
 		assertThat(message.getSystemPayload().actorId()).isEqualTo(2L);
 		verify(events).publishEvent(new DmRoomUpdatedEvent(ROOM_ID, Set.of(2L)));
@@ -218,6 +229,7 @@ class DmRoomMembershipTest {
 		assertThat(row(2).getLeftMessageId()).isEqualTo(50L);
 		assertThat(row(2).getVisibleFromMessageId()).isEqualTo(50L);
 		assertThat(row(2).getLastReadMessageId()).isEqualTo(50L);
+		assertThat(direct.getLastMessageId()).isEqualTo(50L);
 		verify(writer, never()).append(any(), any());
 		verify(events).publishEvent(new DmRoomUpdatedEvent(ROOM_ID, Set.of(2L)));
 	}
@@ -261,13 +273,14 @@ class DmRoomMembershipTest {
 	}
 
 	@Test
-	void mute_toggles() {
-		DmRoomMember mine = row(1);
-		given(access.activeMember(ROOM_ID, 1)).willReturn(mine);
+	void mute_updates_only_muted_column_and_404_when_not_active() {
+		given(members.updateMuted(ROOM_ID, 1, true)).willReturn(1);
+		given(members.updateMuted(ROOM_ID, 9, true)).willReturn(0);
 
 		service.setMuted(1, ROOM_ID, true);
-		assertThat(mine.isMuted()).isTrue();
-		service.setMuted(1, ROOM_ID, false);
-		assertThat(mine.isMuted()).isFalse();
+
+		verify(members).updateMuted(ROOM_ID, 1, true);
+		assertCode(() -> service.setMuted(9, ROOM_ID, true), ErrorCode.COMMON_NOT_FOUND);
+		verify(events, never()).publishEvent(any(DmRoomUpdatedEvent.class));
 	}
 }

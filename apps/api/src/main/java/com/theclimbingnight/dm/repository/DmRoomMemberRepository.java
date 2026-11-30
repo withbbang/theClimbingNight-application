@@ -27,4 +27,9 @@ public interface DmRoomMemberRepository extends JpaRepository<DmRoomMember, DmRo
 	@Query("update DmRoomMember m set m.lastReadMessageId = :v where m.roomId = :r and m.userId = :u "
 			+ "and m.lastReadMessageId < :v")
 	int advanceLastRead(@Param("r") long roomId, @Param("u") long userId, @Param("v") long lastReadMessageId);
+
+	/** 알림 설정 열만 바꾼다(나가기 등 다른 열을 덮어쓰지 않는다). 활성 멤버만. 바꾼 행 수를 돌려준다. */
+	@Modifying(flushAutomatically = true)
+	@Query("update DmRoomMember m set m.muted = :muted where m.roomId = :r and m.userId = :u and m.leftAt is null")
+	int updateMuted(@Param("r") long roomId, @Param("u") long userId, @Param("muted") boolean muted);
 }
