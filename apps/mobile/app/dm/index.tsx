@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { useRouter, type Href } from 'expo-router';
+import { useRouter } from 'expo-router';
 
 import { ChatCircleIcon } from 'phosphor-react-native/src/icons/ChatCircle';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
@@ -21,8 +21,7 @@ import { useSession } from '@/hooks/use-session';
 import { useTheme } from '@/hooks/use-theme';
 
 const KEYS = [dmKeys.rooms, dmKeys.unreadCount];
-// 새 대화 화면은 뒤 태스크에서 만든다. 라우트가 생기면 이 캐스팅을 없앤다.
-const NEW_CONVERSATION = '/dm/new' as Href;
+const NEW_CONVERSATION = '/dm/new';
 
 function NewConversationButton() {
   const router = useRouter();

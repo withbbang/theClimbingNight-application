@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { DotsThreeIcon } from 'phosphor-react-native/src/icons/DotsThree';
+import { ChatCircleIcon } from 'phosphor-react-native/src/icons/ChatCircle';
 import { PencilSimpleIcon } from 'phosphor-react-native/src/icons/PencilSimple';
 import Animated, {
   FadeInDown,
@@ -17,9 +18,12 @@ import { ProfileMenu } from '@/components/profile/ProfileMenu';
 import { AppText } from '@/components/ui/AppText';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { FadeInItem } from '@/components/ui/FadeInItem';
+import { useOpenDirect } from '@/hooks/use-dm';
 import { usePressScale } from '@/hooks/use-press-scale';
 import { useTheme } from '@/hooks/use-theme';
+import { errorMessage } from '@/lib/error-message';
 import type { ProfileResponse } from '@/types/api/profile';
 
 const AVATAR_SIZE = 88;
@@ -108,6 +112,14 @@ export function ProfileHeader({ profile, onGone }: ProfileHeaderProps) {
   const { colors, motion, space } = useTheme();
   const reduced = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
+  const direct = useOpenDirect();
+
+  async function openMessage() {
+    const room = await direct.submit(profile.id);
+    if (room) {
+      router.push(`/dm/${room.id}`);
+    }
+  }
 
   return (
     <View style={{ gap: space(4) }}>
@@ -149,6 +161,18 @@ export function ProfileHeader({ profile, onGone }: ProfileHeaderProps) {
           />
         </FadeInItem>
       ) : null}
+      {profile.mine ? null : (
+        <FadeInItem index={3} style={{ gap: space(2) }}>
+          <Button
+            label="메시지"
+            variant="secondary"
+            loading={direct.isPending}
+            icon={<ChatCircleIcon size={18} color={colors.text} weight="bold" />}
+            onPress={() => void openMessage()}
+          />
+          {direct.error ? <ErrorBanner message={errorMessage(direct.error)} /> : null}
+        </FadeInItem>
+      )}
       {menuOpen ? (
         <Animated.View
           entering={

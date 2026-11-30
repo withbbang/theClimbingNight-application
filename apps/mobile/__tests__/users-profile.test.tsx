@@ -1,7 +1,7 @@
-import { screen } from 'expo-router/testing-library';
+import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { queryClient } from '@/lib/query-client';
-import { fail, mockServer, ok, renderApp } from '@/test-utils/app';
+import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { post } from '@/test-utils/posts';
 import { press } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
@@ -131,4 +131,66 @@ it('blocks the user after confirming and leaves the profile', async () => {
   expect(app.getPathname()).not.toBe('/users/7');
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['users', 7, 'profile'] });
   invalidate.mockRestore();
+});
+
+describe('message button', () => {
+  it('opens a direct room from someone else profile', async () => {
+    await startAs('USER');
+    const server = mockServer({
+      '/users/7/profile': ok(profile()),
+      '/users/7/posts?size=18': page([]),
+      'POST /dm/rooms/direct': ok({
+        id: 9,
+        type: 'DIRECT',
+        title: null,
+        members: [],
+        muted: false,
+        myLastReadMessageId: 0,
+      }),
+      '/dm/rooms/9': ok({
+        id: 9,
+        type: 'DIRECT',
+        title: null,
+        members: [],
+        muted: false,
+        myLastReadMessageId: 0,
+      }),
+      '/dm/rooms/9/messages?size=20': ok({ items: [], nextCursor: null }),
+      '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+    });
+    await renderApp('/users/7');
+
+    await act(async () => fireEvent.press(screen.getByRole('button', { name: '메시지' })));
+    await flush();
+
+    expect(server.calls.find((c) => c.path === '/dm/rooms/direct')?.body).toEqual({ userId: 7 });
+    expect(screen.queryByRole('button', { name: '메시지' })).toBeNull();
+  });
+
+  it('shows the server error under the button', async () => {
+    await startAs('USER');
+    mockServer({
+      '/users/7/profile': ok(profile()),
+      '/users/7/posts?size=18': page([]),
+      'POST /dm/rooms/direct': fail(403, 'DM_CANNOT_SEND', '메시지를 보낼 수 없어요.'),
+    });
+    await renderApp('/users/7');
+
+    await act(async () => fireEvent.press(screen.getByRole('button', { name: '메시지' })));
+    await flush();
+
+    expect(screen.getByText('메시지를 보낼 수 없어요.')).toBeOnTheScreen();
+  });
+
+  it('is absent on my own profile', async () => {
+    await startAs('USER');
+    mockServer({
+      '/users/1/profile': ok(profile({ id: 1, mine: true })),
+      '/users/1/posts?size=18': page([]),
+      '/posts/mine/in-progress': ok([]),
+    });
+    await renderApp('/users/1');
+
+    expect(screen.queryByRole('button', { name: '메시지' })).toBeNull();
+  });
 });
