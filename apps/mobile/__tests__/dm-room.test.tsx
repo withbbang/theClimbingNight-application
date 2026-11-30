@@ -1,7 +1,8 @@
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 
-import { clearSessionCache } from '@/lib/query-client';
+import { forgetDmRoom } from '@/hooks/use-dm';
+import { clearSessionCache, queryClient } from '@/lib/query-client';
 import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { press, type } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
@@ -442,6 +443,86 @@ it('marks the newest visible message as read', async () => {
   expect(reads).toEqual([
     { method: 'PUT', path: '/dm/rooms/1/read', body: { lastReadMessageId: 5 } },
   ]);
+});
+
+async function scrollMessages() {
+  await act(async () =>
+    fireEvent.scroll(screen
+      .getAllByLabelText('메시지', { hidden: true })
+      .find((element) => element.props.onViewableItemsChanged) ?? screen.getByLabelText('메시지'), {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: { width: 400, height: 300 },
+        layoutMeasurement: { width: 400, height: 900 },
+      },
+    }),
+  );
+}
+
+it('does not send a read for messages shown while another screen is on top', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+    'PUT /dm/rooms/1/read': ok(null),
+  });
+  await renderApp('/dm/1');
+  await act(async () => router.push('/dm'));
+  await flush();
+
+  // when
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+
+  // then
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(0);
+
+  // when
+  await act(async () => router.back());
+  await flush();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+
+  // then
+  expect(server.calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+    { lastReadMessageId: 5 },
+  ]);
+});
+
+it('does not flush a pending read to a room that was left', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+    'PUT /dm/rooms/1/read': ok(null),
+  });
+  await renderApp('/dm/1');
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(300);
+  });
+
+  // when
+  await act(async () => {
+    forgetDmRoom(queryClient, 1);
+    router.replace('/dm');
+  });
+  await flush();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+
+  // then
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(0);
 });
 
 it('opens the room info from the header', async () => {

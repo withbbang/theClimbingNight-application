@@ -168,6 +168,37 @@ it('mutes optimistically', async () => {
   expect(screen.getByRole('switch', { name: /알림 끄기/ })).toBeChecked();
 });
 
+it('ignores a second tap while muting and keeps the switch on', async () => {
+  await startAs('USER');
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const server = mockServer({
+    [ROOM]: ok(group),
+    'PUT /dm/rooms/1/settings': async () => {
+      await gate;
+      return ok(null);
+    },
+  });
+  await renderApp('/dm/1/info');
+  await screen.findByText('주말 볼더링');
+  const toggle = () => screen.getByRole('switch', { name: /알림 끄기/ });
+
+  await fireEvent.press(toggle());
+  await flush();
+  expect(toggle()).toBeChecked();
+  await fireEvent.press(toggle());
+  await flush();
+
+  expect(server.count('PUT /dm/rooms/1/settings')).toBe(1);
+  expect(toggle()).toBeChecked();
+
+  await act(async () => release());
+  await flush();
+  expect(toggle()).toBeChecked();
+});
+
 it('reverts the switch when muting fails', async () => {
   await startAs('USER');
   mockServer({

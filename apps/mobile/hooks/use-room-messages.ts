@@ -334,7 +334,8 @@ export function useRoomMessages(roomId: number) {
   const flushRead = useCallback(() => {
     readTimer.current = null;
     const target = pendingRead.current;
-    if (target <= lastRead.current) {
+    // 나가거나 차단해 캐시에서 지운 방에는 보내지 않는다.
+    if (target <= lastRead.current || client.getQueryData(key) === undefined) {
       return;
     }
     const before = lastRead.current;
@@ -351,7 +352,7 @@ export function useRoomMessages(roomId: number) {
         }
       },
     );
-  }, [client, roomId]);
+  }, [client, key, roomId]);
 
   const markSeen = useCallback(
     (id: number) => {
@@ -359,10 +360,20 @@ export function useRoomMessages(roomId: number) {
         return;
       }
       pendingRead.current = id;
-      readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);
+      // 화면이 가려졌거나 앱이 비활성이면 본 게 아니니 값만 기억하고, 돌아오면 보낸다.
+      if (receiving) {
+        readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);
+      }
     },
-    [flushRead],
+    [flushRead, receiving],
   );
+
+  // 다시 받기 시작하면 기억해 둔 값을 평소처럼 묶어 보낸다.
+  useEffect(() => {
+    if (receiving && pendingRead.current > lastRead.current) {
+      readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);
+    }
+  }, [flushRead, receiving]);
 
   // 읽음 보내기가 실패했으면 새 메시지가 없어도 3초 주기마다 다시 묶어 보낸다.
   useEffect(() => {
@@ -382,6 +393,7 @@ export function useRoomMessages(roomId: number) {
     () => () => {
       if (readTimer.current) {
         clearTimeout(readTimer.current);
+        // forgetDmRoom으로 캐시가 지워졌으면 flushRead가 보내지 않는다.
         flushRead();
       }
     },

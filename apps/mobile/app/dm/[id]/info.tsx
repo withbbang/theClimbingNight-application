@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -229,10 +229,21 @@ function MuteToggle({ room }: { room: DmRoomResponse }) {
   const [optimistic, setOptimistic] = useState<{ value: boolean; from: boolean } | null>(null);
   const shown = optimistic && optimistic.from === room.muted ? optimistic.value : room.muted;
 
+  // 요청 중 연타는 보내지도, 값을 바꾸지도 않는다. (submit의 중복 방지 undefined를 실패로 오해하지 않게)
+  const sending = useRef(false);
+
   async function change(muted: boolean) {
+    if (sending.current) {
+      return;
+    }
+    sending.current = true;
     setOptimistic({ value: muted, from: room.muted });
-    if ((await setMuted.submit(muted)) === undefined) {
-      setOptimistic(null);
+    try {
+      if ((await setMuted.submit(muted)) === undefined) {
+        setOptimistic(null);
+      }
+    } finally {
+      sending.current = false;
     }
   }
 
@@ -242,6 +253,7 @@ function MuteToggle({ room }: { room: DmRoomResponse }) {
         label="알림 끄기"
         description="이 대화방의 새 메시지 알림을 받지 않아요."
         value={shown}
+        disabled={setMuted.isPending}
         onChange={(muted) => void change(muted)}
       />
       {setMuted.error ? <ErrorBanner message={errorMessage(setMuted.error)} /> : null}
