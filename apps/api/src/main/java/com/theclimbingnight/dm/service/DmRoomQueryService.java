@@ -92,7 +92,11 @@ public class DmRoomQueryService {
 		Map<Long, DmSenderResponse> senders = previewSenders(userId, byRoom.values());
 		List<DmRoomSummaryResponse> items = page.stream().map(room -> {
 			List<DmRoomMember> all = byRoom.getOrDefault(room.getId(), List.of());
-			DmRoomMember mine = all.stream().filter(m -> m.getUserId() == userId).findFirst().orElseThrow();
+			DmRoomMember mine = all.stream().filter(m -> m.getUserId() == userId && m.isActive()).findFirst()
+					.orElse(null);
+			if (mine == null) {
+				return null; // 조회 중에 나간 방은 건너뛴다
+			}
 			List<DmRoomMember> others = activeOthers(all, userId);
 			List<DmSenderResponse> preview = others.stream().limit(PREVIEW_MEMBERS)
 					.map(m -> senders.get(m.getUserId())).toList();
@@ -100,7 +104,7 @@ public class DmRoomQueryService {
 					Math.max(mine.getLastReadMessageId(), mine.getVisibleFromMessageId()), userId, blockedIds);
 			return new DmRoomSummaryResponse(room.getId(), room.getType().name(), room.getTitle(),
 					others.size() + 1, preview, lastMessages.get(room.getLastMessageId()), unread, mine.isMuted());
-		}).toList();
+		}).filter(java.util.Objects::nonNull).toList();
 		return new CursorResponse<>(items, next);
 	}
 

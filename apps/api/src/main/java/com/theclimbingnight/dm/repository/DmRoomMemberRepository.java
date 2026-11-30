@@ -5,6 +5,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface DmRoomMemberRepository extends JpaRepository<DmRoomMember, DmRoomMember.Key> {
 
@@ -18,4 +21,10 @@ public interface DmRoomMemberRepository extends JpaRepository<DmRoomMember, DmRo
 
 	/** 한 사용자의 여러 방 멤버 행. */
 	List<DmRoomMember> findAllByUserIdAndRoomIdIn(long userId, Collection<Long> roomIds);
+
+	/** 읽은 곳을 앞으로만 옮긴다(동시 요청에도 뒤로 가지 않는다). 옮겼으면 1, 아니면 0. */
+	@Modifying(flushAutomatically = true)
+	@Query("update DmRoomMember m set m.lastReadMessageId = :v where m.roomId = :r and m.userId = :u "
+			+ "and m.lastReadMessageId < :v")
+	int advanceLastRead(@Param("r") long roomId, @Param("u") long userId, @Param("v") long lastReadMessageId);
 }

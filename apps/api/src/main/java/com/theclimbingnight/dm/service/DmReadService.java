@@ -5,6 +5,7 @@ import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.dm.entity.DmRoom;
 import com.theclimbingnight.dm.entity.DmRoomMember;
+import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
 import com.theclimbingnight.dm.service.event.DmRoomReadEvent;
 import java.util.List;
@@ -17,11 +18,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class DmReadService {
 
 	private final DmRoomRepository rooms;
+	private final DmRoomMemberRepository members;
 	private final DmAccess access;
 	private final ApplicationEventPublisher events;
 
-	public DmReadService(DmRoomRepository rooms, DmAccess access, ApplicationEventPublisher events) {
+	public DmReadService(DmRoomRepository rooms, DmRoomMemberRepository members, DmAccess access,
+			 ApplicationEventPublisher events) {
 		this.rooms = rooms;
+		this.members = members;
 		this.access = access;
 		this.events = events;
 	}
@@ -36,7 +40,7 @@ public class DmReadService {
 			throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED,
 					List.of(new ApiResponse.FieldReason("lastReadMessageId", "읽을 수 있는 범위를 벗어났습니다.")));
 		}
-		if (member.markRead(lastReadMessageId)) {
+		if (members.advanceLastRead(roomId, userId, lastReadMessageId) == 1) {
 			events.publishEvent(new DmRoomReadEvent(roomId, userId, lastReadMessageId));
 		}
 	}

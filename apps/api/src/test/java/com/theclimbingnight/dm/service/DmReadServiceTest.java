@@ -37,7 +37,7 @@ class DmReadServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new DmReadService(rooms, new DmAccess(rooms, members), events);
+		service = new DmReadService(rooms, members, new DmAccess(rooms, members), events);
 		member = DmRoomMember.join(7, 3, 10, NOW);
 		given(members.findByRoomIdAndUserId(7L, 3L)).willReturn(Optional.of(member));
 		DmRoom room = DmRoom.group("방", 3);
@@ -48,11 +48,13 @@ class DmReadServiceTest {
 
 	@Test
 	void read_only_moves_forward_and_publishes_once() {
+		given(members.advanceLastRead(7L, 3L, 30L)).willReturn(1, 0);
+		given(members.advanceLastRead(7L, 3L, 20L)).willReturn(0);
+
 		service.read(3, 7, 30);
 		service.read(3, 7, 20);
 		service.read(3, 7, 30);
 
-		assertThat(member.getLastReadMessageId()).isEqualTo(30);
 		verify(events, org.mockito.Mockito.times(1)).publishEvent(new DmRoomReadEvent(7L, 3L, 30L));
 	}
 
