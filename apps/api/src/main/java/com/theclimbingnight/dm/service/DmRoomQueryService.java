@@ -16,6 +16,7 @@ import com.theclimbingnight.dm.entity.DmRoomType;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
+import com.theclimbingnight.dm.repository.DmUnreadCount;
 import com.theclimbingnight.moderation.entity.UserBlock;
 import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.profile.dto.ProfileImageUrls;
@@ -42,6 +43,7 @@ public class DmRoomQueryService {
 	/** IN 목록이 비면 안 되므로 비었을 때 넣는 자리표시 값. 실제 키·ID와 겹치지 않는다. */
 	private static final String NO_DIRECT_KEY = "-";
 	private static final long NO_SENDER = -1L;
+	private static final int UNREAD_CAP = 100;
 
 	private final DmRoomRepository rooms;
 	private final DmRoomMemberRepository members;
@@ -91,6 +93,7 @@ public class DmRoomQueryService {
 		Map<Long, DmMessageResponse> lastMessages = lastMessages(userId, page);
 		List<Long> blockedIds = blockedSenderIds(myBlocks);
 		Map<Long, DmSenderResponse> senders = previewSenders(userId, page, byRoom);
+		Map<Long, Integer> unreadByRoom = unreadByRoom(userId, roomIds, blockedIds);
 		List<DmRoomSummaryResponse> items = page.stream().map(room -> {
 			List<DmRoomMember> all = byRoom.getOrDefault(room.getId(), List.of());
 			DmRoomMember mine = all.stream().filter(m -> m.getUserId() == userId && m.isActive()).findFirst()
@@ -101,8 +104,7 @@ public class DmRoomQueryService {
 			List<DmRoomMember> others = previewOthers(room, all, userId);
 			List<DmSenderResponse> preview = others.stream().limit(PREVIEW_MEMBERS)
 					.map(m -> senders.get(m.getUserId())).toList();
-			int unread = messages.countUnread(room.getId(),
-					Math.max(mine.getLastReadMessageId(), mine.getVisibleFromMessageId()), userId, blockedIds);
+			int unread = unreadByRoom.getOrDefault(room.getId(), 0);
 			return new DmRoomSummaryResponse(room.getId(), room.getType().name(), room.getTitle(),
 					activeOthers(all, userId).size() + 1, preview, lastMessages.get(room.getLastMessageId()), unread, mine.isMuted());
 		}).filter(java.util.Objects::nonNull).toList();
@@ -117,20 +119,18 @@ public class DmRoomQueryService {
 		if (listed.isEmpty()) {
 			return new DmUnreadCountResponse(0);
 		}
-		Map<Long, DmRoomMember> mine = members
-				.findAllByUserIdAndRoomIdIn(userId, listed.stream().map(DmRoom::getId).toList()).stream()
-				.collect(Collectors.toMap(DmRoomMember::getRoomId, Function.identity()));
-		List<Long> blockedIds = blockedSenderIds(myBlocks);
-		int total = 0;
-		for (DmRoom room : listed) {
-			DmRoomMember member = mine.get(room.getId());
-			if (member != null) {
-				total += messages.countUnread(room.getId(),
-						Math.max(member.getLastReadMessageId(), member.getVisibleFromMessageId()), userId,
-						blockedIds);
-			}
-		}
+		int total = unreadByRoom(userId, listed.stream().map(DmRoom::getId).toList(), blockedSenderIds(myBlocks))
+				.values().stream().mapToInt(Integer::intValue).sum();
 		return new DmUnreadCountResponse(total);
+	}
+
+	/** 방별 안 읽은 수(방마다 최대 100). 안 읽은 글이 없는 방은 없다. */
+	private Map<Long, Integer> unreadByRoom(long userId, List<Long> roomIds, List<Long> blockedIds) {
+		Map<Long, Integer> result = new HashMap<>();
+		for (DmUnreadCount row : messages.countUnreadByRoom(userId, roomIds, blockedIds)) {
+			result.put(row.getRoomId(), (int) Math.min(row.getCount(), UNREAD_CAP));
+		}
+		return result;
 	}
 
 	private static List<String> excludedDirectKeys(long userId, List<UserBlock> myBlocks) {

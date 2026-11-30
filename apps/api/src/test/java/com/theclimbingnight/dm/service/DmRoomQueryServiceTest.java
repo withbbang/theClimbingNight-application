@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.theclimbingnight.common.BusinessException;
@@ -19,6 +20,7 @@ import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmRoom;
 import com.theclimbingnight.dm.entity.DmRoomMember;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.repository.DmUnreadCount;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
 import com.theclimbingnight.moderation.entity.UserBlock;
@@ -68,7 +70,7 @@ class DmRoomQueryServiceTest {
 		});
 		lenient().when(avatars.of(anyCollection())).thenReturn(new HashMap<>());
 		lenient().when(blocks.findAllByBlockerIdOrderByCreatedAtDesc(3L)).thenReturn(List.of());
-		lenient().when(messages.countUnread(anyLong(), anyLong(), anyLong(), anyCollection())).thenReturn(0);
+		lenient().when(messages.countUnreadByRoom(anyLong(), anyCollection(), anyCollection())).thenReturn(List.of());
 	}
 
 	private static User user(long id) {
@@ -176,13 +178,40 @@ class DmRoomQueryServiceTest {
 		assertThat(DmCursor.decode(page.nextCursor())).contains(20L);
 	}
 
+	private static DmUnreadCount unread(long roomId, long count) {
+		return new DmUnreadCount() {
+			public long getRoomId() {
+				return roomId;
+			}
+
+			public long getCount() {
+				return count;
+			}
+		};
+	}
+
+	@Test
+	void list_fills_unread_per_room_with_one_query() {
+		DmRoom a = room(7, DmRoom.direct(3, 4, 3), 20);
+		DmRoom b = room(8, DmRoom.group("팟", 3), 15);
+		listed(a, b);
+		given(messages.findAllById(anyCollection())).willReturn(List.of(text(20, 7, 4), text(15, 8, 4)));
+		given(messages.countUnreadByRoom(eq(3L), anyCollection(), anyCollection()))
+				.willReturn(List.of(unread(7, 150)));
+
+		List<DmRoomSummaryResponse> items = service.list(3, null, 20).items();
+
+		assertThat(items).extracting(DmRoomSummaryResponse::unreadCount).containsExactly(100, 0);
+		verify(messages, times(1)).countUnreadByRoom(anyLong(), anyCollection(), anyCollection());
+	}
+
 	@Test
 	void unread_total_sums_listed_rooms() {
 		DmRoom a = room(7, DmRoom.direct(3, 4, 3), 20);
 		DmRoom b = room(8, DmRoom.group("팟", 3), 15);
 		listed(a, b);
-		given(messages.countUnread(eq(7L), anyLong(), eq(3L), anyCollection())).willReturn(100);
-		given(messages.countUnread(eq(8L), anyLong(), eq(3L), anyCollection())).willReturn(5);
+		given(messages.countUnreadByRoom(eq(3L), anyCollection(), anyCollection()))
+				.willReturn(List.of(unread(7, 150), unread(8, 5)));
 
 		assertThat(service.unreadCount(3).count()).isEqualTo(105);
 	}
