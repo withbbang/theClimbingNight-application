@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { WarningIcon } from 'phosphor-react-native/src/icons/Warning';
 import Animated, { FadeIn, useReducedMotion, ZoomIn } from 'react-native-reanimated';
 
+import { DmReportContext } from '@/components/admin/DmReportContext';
 import { REASONS } from '@/components/feed/ReportSheet';
 import { AppText } from '@/components/ui/AppText';
 import { Avatar } from '@/components/ui/Avatar';
@@ -16,7 +17,7 @@ import type { ReportTargetAction, ReportTargetResponse } from '@/types/api/moder
 
 const THUMB = 64;
 const SHOWN_DETAILS = 3;
-const BADGES = { USER: '사용자', COMMENT: '댓글', POST: '게시물', DM_MESSAGE: '메시지' } as const;
+const BADGES = { USER: '사용자', COMMENT: '댓글', POST: '게시물', DM_MESSAGE: 'DM' } as const;
 const HIDDEN = ['HIDDEN', 'HIDDEN_PENDING'];
 
 // 지운 글(DELETED) 말고도 서버가 숨김·복원을 404로 거절하는 상태(ModerationService.lockedPost). 기각만 할 수 있다.
@@ -40,7 +41,15 @@ export function targetName(target: ReportTargetResponse) {
     return `${target.userNickname ?? '탈퇴한 회원'} 사용자`;
   }
   if (target.targetType === 'COMMENT') {
-    return target.comment ? `${target.comment.author.nickname}의 댓글` : `${target.targetId}번 댓글`;
+    return target.comment
+      ? `${target.comment.author.nickname}의 댓글`
+      : `${target.targetId}번 댓글`;
+  }
+  if (target.targetType === 'DM_MESSAGE') {
+    const sender = target.dmMessage?.message.sender?.nickname;
+    return target.dmMessage
+      ? `${sender ?? '탈퇴한 사용자'}의 메시지`
+      : `${target.targetId}번 메시지`;
   }
   return target.post ? `${target.post.author.nickname}의 게시물` : `${target.targetId}번 게시물`;
 }
@@ -88,11 +97,12 @@ function actionsOf(target: ReportTargetResponse): ActionSpec[] {
     return actions;
   }
   const comment = target.targetType === 'COMMENT';
-  const noun = comment ? '댓글' : '글';
+  const dm = target.targetType === 'DM_MESSAGE';
+  const noun = comment ? '댓글' : dm ? '메시지' : '글';
   if (target.targetStatus === 'DELETED') {
     return [dismiss(`이미 지워진 ${noun}이에요. 신고를 닫아요.`)];
   }
-  if (!comment && LOCKED.includes(target.targetStatus)) {
+  if (!comment && !dm && LOCKED.includes(target.targetStatus)) {
     return [dismiss('숨기거나 복원할 수 없는 글이에요. 신고를 닫아요.')];
   }
   const autoHidden = target.targetStatus === 'HIDDEN_PENDING';
@@ -106,20 +116,25 @@ function actionsOf(target: ReportTargetResponse): ActionSpec[] {
         ? `자동으로 숨긴 ${noun}을 그대로 숨겨 두고 신고를 처리해요.`
         : comment
           ? '댓글을 숨겨요. 신고는 모두 처리돼요.'
-          : '피드에서 내리고 사진을 격리해요. 신고는 모두 처리돼요.',
+          : dm
+            ? '메시지를 가려요. 신고는 모두 처리돼요.'
+            : '피드에서 내리고 사진을 격리해요. 신고는 모두 처리돼요.',
     });
   }
   if (hidden) {
     actions.push({
       action: 'RESTORE',
       label: '복원',
-      message: comment ? '다시 보이게 해요. 신고는 모두 기각돼요.' : '다시 피드에 올려요. 신고는 모두 기각돼요.',
+      message:
+        comment || dm
+          ? '다시 보이게 해요. 신고는 모두 기각돼요.'
+          : '다시 피드에 올려요. 신고는 모두 기각돼요.',
     });
   }
   actions.push(
     dismiss(
       autoHidden
-        ? `신고를 모두 기각하고 자동으로 숨긴 ${noun}을 다시 ${comment ? '보이게' : '올려'}요.`
+        ? `신고를 모두 기각하고 자동으로 숨긴 ${noun}을 다시 ${comment || dm ? '보이게' : '올려'}요.`
         : `신고를 모두 기각해요. ${noun}은 그대로 둬요.`,
     ),
   );
@@ -250,6 +265,10 @@ export function ReportTargetRow({ target, index, sending, locked, onAct }: Repor
             {target.userBio ? <AppText numberOfLines={4}>{target.userBio}</AppText> : null}
           </View>
         </Animated.View>
+      ) : target.targetType === 'DM_MESSAGE' ? (
+        target.dmMessage ? (
+          <DmReportContext dm={target.dmMessage} />
+        ) : null
       ) : isComment ? (
         comment || post ? (
           <View style={{ gap: space(2) }}>

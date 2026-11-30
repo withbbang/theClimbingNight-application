@@ -127,7 +127,12 @@ const commentTarget = (status: string, withComment = true) =>
     targetStatus: status,
     post: withComment ? post({ id: 5, media: [media(51)] }) : null,
     comment: withComment
-      ? { id: 9, postId: 5, author: { id: 3, nickname: '별이', profileImageUrl: null }, body: '신고된 댓글 내용' }
+      ? {
+          id: 9,
+          postId: 5,
+          author: { id: 3, nickname: '별이', profileImageUrl: null },
+          body: '신고된 댓글 내용',
+        }
       : null,
   });
 
@@ -246,4 +251,75 @@ it('does not send anything more when 둘 다 내리기 fails', async () => {
   expect(server.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
     { action: 'REMOVE_PROFILE' },
   ]);
+});
+
+const adminMsg = (id: number, nickname: string, body: string, over = {}) => ({
+  id,
+  type: 'TEXT' as const,
+  sender: { id: id + 100, nickname, avatarUrl: null },
+  body,
+  system: null,
+  status: 'VISIBLE' as const,
+  deleted: false,
+  createdAt: '2026-11-24T01:00:00Z',
+  ...over,
+});
+const dmTarget = (over: Partial<ReportTargetResponse> = {}) =>
+  target({
+    targetType: 'DM_MESSAGE',
+    targetId: 77,
+    targetStatus: 'VISIBLE',
+    post: null,
+    dmMessage: {
+      roomId: 4,
+      roomType: 'GROUP',
+      message: adminMsg(77, '달이', '신고된 메시지 내용'),
+      before: [adminMsg(75, '별이', '앞 대화예요')],
+      after: [adminMsg(79, '해님', '뒤 대화예요', { status: 'HIDDEN', body: '가려진 본문' })],
+    },
+    ...over,
+  });
+
+it('shows a DM report with a collapsed context and hides it', async () => {
+  // given
+  const server = mockServer({
+    [LIST]: list([dmTarget()]),
+    'POST /report-targets/DM_MESSAGE/77/actions': () => ({ status: 204 }),
+  });
+  await renderApp('/admin/reports');
+  expect(screen.getByText('DM')).toBeOnTheScreen();
+  expect(screen.getByText('단체방')).toBeOnTheScreen();
+  expect(screen.getByText('신고된 메시지 내용')).toBeOnTheScreen();
+  expect(screen.queryByText('앞 대화예요')).toBeNull();
+
+  // when
+  await press('앞뒤 대화 보기');
+
+  // then
+  expect(screen.getByText('앞 대화예요')).toBeOnTheScreen();
+  expect(screen.getByText('운영진이 가린 메시지예요')).toBeOnTheScreen();
+  expect(screen.getByText('가려진 본문')).toBeOnTheScreen();
+
+  // when
+  await press('달이의 메시지 숨기기');
+  await press('달이의 메시지 숨기기 확정');
+  expect(server.calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'HIDE' });
+});
+
+it('offers 복원 and 기각 for a hidden DM and only 기각 for a deleted one', async () => {
+  // given
+  mockServer({
+    [LIST]: list([
+      dmTarget({ targetStatus: 'HIDDEN' }),
+      dmTarget({ targetId: 78, targetStatus: 'DELETED' }),
+    ]),
+  });
+
+  // when
+  await renderApp('/admin/reports');
+
+  // then
+  expect(screen.getAllByRole('button', { name: '달이의 메시지 기각' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: '달이의 메시지 복원' })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: '달이의 메시지 숨기기' })).toBeNull();
 });
