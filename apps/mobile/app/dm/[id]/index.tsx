@@ -1,7 +1,7 @@
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list';
 import { ChatCircleIcon } from 'phosphor-react-native/src/icons/ChatCircle';
@@ -35,8 +35,6 @@ import { errorMessage } from '@/lib/error-message';
 import { parseId } from '@/lib/parse-id';
 import type { DmRoomResponse } from '@/types/api/dm';
 
-// 방 정보 화면은 뒤 태스크에서 만든다. 라우트가 생기면 이 캐스팅을 없앤다.
-const infoHref = (id: number) => `/dm/${id}/info` as Href;
 /** 맨 아래에서 이만큼 안쪽이면 맨 아래에 있는 것으로 본다. */
 const NEAR_BOTTOM = 80;
 
@@ -93,7 +91,7 @@ function Header({ room, myId }: { room: DmRoomResponse | undefined; myId: number
           </AppText>
         ) : null}
       </View>
-      {room ? <InfoButton onPress={() => router.push(infoHref(room.id))} /> : null}
+      {room ? <InfoButton onPress={() => router.push(`/dm/${room.id}/info`)} /> : null}
     </View>
   );
 }
