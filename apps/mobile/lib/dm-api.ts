@@ -9,7 +9,7 @@ import type {
 } from '@/types/api/dm';
 
 export const DM_ROOMS_PAGE_SIZE = 20;
-export const DM_MESSAGES_PAGE_SIZE = 30;
+export const DM_MESSAGES_PAGE_SIZE = 20;
 export const USER_SEARCH_SIZE = 20;
 
 const cursorParam = (cursor?: string | null) =>

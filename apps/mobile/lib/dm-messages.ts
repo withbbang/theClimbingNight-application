@@ -10,6 +10,20 @@ import type {
 
 const WITHDRAWN = '탈퇴한 사용자';
 
+/** 보낼 수 있는 본문 길이(코드 포인트). 서버와 같은 한도다. */
+export const DM_BODY_MAX = 1000;
+
+/** 이모지처럼 두 칸을 쓰는 글자도 한 글자로 센다. */
+export function bodyLength(text: string): number {
+  return [...text].length;
+}
+
+/** 앞뒤 공백을 뺀 본문이 비지 않고 한도 안인지. */
+export function canSendBody(text: string): boolean {
+  const length = bodyLength(text.trim());
+  return length >= 1 && length <= DM_BODY_MAX;
+}
+
 /** 보내는 중·실패 말풍선은 id를 음수 임시값으로 둔다. */
 export type LocalMessage = DmMessageResponse & { local?: 'sending' | 'failed' };
 

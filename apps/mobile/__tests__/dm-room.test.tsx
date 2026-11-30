@@ -1,0 +1,396 @@
+import { act, fireEvent, screen } from 'expo-router/testing-library';
+import { router } from 'expo-router';
+
+import { clearSessionCache } from '@/lib/query-client';
+import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
+import { press, type } from '@/test-utils/screen';
+import { startAs } from '@/test-utils/session';
+import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
+
+jest.mock('expo-secure-store', () =>
+  jest.requireActual('@/test-utils/native-mocks').secureStoreMock(),
+);
+jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mocks').splashMock());
+jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
+jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
+
+// 방 정보 화면은 뒤 태스크에서 만든다. 라우트가 생길 때까지 이동 호출만 확인한다.
+const mockPush = jest.fn();
+jest.mock('expo-router', () => {
+  const actual = jest.requireActual('expo-router');
+  return {
+    ...actual,
+    useRouter: () => {
+      const router = actual.useRouter();
+      return { ...router, push: (href: string) => (mockPush(href), router.push(href)) };
+    },
+  };
+});
+
+const ROOM = '/dm/rooms/1';
+const MESSAGES = '/dm/rooms/1/messages?size=20';
+const SEND = 'POST /dm/rooms/1/messages';
+
+const me = { id: 1, nickname: '별이', avatarUrl: null };
+const king = { id: 2, nickname: '클라이밍왕', avatarUrl: null };
+
+const message = (id: number, over: Partial<DmMessageResponse> = {}): DmMessageResponse => ({
+  id,
+  roomId: 1,
+  type: 'TEXT',
+  sender: king,
+  body: `메시지 ${id}`,
+  system: null,
+  status: 'VISIBLE',
+  clientMessageId: null,
+  createdAt: '2026-11-24T02:00:00Z',
+  ...over,
+});
+
+const group: DmRoomResponse = {
+  id: 1,
+  type: 'GROUP',
+  title: '주말 볼더링',
+  members: [
+    { ...me, lastReadMessageId: 5, active: true },
+    { ...king, lastReadMessageId: 3, active: true },
+    { id: 3, nickname: '벽돌', avatarUrl: null, lastReadMessageId: 4, active: true },
+  ],
+  muted: false,
+  myLastReadMessageId: 5,
+};
+
+const direct: DmRoomResponse = {
+  id: 1,
+  type: 'DIRECT',
+  title: null,
+  members: [
+    { ...me, lastReadMessageId: 2, active: true },
+    { ...king, lastReadMessageId: 2, active: false },
+  ],
+  muted: false,
+  myLastReadMessageId: 2,
+};
+
+/** 최신에서 과거 순으로 준다. */
+const latest = (...items: DmMessageResponse[]) =>
+  ok({ items: [...items].sort((a, b) => b.id - a.id), nextCursor: null });
+const after = (id: number) => `/dm/rooms/1/messages?after=${id}`;
+const none = ok({ items: [], nextCursor: null });
+
+beforeEach(async () => {
+  mockPush.mockClear();
+  await clearSessionCache();
+});
+
+it('shows messages, system lines and day lines', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(
+      message(1, { body: '어제 잘 들어갔어요?', createdAt: '2026-11-23T05:00:00Z' }),
+      message(2, {
+        type: 'SYSTEM',
+        sender: null,
+        body: null,
+        system: {
+          kind: 'INVITED',
+          actor: king,
+          targets: [{ id: 3, nickname: '벽돌', avatarUrl: null }],
+          title: null,
+        },
+      }),
+      message(3, { body: '내일 몇 시에 가요?' }),
+    ),
+    [after(3)]: none,
+  });
+
+  // when
+  await renderApp('/dm/1');
+
+  // then
+  expect(screen.getByText('주말 볼더링')).toBeOnTheScreen();
+  expect(screen.getByText('11월 23일(월)')).toBeOnTheScreen();
+  expect(screen.getByText('11월 24일(화)')).toBeOnTheScreen();
+  expect(screen.getByText('어제 잘 들어갔어요?')).toBeOnTheScreen();
+  expect(screen.getByText('클라이밍왕님이 벽돌님을 초대했어요')).toBeOnTheScreen();
+  expect(screen.getByText('내일 몇 시에 가요?')).toBeOnTheScreen();
+});
+
+it('shows how many members have not read my message in a group', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3), message(5, { sender: me, body: '7시요' })),
+    [after(5)]: none,
+  });
+
+  // when
+  await renderApp('/dm/1');
+
+  // then
+  expect(screen.getByText('2')).toBeOnTheScreen();
+  expect(screen.getByLabelText(/^별이, 7시요, .*, 안 읽은 2명$/)).toBeOnTheScreen();
+});
+
+it('shows the status texts of deleted and hidden messages', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(
+      message(1, { status: 'DELETED', body: null }),
+      message(2, { status: 'HIDDEN_PENDING', body: null }),
+      message(3, { status: 'HIDDEN', body: null }),
+    ),
+    [after(3)]: none,
+  });
+
+  // when
+  await renderApp('/dm/1');
+
+  // then
+  expect(screen.getByText('삭제된 메시지예요')).toBeOnTheScreen();
+  expect(screen.getByText('운영진 확인 중인 메시지예요')).toBeOnTheScreen();
+  expect(screen.getByText('운영진이 가린 메시지예요')).toBeOnTheScreen();
+});
+
+it('shows my bubble after sending', async () => {
+  // given
+  await startAs('USER');
+  let saved: DmMessageResponse | null = null;
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+    [SEND]: () => {
+      const request = server.calls.at(-1)?.body as { clientMessageId: string; body: string };
+      saved = message(6, {
+        sender: me,
+        body: request.body,
+        clientMessageId: request.clientMessageId,
+      });
+      return ok(saved);
+    },
+  });
+  await renderApp('/dm/1');
+
+  // when
+  await type('메시지 입력', '  7시에 봐요  ');
+  await press('보내기');
+  await flush();
+
+  // then
+  const sent = server.calls.find((call) => call.method === 'POST');
+  expect(sent?.body).toEqual({
+    clientMessageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    body: '7시에 봐요',
+  });
+  expect(screen.getAllByText('7시에 봐요')).toHaveLength(1);
+  expect(screen.getByLabelText('메시지 입력')).toHaveDisplayValue('');
+  expect(saved).not.toBeNull();
+});
+
+it('keeps the send button off while the input is blank', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+
+  // when
+  await type('메시지 입력', '   ');
+  await act(async () => fireEvent.press(screen.getByRole('button', { name: '보내기' })));
+
+  // then
+  expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
+  expect(server.count(SEND)).toBe(0);
+});
+
+it('shows the server message and a failed bubble when sending is refused', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(direct),
+    [MESSAGES]: latest(message(2)),
+    [after(2)]: none,
+    [SEND]: fail(403, 'DM_CANNOT_SEND', '메시지를 보낼 수 없는 대화방입니다.'),
+  });
+  await renderApp('/dm/1');
+  expect(screen.getByRole('header', { name: '클라이밍왕' })).toBeOnTheScreen();
+
+  // when
+  await type('메시지 입력', '안녕하세요');
+  await press('보내기');
+  await flush();
+
+  // then
+  expect(screen.getByText('메시지를 보낼 수 없는 대화방입니다.')).toBeOnTheScreen();
+  expect(
+    screen.getByRole('button', { name: /^별이, 안녕하세요, .*, 보내지 못했어요$/ }),
+  ).toBeOnTheScreen();
+
+  // when
+  await press(/보내지 못했어요$/);
+
+  // then
+  expect(screen.getByRole('button', { name: '다시 보내기' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '삭제' })).toBeOnTheScreen();
+
+  // when
+  await press('다시 보내기');
+  await flush();
+
+  // then
+  const posts = server.calls.filter((call) => call.method === 'POST');
+  expect(posts).toHaveLength(2);
+  expect(posts[1].body).toEqual(posts[0].body);
+});
+
+it('removes a failed bubble when deleted', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(direct),
+    [MESSAGES]: latest(message(2)),
+    [after(2)]: none,
+    [SEND]: fail(403, 'DM_CANNOT_SEND', '메시지를 보낼 수 없는 대화방입니다.'),
+  });
+  await renderApp('/dm/1');
+  await type('메시지 입력', '안녕하세요');
+  await press('보내기');
+  await flush();
+  await press(/보내지 못했어요$/);
+
+  // when
+  await press('삭제');
+
+  // then
+  expect(screen.queryByText('안녕하세요')).toBeNull();
+  expect(screen.queryByText('메시지를 보낼 수 없는 대화방입니다.')).toBeNull();
+});
+
+it('shows a notice when the room is not found', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: fail(404, 'DM_ROOM_NOT_FOUND', '대화방을 찾을 수 없습니다.'),
+    [MESSAGES]: fail(404, 'DM_ROOM_NOT_FOUND', '대화방을 찾을 수 없습니다.'),
+  });
+
+  // when
+  await renderApp('/dm/1');
+
+  // then
+  expect(screen.getByText('대화방을 찾을 수 없어요')).toBeOnTheScreen();
+});
+
+it('receives new messages every 3 seconds', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: ok({ items: [message(4, { body: '저 도착했어요' })], nextCursor: null }),
+    [after(4)]: none,
+  });
+  await renderApp('/dm/1');
+  expect(screen.queryByText('저 도착했어요')).toBeNull();
+
+  // when
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+  await flush();
+
+  // then
+  expect(screen.getByText('저 도착했어요')).toBeOnTheScreen();
+  expect(server.count(after(3))).toBe(1);
+});
+
+it('stops receiving while another screen is on top and catches up on return', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+    '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+  });
+  await renderApp('/dm/1');
+
+  // when
+  await act(async () => router.push('/dm'));
+  await flush();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(9000);
+  });
+
+  // then
+  expect(server.count(after(3))).toBe(0);
+
+  // when
+  expect(screen).toHavePathname('/dm');
+  await act(async () => router.back());
+  await flush();
+  expect(screen).toHavePathname('/dm/1');
+
+  // then
+  expect(server.count(after(3))).toBe(1);
+});
+
+it('marks the newest visible message as read', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    'PUT /dm/rooms/1/read': ok(null),
+  });
+
+  await renderApp('/dm/1');
+
+  // when
+  // Jest에는 실제 레이아웃이 없어 기기와 달리 그린 직후 보인 줄을 계산하지 못한다. 스크롤로 다시 계산하게 한다.
+  await act(async () =>
+    fireEvent.scroll(screen.getByLabelText('메시지'), {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: { width: 400, height: 300 },
+        layoutMeasurement: { width: 400, height: 900 },
+      },
+    }),
+  );
+  // 보인 줄을 알리기까지 250ms, 읽음을 묶는 1초를 기다린다.
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+
+  // then
+  const reads = server.calls.filter((call) => call.method === 'PUT');
+  expect(reads).toEqual([
+    { method: 'PUT', path: '/dm/rooms/1/read', body: { lastReadMessageId: 5 } },
+  ]);
+});
+
+it('opens the room info from the header', async () => {
+  // given
+  await startAs('USER');
+  mockServer({ [ROOM]: ok(group), [MESSAGES]: latest(message(3)), [after(3)]: none });
+  await renderApp('/dm/1');
+
+  // then
+  expect(screen.getByRole('header', { name: '주말 볼더링, 3명' })).toBeOnTheScreen();
+
+  // when
+  await act(async () => fireEvent.press(screen.getByRole('button', { name: '대화방 정보' })));
+
+  // then
+  expect(mockPush).toHaveBeenCalledWith('/dm/1/info');
+});

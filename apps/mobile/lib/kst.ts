@@ -113,14 +113,19 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
   return days < 7 ? `${days}일 전` : formatDay(toDateKey(iso), todayKst(now));
 }
 
+/** 오전·오후를 붙인 서울 시각. 예: '오후 3:12'. */
+export function formatClock(iso: string): string {
+  const date = shifted(new Date(iso));
+  const hour = date.getUTCHours();
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${pad(date.getUTCMinutes())}`;
+}
+
 /** 대화 목록 시각. 오늘은 '오후 3:12', 어제는 '어제', 그 전은 '11월 28일'. */
 export function formatListTime(iso: string, now: Date = new Date()): string {
   const day = toDateKey(iso);
   const today = todayKst(now);
   if (day === today) {
-    const date = shifted(new Date(iso));
-    const hour = date.getUTCHours();
-    return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${pad(date.getUTCMinutes())}`;
+    return formatClock(iso);
   }
   if (day === addDays(today, -1)) {
     return '어제';

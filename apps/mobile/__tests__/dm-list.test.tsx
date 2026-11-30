@@ -12,7 +12,7 @@ jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mo
 jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
 jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
 
-// 새 대화·방 화면은 뒤 태스크에서 만든다. 라우트가 생길 때까지 이동 호출만 확인한다.
+// 새 대화 화면은 뒤 태스크에서 만든다. 라우트가 생길 때까지 이동 호출만 확인한다.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => {
   const actual = jest.requireActual('expo-router');

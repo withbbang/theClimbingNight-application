@@ -21,9 +21,8 @@ import { useSession } from '@/hooks/use-session';
 import { useTheme } from '@/hooks/use-theme';
 
 const KEYS = [dmKeys.rooms, dmKeys.unreadCount];
-// 새 대화·방 화면은 뒤 태스크에서 만든다. 라우트가 생기면 이 캐스팅을 없앤다.
+// 새 대화 화면은 뒤 태스크에서 만든다. 라우트가 생기면 이 캐스팅을 없앤다.
 const NEW_CONVERSATION = '/dm/new' as Href;
-const roomHref = (id: number) => `/dm/${id}` as Href;
 
 function NewConversationButton() {
   const router = useRouter();
@@ -71,7 +70,7 @@ function RoomList() {
           room={room}
           myId={myId}
           index={index}
-          onPress={() => router.push(roomHref(room.id))}
+          onPress={() => router.push(`/dm/${room.id}`)}
         />
       )}
       empty={

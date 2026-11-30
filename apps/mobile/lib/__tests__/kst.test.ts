@@ -1,6 +1,7 @@
 import {
   addDays,
   addMonths,
+  formatClock,
   formatDateTime,
   formatListTime,
   formatDay,
@@ -88,6 +89,13 @@ it('formats elapsed time and falls back to the Seoul date after a week', () => {
   expect(formatRelative('2026-11-18T15:30:00Z', now)).toBe('11월 19일(목)');
   // 기기 시계가 조금 늦어도 미래로 적지 않는다.
   expect(formatRelative(ago(-5_000), now)).toBe('방금');
+});
+
+it('formats the clock with morning and afternoon at the noon and midnight edges', () => {
+  expect(formatClock('2026-11-23T15:00:00Z')).toBe('오전 12:00');
+  expect(formatClock('2026-11-24T02:59:00Z')).toBe('오전 11:59');
+  expect(formatClock('2026-11-24T03:00:00Z')).toBe('오후 12:00');
+  expect(formatClock('2026-11-24T14:59:00Z')).toBe('오후 11:59');
 });
 
 it('formats the conversation list time by day', () => {

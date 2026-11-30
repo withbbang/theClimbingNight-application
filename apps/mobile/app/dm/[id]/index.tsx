@@ -1,0 +1,303 @@
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+
+import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list';
+import { ChatCircleIcon } from 'phosphor-react-native/src/icons/ChatCircle';
+import { DotsThreeIcon } from 'phosphor-react-native/src/icons/DotsThree';
+import Animated from 'react-native-reanimated';
+
+import { RoleGate } from '@/components/auth/RoleGate';
+import { MessageBubble } from '@/components/dm/MessageBubble';
+import { MessageInput } from '@/components/dm/MessageInput';
+import { SystemLine } from '@/components/dm/SystemLine';
+import { AppText } from '@/components/ui/AppText';
+import { BackButton } from '@/components/ui/BackButton';
+import { FloatingIcon } from '@/components/ui/FloatingIcon';
+import { Notice } from '@/components/ui/Notice';
+import { QueryState } from '@/components/ui/QueryState';
+import { Screen } from '@/components/ui/Screen';
+import { dmKeys, useDmRoom } from '@/hooks/use-dm';
+import { useDmPolling } from '@/hooks/use-dm-polling';
+import { usePressScale } from '@/hooks/use-press-scale';
+import { useRoomMessages } from '@/hooks/use-room-messages';
+import { useSession } from '@/hooks/use-session';
+import { useTheme } from '@/hooks/use-theme';
+import { ApiError } from '@/lib/api-error';
+import { roomTitle } from '@/lib/dm-messages';
+import { roomRows, type RoomRow } from '@/lib/dm-room-rows';
+import { errorMessage } from '@/lib/error-message';
+import { parseId } from '@/lib/parse-id';
+import type { DmRoomResponse } from '@/types/api/dm';
+
+// 방 정보 화면은 뒤 태스크에서 만든다. 라우트가 생기면 이 캐스팅을 없앤다.
+const infoHref = (id: number) => `/dm/${id}/info` as Href;
+/** 맨 아래에서 이만큼 안쪽이면 맨 아래에 있는 것으로 본다. */
+const NEAR_BOTTOM = 80;
+
+function newestServerId(rows: RoomRow[]) {
+  let max = 0;
+  for (const row of rows) {
+    if (row.kind === 'message' && row.message.id > max) {
+      max = row.message.id;
+    }
+  }
+  return max;
+}
+
+function InfoButton({ onPress }: { onPress: () => void }) {
+  const { colors } = useTheme();
+  const press = usePressScale(0.9);
+  return (
+    <Animated.View style={press.style}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="대화방 정보"
+        hitSlop={8}
+        onPress={onPress}
+        {...press.handlers}
+        style={[styles.info, styles.center]}
+      >
+        <DotsThreeIcon size={26} color={colors.text} weight="bold" />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function Header({ room, myId }: { room: DmRoomResponse | undefined; myId: number }) {
+  const router = useRouter();
+  const { space } = useTheme();
+  const title = room ? roomTitle(room, myId) : '';
+  const active = room?.members.filter((member) => member.active).length ?? 0;
+  const group = room?.type === 'GROUP';
+  return (
+    <View style={[styles.header, { gap: space(1) }]}>
+      <BackButton />
+      <View
+        style={[styles.title, { gap: space(2) }]}
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={group ? `${title}, ${active}명` : title}
+      >
+        <AppText variant="title" numberOfLines={1} style={styles.shrink}>
+          {title}
+        </AppText>
+        {group ? (
+          <AppText variant="label" tone="muted">
+            {String(active)}
+          </AppText>
+        ) : null}
+      </View>
+      {room ? <InfoButton onPress={() => router.push(infoHref(room.id))} /> : null}
+    </View>
+  );
+}
+
+function Messages({
+  room,
+  myId,
+  chat,
+}: {
+  room: DmRoomResponse;
+  myId: number;
+  chat: ReturnType<typeof useRoomMessages>;
+}) {
+  const { space } = useTheme();
+  const listRef = useRef<FlashListRef<RoomRow>>(null);
+  const rows = useMemo(
+    () => roomRows(chat.messages, room.members, myId),
+    [chat.messages, myId, room.members],
+  );
+  // 처음 열 때 받은 것보다 새 메시지만 올라오는 연출을 준다. 이전 메시지는 id가 더 작다.
+  const [openedAt] = useState(() => newestServerId(rows));
+  // 재활용으로 다시 그려질 때는 끝 상태에서 시작하도록 한 번 나온 줄을 기억한다.
+  const [shown] = useState(() => new Set<string>(rows.map((row) => row.key)));
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const nearBottom = useRef(true);
+  const { markSeen } = chat;
+
+  useEffect(() => {
+    for (const row of rows) {
+      shown.add(row.key);
+    }
+  }, [rows, shown]);
+
+  // 내가 보낸 말풍선은 위를 보던 중이어도 맨 아래로 내려가 보여 준다.
+  const last = rows.at(-1);
+  const sentKey = last?.kind === 'message' && last.message.local === 'sending' ? last.key : null;
+  useEffect(() => {
+    if (!sentKey) {
+      return;
+    }
+    const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
+    return () => clearTimeout(timer);
+  }, [sentKey]);
+
+  // 맨 아래를 보던 중에 키보드가 올라오면 마지막 메시지가 가리지 않게 따라 내려간다.
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', () => {
+      if (nearBottom.current) {
+        listRef.current?.scrollToEnd({ animated: true });
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const onViewable = useMemo(
+    () =>
+      ({ viewableItems }: { viewableItems: ViewToken<RoomRow>[] }) => {
+        let max = 0;
+        for (const token of viewableItems) {
+          const row = token.item;
+          if (row?.kind === 'message' && row.message.id > max) {
+            max = row.message.id;
+          }
+        }
+        if (max > 0) {
+          markSeen(max);
+        }
+      },
+    [markSeen],
+  );
+
+  return (
+    <FlashList
+      ref={listRef}
+      accessibilityLabel="메시지"
+      data={rows}
+      keyExtractor={(row) => row.key}
+      getItemType={(row) => (row.kind === 'message' ? (row.mine ? 'mine' : 'theirs') : row.kind)}
+      extraData={openKey}
+      renderItem={({ item }) => {
+        if (item.kind === 'day') {
+          return <SystemLine key={item.key} text={item.label} tone="default" />;
+        }
+        if (item.kind === 'system') {
+          return <SystemLine key={item.key} text={item.text} />;
+        }
+        const { message } = item;
+        const clientMessageId = message.clientMessageId ?? '';
+        return (
+          <MessageBubble
+            key={item.key}
+            message={message}
+            mine={item.mine}
+            joinPrev={item.joinPrev}
+            joinNext={item.joinNext}
+            showTime={item.showTime}
+            unread={item.unread}
+            rise={!shown.has(item.key) && (message.id < 0 || message.id > openedAt)}
+            open={openKey === item.key}
+            onToggle={() => setOpenKey((key) => (key === item.key ? null : item.key))}
+            onRetry={() => {
+              setOpenKey(null);
+              chat.retry(clientMessageId);
+            }}
+            onDiscard={() => {
+              setOpenKey(null);
+              chat.discard(clientMessageId);
+            }}
+          />
+        );
+      }}
+      maintainVisibleContentPosition={{
+        startRenderingFromBottom: true,
+        autoscrollToBottomThreshold: 0.2,
+      }}
+      onStartReached={chat.loadOlder}
+      onViewableItemsChanged={onViewable}
+      onScroll={({ nativeEvent }) => {
+        const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+        nearBottom.current =
+          contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_BOTTOM;
+      }}
+      scrollEventThrottle={100}
+      contentContainerStyle={{ paddingBottom: space(2) }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+    />
+  );
+}
+
+function Room({ room, myId }: { room: DmRoomResponse; myId: number }) {
+  const chat = useRoomMessages(room.id);
+  const roomKeys = useMemo(() => [dmKeys.room(room.id)], [room.id]);
+  // 안 읽은 사람 수를 고치려고 방 정보를 15초마다 다시 받는다(03에서 읽음 이벤트로 바뀐다).
+  useDmPolling(roomKeys);
+  const rootRef = useRef<ComponentRef<typeof View>>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+
+  return (
+    <View
+      ref={rootRef}
+      style={styles.fill}
+      onLayout={() => rootRef.current?.measureInWindow((_x, y) => setKeyboardOffset(y))}
+    >
+      <View style={styles.fill}>
+        <QueryState query={chat.query}>
+          {() => <Messages room={room} myId={myId} chat={chat} />}
+        </QueryState>
+      </View>
+      {chat.query.data ? (
+        <MessageInput
+          onSend={chat.send}
+          error={chat.sendError ? errorMessage(chat.sendError) : null}
+          keyboardOffset={keyboardOffset}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function RoomNotFound() {
+  const router = useRouter();
+  return (
+    <Notice
+      illustration={<FloatingIcon icon={ChatCircleIcon} />}
+      title="대화방을 찾을 수 없어요"
+      description="나갔거나 없어진 대화방이에요."
+      actionLabel="대화 목록"
+      onAction={() => router.dismissTo('/dm')}
+    />
+  );
+}
+
+function RoomScreen({ id }: { id: number }) {
+  const session = useSession();
+  const myId = session.status === 'authenticated' ? session.tokens.user.id : 0;
+  const query = useDmRoom(id);
+  const missing = query.error instanceof ApiError && query.error.status === 404;
+  return (
+    <View style={styles.fill}>
+      <Header room={query.data} myId={myId} />
+      {missing ? (
+        <RoomNotFound />
+      ) : (
+        <QueryState query={query}>{(room) => <Room room={room} myId={myId} />}</QueryState>
+      )}
+    </View>
+  );
+}
+
+export default function DmRoomScreen() {
+  const params = useLocalSearchParams();
+  const id = parseId(params.id);
+  return (
+    <Screen>
+      <RoleGate role="USER" description="로그인하면 대화를 볼 수 있어요.">
+        {id === null ? <RoomNotFound /> : <RoomScreen key={id} id={id} />}
+      </RoleGate>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  title: { flex: 1, flexDirection: 'row', alignItems: 'baseline' },
+  shrink: { flexShrink: 1 },
+  info: { width: 44, height: 44 },
+  center: { alignItems: 'center', justifyContent: 'center' },
+});
