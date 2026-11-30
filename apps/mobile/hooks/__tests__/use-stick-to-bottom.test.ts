@@ -2,7 +2,7 @@ import type { NativeScrollEvent } from 'react-native';
 
 import { renderHook } from '@testing-library/react-native';
 
-import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
+import { STICK_WINDOW_MS, useStickToBottom } from '@/hooks/use-stick-to-bottom';
 
 /** 보이는 높이 600 → 맨 아래 근처는 120 + 여유 24 안쪽. */
 const scrolled = (offset: number, content: number) =>
@@ -18,65 +18,98 @@ async function setup() {
   return { scrollToEnd, stick: result.current };
 }
 
-it('sticks to the bottom when a row near the bottom grows (unfolded message)', async () => {
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+it('does nothing on a height change it did not cause (rows above measured while near the bottom)', async () => {
+  // given: 맨 아래에서 조금 올라간 상태
+  const { scrollToEnd, stick } = await setup();
+  stick.onScroll(scrolled(1350, 2000));
+
+  // when: 위쪽 줄이 처음 측정되며 높이가 바뀜
+  stick.onContentSizeChange(400, 2100);
+  stick.onContentSizeChange(400, 2050);
+
+  // then
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+it('sticks to the bottom when a row unfolded near the bottom grows', async () => {
   // given: 맨 아래
   const { scrollToEnd, stick } = await setup();
   stick.onScroll(scrolled(1400, 2000));
 
-  // when: 차단 메시지를 펼쳐 줄이 400 늘어남(FlashList 기준으로는 더 이상 맨 아래 근처가 아님)
+  // when: 차단 메시지를 펼쳐 줄이 400 늘어남
+  stick.arm();
   stick.onContentSizeChange(400, 2400);
 
   // then
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
 });
 
-it('sticks to the bottom when content shrinks into the bottom zone', async () => {
-  // given: 맨 아래에서 200 위
+it('only sticks within the window after unfolding', async () => {
+  // given
   const { scrollToEnd, stick } = await setup();
-  stick.onScroll(scrolled(1200, 2000));
+  stick.onScroll(scrolled(1400, 2000));
+  stick.arm();
 
-  // when: 아래쪽 메시지가 짧아져(삭제된 메시지 등) 맨 아래 근처가 됨
-  stick.onContentSizeChange(400, 1900);
+  // when: 측정이 늦게 와 창이 지남
+  jest.advanceTimersByTime(STICK_WINDOW_MS + 1);
+  stick.onContentSizeChange(400, 2400);
 
   // then
-  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).not.toHaveBeenCalled();
 });
 
-it('leaves the position alone when reading far above the bottom', async () => {
+it('does not stick when unfolding far above the bottom', async () => {
   // given
   const { scrollToEnd, stick } = await setup();
   stick.onScroll(scrolled(200, 2000));
 
   // when
+  stick.arm();
   stick.onContentSizeChange(400, 2400);
-  stick.onContentSizeChange(400, 2300);
 
   // then
   expect(scrollToEnd).not.toHaveBeenCalled();
 });
 
-it('does nothing before the first scroll event or when the height is unchanged', async () => {
-  // given
+it('does not stick while the user is dragging or the list is still moving', async () => {
+  // given: 펼친 직후
   const { scrollToEnd, stick } = await setup();
-
-  // when: 첫 배치 측정 중
-  stick.onContentSizeChange(400, 2000);
   stick.onScroll(scrolled(1400, 2000));
-  stick.onContentSizeChange(400, 2000);
+  stick.arm();
+
+  // when: 사용자가 끌기 시작
+  stick.onScrollBeginDrag();
+  stick.onContentSizeChange(400, 2400);
 
   // then
   expect(scrollToEnd).not.toHaveBeenCalled();
-});
 
-it('compares each change with the height after the previous change', async () => {
-  // given: 맨 아래에서 펼쳐 붙인 뒤
-  const { scrollToEnd, stick } = await setup();
-  stick.onScroll(scrolled(1400, 2000));
-  stick.onContentSizeChange(400, 2400);
-
-  // when: 스크롤 이벤트 없이 또 늘어남(맨 아래로 가는 중). 이전 높이 기준 400 위라 붙이지 않는다
+  // when: 손을 뗀 뒤 관성 스크롤 중 다시 펼침
+  stick.onScrollEndDrag();
+  stick.onMomentumScrollBegin();
+  stick.arm();
   stick.onContentSizeChange(400, 2800);
 
   // then
-  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+it('does nothing before the first scroll event', async () => {
+  // given
+  const { scrollToEnd, stick } = await setup();
+
+  // when
+  stick.arm();
+  stick.onContentSizeChange(400, 2000);
+
+  // then
+  expect(scrollToEnd).not.toHaveBeenCalled();
 });

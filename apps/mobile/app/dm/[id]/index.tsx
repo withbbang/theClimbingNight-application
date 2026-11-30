@@ -110,7 +110,7 @@ function Messages({
   const { space } = useTheme();
   const reduced = useReducedMotion();
   const listRef = useRef<FlashListRef<RoomRow>>(null);
-  // 맨 아래 근처에서 차단 메시지를 펼치는 등 줄 높이가 바뀌면 바로 맨 아래로 붙인다(훅 설명 참고).
+  // 맨 아래 근처에서 차단 메시지를 펼치거나 메뉴를 열면 늘어난 만큼 맨 아래로 붙인다(훅 설명 참고).
   const stick = useStickToBottom(() => listRef.current?.scrollToEnd({ animated: !reduced }));
   const rows = useMemo(
     () => roomRows(chat.messages, room.members, myId),
@@ -218,6 +218,7 @@ function Messages({
               menuable
                 ? () => {
                     impactLight();
+                    stick.arm();
                     setOpenKey(item.key);
                   }
                 : undefined
@@ -243,7 +244,10 @@ function Messages({
           <BlockedFold
             key={item.key}
             open={unfolded.has(item.key)}
-            onOpen={() => setUnfolded((set) => new Set(set).add(item.key))}
+            onOpen={() => {
+              stick.arm();
+              setUnfolded((set) => new Set(set).add(item.key));
+            }}
           >
             {bubble}
           </BlockedFold>
@@ -264,6 +268,10 @@ function Messages({
           contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_BOTTOM;
       }}
       onContentSizeChange={stick.onContentSizeChange}
+      onScrollBeginDrag={stick.onScrollBeginDrag}
+      onScrollEndDrag={stick.onScrollEndDrag}
+      onMomentumScrollBegin={stick.onMomentumScrollBegin}
+      onMomentumScrollEnd={stick.onMomentumScrollEnd}
       scrollEventThrottle={100}
       contentContainerStyle={{ paddingBottom: space(2) }}
       showsVerticalScrollIndicator={false}
