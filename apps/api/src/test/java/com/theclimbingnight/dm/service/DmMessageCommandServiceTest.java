@@ -67,7 +67,7 @@ class DmMessageCommandServiceTest {
 		DmAccess access = new DmAccess(rooms, members);
 		DmMessageWriter writer = new DmMessageWriter(messages, members, events, clock);
 		DmMessageMapper mapper = new DmMessageMapper(users, avatars);
-		service = new DmMessageCommandService(messages, members, access, writer, limiter, mapper, users, blocks,
+		service = new DmMessageCommandService(messages, members, rooms, access, writer, limiter, mapper, users, blocks,
 				events, clock);
 		room = DmRoom.group("방", 3);
 		ReflectionTestUtils.setField(room, "id", 7L);
@@ -210,25 +210,47 @@ class DmMessageCommandServiceTest {
 		verify(messages, never()).save(any());
 	}
 
-	@Test
-	void send_to_direct_with_block_or_withdrawn_partner_is_cannot_send() {
-		// given
+	private DmRoom stubDirect() {
 		DmRoom direct = DmRoom.direct(3, 9, 3);
 		ReflectionTestUtils.setField(direct, "id", 8L);
+		lenient().when(rooms.findById(8L)).thenReturn(Optional.of(direct));
 		given(rooms.findByIdForUpdate(8L)).willReturn(Optional.of(direct));
 		given(members.findByRoomIdAndUserId(8L, 3L)).willReturn(Optional.of(DmRoomMember.join(8, 3, 0, NOW)));
 		given(members.findAllByRoomId(8L))
 				.willReturn(List.of(DmRoomMember.join(8, 3, 0, NOW), DmRoomMember.join(8, 9, 0, NOW)));
-		User gone = user(9);
-		gone.withdraw(NOW);
-		given(users.findById(9L)).willReturn(Optional.of(gone)).willReturn(Optional.of(user(9)));
+		return direct;
+	}
+
+	@Test
+	void send_to_direct_with_blocked_partner_is_cannot_send() {
+		stubDirect();
 		given(blocks.existsBetween(3L, 9L)).willReturn(true);
 
-		// withdrawn partner
-		assertCode(() -> service.send(3, 8, new DmTextSendRequest(CID, "hi")), ErrorCode.DM_CANNOT_SEND);
-		// blocked (either direction; existsBetween covers both)
 		assertCode(() -> service.send(3, 8, new DmTextSendRequest(CID, "hi")), ErrorCode.DM_CANNOT_SEND);
 		verify(messages, never()).save(any());
+	}
+
+	@Test
+	void send_to_direct_with_withdrawn_partner_is_cannot_send_without_revive() {
+		stubDirect();
+		User gone = user(9);
+		gone.withdraw(NOW);
+		given(users.findAllByIdForShare(java.util.Set.of(3L, 9L))).willReturn(List.of(user(3), gone));
+
+		assertCode(() -> service.send(3, 8, new DmTextSendRequest(CID, "hi")), ErrorCode.DM_CANNOT_SEND);
+		verify(messages, never()).save(any());
+	}
+
+	@Test
+	void send_to_direct_share_locks_both_users_before_room_and_save() {
+		stubDirect();
+
+		service.send(3, 8, new DmTextSendRequest(CID, "hi"));
+
+		InOrder order = inOrder(users, rooms, messages);
+		order.verify(users).findAllByIdForShare(java.util.Set.of(3L, 9L));
+		order.verify(rooms).findByIdForUpdate(8L);
+		order.verify(messages).save(any(DmMessage.class));
 	}
 
 	@Test

@@ -13,12 +13,15 @@ import com.theclimbingnight.dm.entity.DmRoomMember;
 import com.theclimbingnight.dm.entity.DmRoomType;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
+import com.theclimbingnight.dm.repository.DmRoomRepository;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
@@ -32,6 +35,7 @@ public class DmMessageCommandService {
 
 	private final DmMessageRepository messages;
 	private final DmRoomMemberRepository members;
+	private final DmRoomRepository rooms;
 	private final DmAccess access;
 	private final DmMessageWriter writer;
 	private final DmRateLimiter rateLimiter;
@@ -41,11 +45,12 @@ public class DmMessageCommandService {
 	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
-	public DmMessageCommandService(DmMessageRepository messages, DmRoomMemberRepository members, DmAccess access,
-			DmMessageWriter writer, DmRateLimiter rateLimiter, DmMessageMapper mapper, UserRepository users,
+	public DmMessageCommandService(DmMessageRepository messages, DmRoomMemberRepository members, DmRoomRepository rooms,
+			DmAccess access, DmMessageWriter writer, DmRateLimiter rateLimiter, DmMessageMapper mapper, UserRepository users,
 			UserBlockRepository blocks, ApplicationEventPublisher events, Clock clock) {
 		this.messages = messages;
 		this.members = members;
+		this.rooms = rooms;
 		this.access = access;
 		this.writer = writer;
 		this.rateLimiter = rateLimiter;
@@ -68,8 +73,13 @@ public class DmMessageCommandService {
 		}
 		rateLimiter.acquire(me);
 		// 메시지 INSERT의 sender FK가 사용자 행에 공유 잠금을 거므로, 탈퇴(사용자 → 방)와 같은 순서가 되게 먼저 잠근다.
-		boolean active = users.findAllByIdForShare(Set.of(me)).stream().anyMatch(User::isActive);
-		if (!active) {
+		// 1:1은 상대도 함께(id 오름차순) 잠가, 동시에 탈퇴하는 상대를 부활시키지 않고 최신 상태로 판정한다.
+		// 1:1의 두 멤버는 바뀌지 않으므로 방을 잠그기 전의 읽기로 상대를 정해도 된다.
+		Long partnerId = directPartnerId(roomId, me);
+		Set<Long> toLock = partnerId == null ? Set.of(me) : Set.of(me, partnerId);
+		Map<Long, User> locked = new HashMap<>();
+		users.findAllByIdForShare(toLock).forEach(u -> locked.put(u.getId(), u));
+		if (locked.get(me) == null || !locked.get(me).isActive()) {
 			throw new BusinessException(ErrorCode.AUTH_REQUIRED);
 		}
 		DmRoom room = access.lockRoomAsMember(roomId, me);
@@ -78,7 +88,7 @@ public class DmMessageCommandService {
 			return replay(existing.get(), me, roomId);
 		}
 		if (room.getType() == DmRoomType.DIRECT) {
-			requireDirectPartnerReachable(room, me);
+			requireDirectPartnerReachable(me, partnerId, locked.get(partnerId));
 		}
 		DmMessage saved;
 		try {
@@ -125,15 +135,20 @@ public class DmMessageCommandService {
 		events.publishEvent(new DmMessageUpdatedEvent(message.getRoomId(), message.getId()));
 	}
 
-	private void requireDirectPartnerReachable(DmRoom room, long me) {
-		for (DmRoomMember member : members.findAllByRoomId(room.getId())) {
-			if (member.getUserId() == me) {
-				continue;
-			}
-			User partner = users.findById(member.getUserId()).orElse(null);
-			if (partner == null || !partner.isActive() || blocks.existsBetween(me, member.getUserId())) {
-				throw new BusinessException(ErrorCode.DM_CANNOT_SEND);
-			}
+	/** 1:1이면 상대 id, 아니면 null. 잠그지 않고 읽는다(1:1의 멤버 쌍은 바뀌지 않는다). */
+	private Long directPartnerId(long roomId, long me) {
+		DmRoom room = rooms.findById(roomId).orElse(null);
+		if (room == null || room.getType() != DmRoomType.DIRECT) {
+			return null;
+		}
+		return members.findAllByRoomId(roomId).stream().map(DmRoomMember::getUserId).filter(id -> id != me)
+				.findFirst().orElse(null);
+	}
+
+	/** partner는 공유 잠금으로 읽은 행이다. */
+	private void requireDirectPartnerReachable(long me, Long partnerId, User partner) {
+		if (partnerId == null || partner == null || !partner.isActive() || blocks.existsBetween(me, partnerId)) {
+			throw new BusinessException(ErrorCode.DM_CANNOT_SEND);
 		}
 	}
 

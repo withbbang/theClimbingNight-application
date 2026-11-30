@@ -152,6 +152,23 @@ class DmReportContextTest {
 	}
 
 	@Test
+	void group_rejoin_excludes_messages_sent_while_reporter_was_out() {
+		seed(10);
+		DmRoomMember member = members.saveAndFlush(DmRoomMember.join(room, reporter, 0, T0));
+		report(ids.get(2), 0);
+		// 신고 뒤 ids[4]까지 보고 나갔다가, ids[7]까지 쌓인 뒤 다시 초대되어 ids[7] 다음부터 본다
+		member.leave(ids.get(4), T0);
+		members.saveAndFlush(member);
+		member.rejoin(ids.get(7));
+		members.saveAndFlush(member);
+
+		ReportDmMessageResponse result = context.of(ids.get(2), reporter);
+
+		assertThat(idsOf(result.before())).containsExactly(ids.get(0), ids.get(1));
+		assertThat(idsOf(result.after())).containsExactly(ids.get(8), ids.get(9));
+	}
+
+	@Test
 	void context_survives_reporter_withdrawal() {
 		seed(6);
 		DmRoomMember member = members.saveAndFlush(DmRoomMember.join(room, reporter, 0, T0));

@@ -6,6 +6,7 @@ import com.theclimbingnight.dm.dto.DmAdminMessageResponse;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmRoom;
 import com.theclimbingnight.dm.entity.DmRoomMember;
+import com.theclimbingnight.dm.entity.DmRoomType;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
@@ -74,10 +75,18 @@ public class DmReportContext {
 			long visibleFrom = lower.orElseGet(() -> reporter.get().getVisibleFromMessageId());
 			// 위 한계: 지금 나간 상태면 나간 시점까지, 아니면 제한 없음
 			long maxId = reporter.map(DmRoomMember::getLeftMessageId).orElse(Long.MAX_VALUE);
+			// 단체방을 나갔다가 신고 뒤에 다시 초대됐으면(지금 활성이고 보이는 시작점이 신고 메시지보다 크다) 나가 있던 동안의
+			// 메시지는 신고자가 본 적 없다. rejoin()이 나간 시점 정보를 지우므로 지금의 시작점 이하는 뒤쪽 맥락에서 뺀다.
+			// 나가기 전에 본 메시지가 빠질 수는 있어도 못 본 메시지가 더해지지는 않는다. 1:1은 다음 메시지에 되살아나 공백이 없다.
+			long afterFrom = visibleFrom;
+			if (room.getType() == DmRoomType.GROUP && reporter.isPresent() && reporter.get().isActive()
+					&& reporter.get().getVisibleFromMessageId() > message.getId()) {
+				afterFrom = Math.max(afterFrom, reporter.get().getVisibleFromMessageId());
+			}
 			before = new ArrayList<>(messages.findContextBefore(message.getRoomId(), visibleFrom, message.getId(),
 					PageRequest.of(0, CONTEXT_SIZE)));
 			Collections.reverse(before);
-			after = messages.findContextAfter(message.getRoomId(), visibleFrom, message.getId(), maxId,
+			after = messages.findContextAfter(message.getRoomId(), afterFrom, message.getId(), maxId,
 					PageRequest.of(0, CONTEXT_SIZE));
 		}
 		List<DmMessage> all = new ArrayList<>(before);
