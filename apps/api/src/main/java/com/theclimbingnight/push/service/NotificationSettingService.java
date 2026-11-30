@@ -27,8 +27,8 @@ public class NotificationSettingService {
 	/** 행이 없으면 모두 켜진 것으로 본다. */
 	public NotificationSettingResponse getMine(long userId) {
 		return notificationSettingRepository.findById(userId)
-				.map(s -> new NotificationSettingResponse(s.isNewMeetup(), s.isNewNotice()))
-				.orElseGet(() -> new NotificationSettingResponse(true, true));
+				.map(s -> new NotificationSettingResponse(s.isNewMeetup(), s.isNewNotice(), s.isDm()))
+				.orElseGet(() -> new NotificationSettingResponse(true, true, true));
 	}
 
 	@Transactional
@@ -39,10 +39,14 @@ public class NotificationSettingService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
 		boolean newMeetup = request.newMeetup();
 		boolean newNotice = request.newNotice();
-		notificationSettingRepository.findById(userId).ifPresentOrElse(
-				existing -> existing.change(newMeetup, newNotice),
-				() -> notificationSettingRepository
-						.saveAndFlush(NotificationSetting.create(userId, newMeetup, newNotice)));
-		return new NotificationSettingResponse(newMeetup, newNotice);
+		NotificationSetting setting = notificationSettingRepository.findById(userId).orElse(null);
+		if (setting == null) {
+			boolean dm = request.dm() == null || request.dm();
+			notificationSettingRepository.saveAndFlush(NotificationSetting.create(userId, newMeetup, newNotice, dm));
+			return new NotificationSettingResponse(newMeetup, newNotice, dm);
+		}
+		boolean dm = request.dm() == null ? setting.isDm() : request.dm();
+		setting.change(newMeetup, newNotice, dm);
+		return new NotificationSettingResponse(newMeetup, newNotice, dm);
 	}
 }

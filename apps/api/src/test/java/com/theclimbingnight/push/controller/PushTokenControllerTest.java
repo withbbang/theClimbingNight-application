@@ -134,7 +134,7 @@ class PushTokenControllerTest {
 	void 알림_설정을_조회한다() throws Exception {
 		// given
 		String bearer = bearer(3L, Role.USER);
-		given(notificationSettingService.getMine(3L)).willReturn(new NotificationSettingResponse(true, false));
+		given(notificationSettingService.getMine(3L)).willReturn(new NotificationSettingResponse(true, false, true));
 
 		// when, then
 		mockMvc.perform(get("/api/v1/notification-settings/me").header("Authorization", bearer))
@@ -147,8 +147,8 @@ class PushTokenControllerTest {
 	void 알림_설정을_바꾼다() throws Exception {
 		// given
 		String bearer = bearer(3L, Role.USER);
-		given(notificationSettingService.update(3L, new NotificationSettingRequest(false, true)))
-				.willReturn(new NotificationSettingResponse(false, true));
+		given(notificationSettingService.update(3L, new NotificationSettingRequest(false, true, null)))
+				.willReturn(new NotificationSettingResponse(false, true, true));
 
 		// when, then
 		mockMvc.perform(put("/api/v1/notification-settings/me").header("Authorization", bearer)
@@ -166,5 +166,33 @@ class PushTokenControllerTest {
 		mockMvc.perform(put("/api/v1/notification-settings/me").header("Authorization", bearer)
 				.contentType(MediaType.APPLICATION_JSON).content("{\"newMeetup\":false}"))
 				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void 알림_설정에_dm이_없어도_200이다() throws Exception {
+		// given
+		String bearer = bearer(3L, Role.USER);
+		given(notificationSettingService.update(3L, new NotificationSettingRequest(true, true, null)))
+				.willReturn(new NotificationSettingResponse(true, true, false));
+
+		// when, then
+		mockMvc.perform(put("/api/v1/notification-settings/me").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"newMeetup\":true,\"newNotice\":true}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.dm").value(false));
+	}
+
+	@Test
+	void 알림_설정에_dm을_보내면_서비스로_전달된다() throws Exception {
+		// given
+		String bearer = bearer(3L, Role.USER);
+		given(notificationSettingService.update(3L, new NotificationSettingRequest(true, true, false)))
+				.willReturn(new NotificationSettingResponse(true, true, false));
+
+		// when, then
+		mockMvc.perform(put("/api/v1/notification-settings/me").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"newMeetup\":true,\"newNotice\":true,\"dm\":false}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.dm").value(false));
 	}
 }

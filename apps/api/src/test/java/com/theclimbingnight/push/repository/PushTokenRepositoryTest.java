@@ -50,7 +50,7 @@ class PushTokenRepositoryTest {
 	}
 
 	private void setting(User user, boolean newMeetup, boolean newNotice) {
-		notificationSettingRepository.saveAndFlush(NotificationSetting.create(user.getId(), newMeetup, newNotice));
+		notificationSettingRepository.saveAndFlush(NotificationSetting.create(user.getId(), newMeetup, newNotice, true));
 	}
 
 	@Test

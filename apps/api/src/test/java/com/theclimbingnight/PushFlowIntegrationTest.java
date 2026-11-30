@@ -260,7 +260,7 @@ class PushFlowIntegrationTest {
 		User admin = saveUser("푸시플로우운영", Role.ADMIN);
 		Member off = saveMember("끔");
 		Member on = saveMember("켬");
-		notificationSettingService.update(off.user().getId(), new NotificationSettingRequest(true, false));
+		notificationSettingService.update(off.user().getId(), new NotificationSettingRequest(true, false, null));
 		pushTokenService.register(admin.getId(), token("운영"), PushPlatform.ANDROID);
 
 		// when
@@ -300,7 +300,7 @@ class PushFlowIntegrationTest {
 		User admin = saveUser("푸시플로우운영", Role.ADMIN);
 		Member leaving = saveMember("탈퇴");
 		Member staying = saveMember("잔류");
-		notificationSettingService.update(leaving.user().getId(), new NotificationSettingRequest(true, true));
+		notificationSettingService.update(leaving.user().getId(), new NotificationSettingRequest(true, true, null));
 		assertThat(notificationSettingRepository.findById(leaving.user().getId())).isPresent();
 
 		// when

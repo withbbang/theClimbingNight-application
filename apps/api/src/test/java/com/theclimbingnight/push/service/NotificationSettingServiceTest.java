@@ -47,21 +47,21 @@ class NotificationSettingServiceTest {
 		NotificationSettingResponse response = service.getMine(3L);
 
 		// then
-		assertThat(response).isEqualTo(new NotificationSettingResponse(true, true));
+		assertThat(response).isEqualTo(new NotificationSettingResponse(true, true, true));
 	}
 
 	@Test
 	void 설정을_바꾸면_저장된다() {
 		// given
-		NotificationSetting existing = NotificationSetting.create(3L, true, true);
+		NotificationSetting existing = NotificationSetting.create(3L, true, true, true);
 		given(userRepository.findByIdForUpdate(3L)).willReturn(Optional.of(user(3L)));
 		given(notificationSettingRepository.findById(3L)).willReturn(Optional.of(existing));
 
 		// when
-		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(false, true));
+		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(false, true, null));
 
 		// then
-		assertThat(response).isEqualTo(new NotificationSettingResponse(false, true));
+		assertThat(response).isEqualTo(new NotificationSettingResponse(false, true, true));
 		assertThat(existing.isNewMeetup()).isFalse();
 		assertThat(existing.isNewNotice()).isTrue();
 	}
@@ -73,10 +73,10 @@ class NotificationSettingServiceTest {
 		given(notificationSettingRepository.findById(3L)).willReturn(Optional.empty());
 
 		// when
-		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(true, false));
+		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(true, false, null));
 
 		// then
-		assertThat(response).isEqualTo(new NotificationSettingResponse(true, false));
+		assertThat(response).isEqualTo(new NotificationSettingResponse(true, false, true));
 		InOrder order = inOrder(userRepository, notificationSettingRepository);
 		order.verify(userRepository).findByIdForUpdate(3L);
 		ArgumentCaptor<NotificationSetting> captor = ArgumentCaptor.forClass(NotificationSetting.class);
@@ -93,9 +93,55 @@ class NotificationSettingServiceTest {
 		given(userRepository.findByIdForUpdate(3L)).willReturn(Optional.of(left));
 
 		// when, then
-		assertThatThrownBy(() -> service.update(3L, new NotificationSettingRequest(true, true)))
+		assertThatThrownBy(() -> service.update(3L, new NotificationSettingRequest(true, true, null)))
 				.isInstanceOfSatisfying(BusinessException.class,
 						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_REQUIRED));
 		verify(notificationSettingRepository, org.mockito.Mockito.never()).saveAndFlush(any());
+	}
+
+	@Test
+	void dm을_안_보내면_지금_값을_유지한다() {
+		// given
+		NotificationSetting existing = NotificationSetting.create(3L, true, true, false);
+		given(userRepository.findByIdForUpdate(3L)).willReturn(Optional.of(user(3L)));
+		given(notificationSettingRepository.findById(3L)).willReturn(Optional.of(existing));
+
+		// when
+		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(false, true, null));
+
+		// then
+		assertThat(response).isEqualTo(new NotificationSettingResponse(false, true, false));
+		assertThat(existing.isDm()).isFalse();
+	}
+
+	@Test
+	void dm을_보내면_저장된다() {
+		// given
+		NotificationSetting existing = NotificationSetting.create(3L, true, true, true);
+		given(userRepository.findByIdForUpdate(3L)).willReturn(Optional.of(user(3L)));
+		given(notificationSettingRepository.findById(3L)).willReturn(Optional.of(existing));
+
+		// when
+		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(true, true, false));
+
+		// then
+		assertThat(response.dm()).isFalse();
+		assertThat(existing.isDm()).isFalse();
+	}
+
+	@Test
+	void 설정이_없을_때_dm을_안_보내면_켜진_채_만든다() {
+		// given
+		given(userRepository.findByIdForUpdate(3L)).willReturn(Optional.of(user(3L)));
+		given(notificationSettingRepository.findById(3L)).willReturn(Optional.empty());
+
+		// when
+		NotificationSettingResponse response = service.update(3L, new NotificationSettingRequest(true, true, null));
+
+		// then
+		assertThat(response.dm()).isTrue();
+		ArgumentCaptor<NotificationSetting> captor = ArgumentCaptor.forClass(NotificationSetting.class);
+		verify(notificationSettingRepository).saveAndFlush(captor.capture());
+		assertThat(captor.getValue().isDm()).isTrue();
 	}
 }

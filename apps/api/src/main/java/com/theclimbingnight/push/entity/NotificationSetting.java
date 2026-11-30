@@ -26,16 +26,21 @@ public class NotificationSetting extends BaseTimeEntity {
 	@Column(name = "new_notice", nullable = false)
 	private boolean newNotice;
 
-	public static NotificationSetting create(long userId, boolean newMeetup, boolean newNotice) {
+	@Column(nullable = false)
+	private boolean dm;
+
+	public static NotificationSetting create(long userId, boolean newMeetup, boolean newNotice, boolean dm) {
 		NotificationSetting setting = new NotificationSetting();
 		setting.userId = userId;
 		setting.newMeetup = newMeetup;
 		setting.newNotice = newNotice;
+		setting.dm = dm;
 		return setting;
 	}
 
-	public void change(boolean newMeetup, boolean newNotice) {
+	public void change(boolean newMeetup, boolean newNotice, boolean dm) {
 		this.newMeetup = newMeetup;
 		this.newNotice = newNotice;
+		this.dm = dm;
 	}
 }

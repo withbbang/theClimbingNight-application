@@ -26,6 +26,18 @@ public interface DmRoomMemberRepository extends JpaRepository<DmRoomMember, DmRo
 	@Query("select m.roomId from DmRoomMember m where m.userId = :u and m.leftAt is null order by m.roomId asc")
 	List<Long> findActiveRoomIdsByUserId(@Param("u") long userId);
 
+	/**
+	 * 새 메시지 푸시를 받을 사람. 활성 멤버, 보낸 사람 아님, 방 알림 켬, 사용자 ACTIVE, DM 알림 켬(설정 행이 없으면 켬),
+	 * 보낸 사람을 차단하지 않음.
+	 */
+	@Query("select m.userId from DmRoomMember m join User u on u.id = m.userId "
+			+ "left join NotificationSetting s on s.userId = u.id "
+			+ "where m.roomId = :r and m.userId <> :sender and m.leftAt is null and m.muted = false "
+			+ "and u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE and (s.userId is null or s.dm = true) "
+			+ "and not exists (select 1 from UserBlock b where b.blockerId = m.userId and b.blockedId = :sender) "
+			+ "order by m.userId")
+	List<Long> findPushRecipientIds(@Param("r") long roomId, @Param("sender") long senderId);
+
 	/** 읽은 곳을 앞으로만 옮긴다(동시 요청에도 뒤로 가지 않는다). 옮겼으면 1, 아니면 0. */
 	@Modifying(flushAutomatically = true)
 	@Query("update DmRoomMember m set m.lastReadMessageId = :v where m.roomId = :r and m.userId = :u "

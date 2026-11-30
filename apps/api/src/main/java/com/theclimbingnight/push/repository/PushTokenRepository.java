@@ -47,6 +47,13 @@ public interface PushTokenRepository extends JpaRepository<PushToken, Long> {
 			+ "order by t.id")
 	List<String> findTokensOfAdmins(@Param("excludeUserId") long excludeUserId);
 
+	/** 활성 사용자의 (사용자, 토큰) 쌍. 푸시를 사용자별로 제한할 때 쓴다. */
+	@Query("select new com.theclimbingnight.push.repository.UserPushToken(t.userId, t.expoPushToken) "
+			+ "from PushToken t join User u on u.id = t.userId "
+			+ "where u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE and t.userId in :userIds "
+			+ "order by t.id")
+	List<UserPushToken> findTokensOfUsers(@Param("userIds") Collection<Long> userIds);
+
 	/** 발송 시각 이후에 다시 등록(lastSeenAt 갱신)된 토큰은 지우지 않는다. */
 	@Modifying
 	@Query("delete from PushToken t where t.expoPushToken = :token and t.lastSeenAt <= :sentAt")
