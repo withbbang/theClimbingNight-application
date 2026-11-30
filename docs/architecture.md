@@ -80,7 +80,7 @@ A를 고른 이유: 국내 사용자에게 필요한 카카오 로그인은 Fire
    ├─ api      Spring Boot (REST, 2단계부터 WebSocket)
    ├─ worker   미디어 처리 (ffmpeg, 2단계) ── 원본 다운로드·NAS 보관·변환·R2 업로드·숨김 격리
    ├─ mysql    MySQL 8.4
-   └─ redis    (2단계 DM부터. 1단계엔 두지 않음)
+   └─ redis    (필요해지면(서버 여러 대). DM은 MySQL과 서버 메모리로 처리해 두지 않음)
         │
         └─ /volume1/... 원본 미디어, DB 백업
 
@@ -97,7 +97,7 @@ A를 고른 이유: 국내 사용자에게 필요한 카카오 로그인은 Fire
 | web | 1 | 256MB | Next.js standalone |
 | mysql | 1 | 512MB | 프로젝트 전용 인스턴스 (제안). 기존 MySQL 통합은 별도 작업 |
 | worker | 2 | 768MB | 루프 스레드 2개(`media-worker` 사진·그 밖, `media-worker-video` 영상)가 각각 한 번에 하나씩 처리. `-Xmx256m`, ffmpeg 별도 프로세스 포함. `api`와 같은 코드의 `worker` 프로필(웹 서버·Flyway·`@Scheduled` 없음) |
-| redis | 3 | 64MB | DM 세션·pub/sub |
+| redis | 필요해지면(서버 여러 대) | 64MB | DM 세션·pub/sub. 서버 한 대인 동안은 두지 않는다 |
 
 1단계 합계 상한 약 1.6GB, 2단계 워커(사진·영상, 768MB)를 더하면 약 2.35GB (로컬 실측 기동 직후 약 750MB, `deploy/README.md` 6장). 현재 NAS 여유 약 4.4GB.
 
@@ -171,7 +171,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 |---|---|
 | **1단계 (첫 출시)** | 카카오·네이버·구글·Apple 로그인, 탈퇴 / 명부 CSV 일괄 등록, 동호회원 인증·승인·일괄 승인 / 벙 일정·신청·대기·취소 / 참석 보정·블랙리스트 / 내 참석률 / 공지 / 문의 / 굿즈(스마트스토어 링크) / 동호회 소개 / 푸시 알림 |
 | 2단계 | 피드(사진·영상), 이미지 편집, 댓글·대댓글·좋아요, 신고·차단, 미디어 워커 |
-| 3단계 | DM, 관리자 웹, 구글 시트 지난 기록 이관 도구, PG 결제 |
+| 3단계 | DM ([설계](superpowers/specs/2026-11-30-phase3-dm-design.md)), 관리자 웹, 구글 시트 지난 기록 이관 도구, PG 결제 |
 
 구글 시트 이관은 데이터를 받는 시점에 따라 앞당길 수 있다. 데이터 모델은 1단계부터 이관을 받을 수 있게 만든다 (명부, `source` 컬럼, 이관 데이터에 없을 수 있는 컬럼은 nullable). 시트의 실제 열 구성은 받은 뒤 확인하고, 모델과 다르면 새 마이그레이션으로 맞춘다.
 
@@ -249,7 +249,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | 영상 재생 설정 (`/settings/video`, 마이 탭, 셀룰러 자동 재생 켜기·끄기, 기기에만 저장) | 네이티브 | 전체 | 2 |
 | 프로필(`/users/{id}`, 사진 격자), 프로필 편집(`/settings/profile`, 사진·자기소개) | 네이티브 | USER 이상 | 2 |
 | [운영진] 신고 목록 (`/admin/reports`, 숨김·복원·기각) | 네이티브 | ADMIN | 2 |
-| DM | 네이티브 | USER 이상 | 3 |
+| DM ([설계](superpowers/specs/2026-11-30-phase3-dm-design.md)) | 네이티브 | USER 이상 | 3 |
 | 관리자 웹 | 웹 (`apps/web/app/admin`) | ADMIN | 3 |
 
 탭 구성 (제안): 홈 / 벙 / (2단계) 피드 / 굿즈 / 마이. 벙 탭은 MEMBER가 아니면 "동호회원 인증" 안내를 보여준다. 운영진 화면은 마이 탭 안의 "운영진 메뉴"로 들어간다.
@@ -352,7 +352,19 @@ profile_images         id, user_id, status(UPLOADING, PROCESSING, READY, FAILED,
 
 `media_jobs`에는 `target_type`(POST_MEDIA, PROFILE_IMAGE)이 있다. 작업 종류는 설계 문서 8장을 따른다. 우선순위는 `QUARANTINE`·`DELETE_MEDIA` > `RELEASE` > `PROCESS` > `PURGE_ORIGINAL`이다.
 
-3단계 DM(`dm_rooms`, `dm_messages`, `dm_reads`)은 그때 설계한다.
+3단계 DM은 [설계 문서](superpowers/specs/2026-11-30-phase3-dm-design.md) 15장을 따른다(Flyway `V13__dm.sql`).
+
+```
+dm_rooms         id, type(DIRECT, GROUP), title, direct_key(UNIQUE, "작은ID:큰ID"), last_message_id, last_message_at, created_by
+dm_room_members  PK(room_id, user_id), visible_from_message_id(배타적 경계), last_read_message_id, muted, left_at,
+                 left_message_id(나갈 때의 room.last_message_id, 다시 들어오면 비움)
+dm_messages      id, room_id, sender_id(시스템이면 NULL), type(TEXT, IMAGE, SYSTEM), body, system_payload, media_id,
+                 status(VISIBLE, HIDDEN_PENDING, HIDDEN), deleted_at, client_message_id UNIQUE(sender_id, client_message_id)
+dm_media         사진 메시지 (이후 계획)
+notification_settings  + dm
+```
+
+읽음은 `dm_reads` 테이블 없이 `dm_room_members.last_read_message_id`로 처리한다.
 
 ## 11. 기능별 세부
 

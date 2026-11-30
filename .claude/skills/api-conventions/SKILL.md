@@ -72,6 +72,12 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 | `BLOCK_SELF` | 400 | 자기 자신은 차단할 수 없습니다. |
 | `REPORT_SELF` | 400 | 내 글은 신고할 수 없습니다. |
 | `REPORT_ALREADY_SUBMITTED` | 409 | 이미 신고한 항목입니다. |
+| `DM_CANNOT_SEND` | 403 | 메시지를 보낼 수 없어요. |
+| `DM_ROOM_FULL` | 409 | 대화방은 100명까지 들어올 수 있어요. |
+| `DM_GROUP_TOO_SMALL` | 400 | 단체방은 두 명 이상 골라 주세요. |
+| `DM_CANNOT_INVITE` | 403 | 초대할 수 없는 사용자가 있어요. |
+| `DM_NOT_GROUP` | 409 | 1:1 대화에서는 할 수 없어요. |
+| `DM_RATE_LIMITED` | 429 | 메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요. |
 
 - `REPORT_SELF`는 내 글뿐 아니라 나 자신(사용자 대상)을 신고해도 같은 코드다.
 - 401은 두 종류다. `AUTH_REQUIRED`는 세션이 없거나 만료된 것이라 로그인 화면으로 보내고, `AUTH_INVALID_SOCIAL_TOKEN`은 소셜 토큰 검증 실패라 세션 만료가 아니다.
@@ -83,6 +89,8 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 ## 페이징
 - 목록(게시판·공지 등): 요청 `?page=0&size=20` (0-based, size 최대 100). 응답 `data: { items: [...], page, size, totalElements, totalPages }`.
 - 무한 스크롤(피드·댓글·DM): 커서 방식. 요청 `?cursor=<불투명 문자열>&size=20`, 응답 `data: { items: [...], nextCursor }` (`nextCursor`가 `null`이면 끝).
+- DM `after` 조회: 오래된 → 최신 순으로 최대 100개. 더 있으면 `nextCursor`는 마지막 메시지 id의 10진 문자열이고 다시 `after`로 보낸다. `cursor`와 같이 쓰면 400.
+- DM 같은 `clientMessageId`를 다른 방에서 다시 보내면 400 `COMMON_VALIDATION_FAILED`(field `clientMessageId`).
 
 ## 네이밍
 - JSON 키 camelCase. 날짜·시각은 ISO-8601 오프셋 포함 문자열.
