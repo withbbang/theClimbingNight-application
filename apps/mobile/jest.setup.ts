@@ -72,3 +72,28 @@ jest.mock('@shopify/react-native-skia', () => {
     ImageFormat: { JPEG: 3, PNG: 4 },
   };
 });
+
+// DM 실시간 연결의 테스트 기본값. 티켓 요청(HTTP) 없이 FakeWebSocket으로 연결을 시도만 하고, 여는 것은 테스트가
+// `FakeWebSocket.last().open()`으로 정한다. 그래서 루트의 useDmRealtime이 다른 테스트의 요청 수를 바꾸지 않는다.
+// 만든 연결 관리자는 기억해 두고 테스트마다 끊는다(불러오지 않은 테스트에서 모듈을 새로 불러오지 않게).
+const mockDmSockets: { stop(): void }[] = [];
+jest.mock('@/lib/dm-socket', () => {
+  const actual = jest.requireActual('@/lib/dm-socket');
+  const { FakeWebSocketImpl } = jest.requireActual('@/test-utils/fake-websocket');
+  const dmSocket = actual.createDmSocket({
+    fetchTicket: () => Promise.resolve({ ticket: 'test-ticket' }),
+    socketUrl: (ticket: string) => `wss://api.test/api/v1/dm/ws?ticket=${ticket}`,
+    WebSocketImpl: FakeWebSocketImpl,
+  });
+  mockDmSockets.push(dmSocket);
+  return { ...actual, dmSocket };
+});
+
+beforeEach(() => {
+  jest.requireActual('@/test-utils/fake-websocket').FakeWebSocket.reset();
+});
+
+// 화면이 언마운트되지 않고 끝난 테스트가 있어도 다음 테스트는 끊긴 연결에서 시작한다.
+afterEach(() => {
+  mockDmSockets.forEach((socket) => socket.stop());
+});

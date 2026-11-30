@@ -59,6 +59,19 @@ describe('mergeMessages', () => {
     expect(merged[0].status).toBe('DELETED');
   });
 
+  it('does not bring a deleted message back with a late visible snapshot', () => {
+    // given
+    const deleted = mergeMessages([msg(5)], [msg(5, { status: 'DELETED', body: null })]);
+
+    // when
+    const merged = mergeMessages(deleted, [msg(5)]);
+
+    // then
+    expect(merged).toHaveLength(1);
+    expect(merged[0].status).toBe('DELETED');
+    expect(merged[0].body).toBeNull();
+  });
+
   it('sorts ascending and keeps local messages last in creation order', () => {
     const merged = mergeMessages(
       [msg(-2, { local: 'sending' }), msg(8), msg(-1, { local: 'failed' })],

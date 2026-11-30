@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { autoplayPrefStore } from '@/hooks/use-autoplay-pref';
+import { useDmRealtime } from '@/hooks/use-dm-realtime';
 import { usePush } from '@/hooks/use-push';
 import { useSession } from '@/hooks/use-session';
 import { useSyncColorScheme } from '@/hooks/use-sync-color-scheme';
@@ -31,6 +32,7 @@ function Navigation() {
   useSyncMe();
   useSyncColorScheme();
   usePush();
+  useDmRealtime();
 
   useEffect(() => {
     setSessionExpiredHandler((refreshToken) => {

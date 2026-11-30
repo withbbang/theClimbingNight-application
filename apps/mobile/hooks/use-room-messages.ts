@@ -25,6 +25,10 @@ export interface RoomMessages {
   messages: LocalMessage[];
   /** 더 오래된 쪽을 부를 커서. 없으면 처음까지 다 받았다. */
   cursor: string | null;
+  /** 여기까지는 빈틈없이 받았다. 다시 연결되면 이 뒤를 `after`로 받는다. */
+  syncedId: number;
+  /** syncedId를 맞춘 연결의 epoch(`dmSocket.epoch()`). 연결 밖에서 받았으면 0. */
+  syncedEpoch: number;
 }
 
 // 보내는 중 말풍선의 임시 id. 서버 id와 겹치지 않게 음수로 내려간다.
@@ -128,13 +132,18 @@ export function useRoomMessages(roomId: number) {
         page.nextCursor !== null &&
         oldestId(page.items) > newestServerId(existing.messages);
       return existing && !gap
-        ? { messages: mergeMessages(existing.messages, page.items), cursor: existing.cursor }
+        ? {
+            ...existing,
+            messages: mergeMessages(existing.messages, page.items),
+          }
         : {
             messages: mergeMessages(
               existing?.messages.filter((message) => message.id < 0) ?? [],
               page.items,
             ),
             cursor: page.nextCursor,
+            syncedId: newestServerId(page.items),
+            syncedEpoch: 0,
           };
     },
     enabled: role !== null,
@@ -226,7 +235,7 @@ export function useRoomMessages(roomId: number) {
       .then((page) =>
         client.setQueryData<RoomMessages>(key, (prev) =>
           prev
-            ? { messages: mergeMessages(prev.messages, page.items), cursor: page.nextCursor }
+            ? { ...prev, messages: mergeMessages(prev.messages, page.items), cursor: page.nextCursor }
             : prev,
         ),
       )

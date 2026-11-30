@@ -31,7 +31,10 @@ export type MessageRow =
   | { kind: 'day'; key: string; label: string }
   | { kind: 'message'; key: string; message: LocalMessage };
 
-/** 같은 id는 들어온 값으로 바꾸고, 같은 clientMessageId의 로컬 메시지는 지운다. 로컬은 맨 뒤. */
+/**
+ * 같은 id는 들어온 값으로 바꾸고, 같은 clientMessageId의 로컬 메시지는 지운다. 로컬은 맨 뒤.
+ * 지운 메시지는 되돌릴 수 없으니, 이미 DELETED인 메시지는 늦게 온 다른 상태로 바꾸지 않는다.
+ */
 export function mergeMessages(
   current: LocalMessage[],
   incoming: DmMessageResponse[],
@@ -46,6 +49,9 @@ export function mergeMessages(
     }
   }
   for (const message of incoming) {
+    if (byId.get(message.id)?.status === 'DELETED' && message.status !== 'DELETED') {
+      continue;
+    }
     byId.set(message.id, message);
   }
   const confirmed = new Set<string>();
