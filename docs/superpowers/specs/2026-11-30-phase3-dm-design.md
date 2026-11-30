@@ -204,7 +204,7 @@ A를 고른 이유: 1인 개발에서 관리할 경로를 하나로 유지하면
 - `ReportTargetType`에 `DM_MESSAGE` 추가. 사유는 기존 그대로(SPAM, SEXUAL, ABUSE, PORTRAIT_PRIVACY, OTHER). 같은 메시지는 한 사람이 한 번만 신고한다(기존 UNIQUE).
 - 신고하면 앱이 "이 사람을 차단할까요?"를 이어서 묻는다(1:1·단체방 모두).
 - 자동 임시조치: 초상권·사생활 신고 1건 또는 서로 다른 3명 신고면 그 메시지를 `HIDDEN_PENDING`으로 바꾼다. 모두에게 "운영진 확인 중인 메시지예요"로 보이고 사진 주소도 내주지 않는다.
-- 운영진 신고 목록: DM 메시지 신고에 방 종류, 보낸 사람, 메시지, 앞뒤 각 10개를 보여 준다. 앞뒤 맥락은 **신고한 사람이 볼 수 있던 범위**(그 사람의 `visible_from_message_id` 이후, 단체방을 나갔으면 나간 시점까지)로 제한한다 (설계자 결정, 빌더 점검 뒤). 지워지거나 가려진 메시지도 그 범위 안이면 상태 표시와 함께 보인다. 여러 명이 신고했으면 가장 먼저 신고한 사람 기준으로 보인다. 조치는 숨김 확정(`HIDDEN`, "운영진이 가린 메시지예요")·복원·기각. 사진 원본은 숨김 확정이면 보존(프로필·게시물과 같은 기준).
+- 운영진 신고 목록: DM 메시지 신고에 방 종류, 보낸 사람, 메시지, 앞뒤 각 10개를 보여 준다. 앞뒤 맥락은 **신고한 사람이 볼 수 있던 범위**(그 사람의 `visible_from_message_id` 이후, 단체방을 나갔으면 나간 시점까지)로 제한한다 (설계자 결정, 빌더 점검 뒤). 지워지거나 가려진 메시지도 그 범위 안이면 상태 표시와 함께 보인다. 여러 명이 신고했으면 가장 먼저 신고한 사람 기준으로 보인다. 아래 한계(보이는 시작점)는 신고 접수 때 `dm_report_scopes`(V14)에 저장해 두므로, 신고자가 나중에 1:1을 나가거나 탈퇴해도 맥락이 비지 않는다. 위 한계는 지금 나간 상태면 나간 시점까지, 아니면 제한 없음이다. 조치는 숨김 확정(`HIDDEN`, "운영진이 가린 메시지예요")·복원·기각. 사진 원본은 숨김 확정이면 보존(프로필·게시물과 같은 기준).
 - 운영진 처리에서 메시지 행을 잠글 때는 게시물 신고와 같은 순서 규칙을 쓴다. 기존의 "신고 처리와 같은 사용자 탈퇴가 겹치면 교착 가능" 문제(이월 항목)를 DM에서 넓히지 않게, 잠그는 순서를 사용자 행 → 메시지 행으로 맞춘다.
 
 ## 14. 탈퇴 (제안)
@@ -241,7 +241,7 @@ notification_settings  + dm BOOLEAN NOT NULL DEFAULT TRUE
 
 | 메서드·경로 | 권한 | 내용 |
 |---|---|---|
-| `GET /api/v1/dm/rooms?cursor&size` | USER | 내 대화 목록. `{ id, type, title, members(최대 4명 미리보기), lastMessage, unreadCount, muted }` |
+| `GET /api/v1/dm/rooms?cursor&size` | USER | 내 대화 목록. `{ id, type, title, members(최대 4명 미리보기. 1:1은 나간·탈퇴한 상대도 포함), lastMessage, unreadCount, muted }` |
 | `POST /api/v1/dm/rooms/direct` | USER | `{ userId }` 1:1 열기. 있으면 200, 새로 만들면 201 |
 | `POST /api/v1/dm/rooms` | USER | `{ title?, memberIds[] }` 단체방 만들기. 201 |
 | `GET /api/v1/dm/rooms/{id}` | 멤버 | 방 정보 + 멤버 `{ id, nickname, avatar, lastReadMessageId }` |
@@ -274,6 +274,8 @@ notification_settings  + dm BOOLEAN NOT NULL DEFAULT TRUE
 | `DM_IMAGE_UPLOAD_INCOMPLETE` | 409 | 사진이 아직 올라가지 않았어요. 다시 올려 주세요. |
 
 `DM_CANNOT_INVITE`는 차단·탈퇴를 구분하지 않는다. 이 표는 `api-conventions` 스킬 표에도 넣는다.
+
+- 방 상세 `members[]` 항목은 `{ id, nickname, avatarUrl, lastReadMessageId, active }`. 단체방은 활성 멤버만, 1:1은 나간 상대도 `active:false`로 담는다(탈퇴자는 nickname·avatarUrl이 null). `memberCount`는 활성 인원 수다. 안 읽은 수를 셀 때는 `active:false`를 뺀다.
 
 ## 17. 인프라·문서 변경
 
