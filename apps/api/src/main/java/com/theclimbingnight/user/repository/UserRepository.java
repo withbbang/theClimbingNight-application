@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -25,4 +26,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	@Lock(LockModeType.PESSIMISTIC_READ)
 	@Query("select u from User u where u.id in :ids order by u.id asc")
 	List<User> findAllByIdForShare(@Param("ids") Collection<Long> ids);
+
+	/**
+	 * 닉네임 앞부분이 일치하는 활성 사용자를 닉네임 오름차순으로 찾는다. 나와 어느 쪽이든 차단 관계인 사용자는 뺀다.
+	 * {@code escapedPrefix}는 LIKE 와일드카드를 {@code \}로 이스케이프하고 끝에 {@code %}를 붙인 값이다.
+	 */
+	@Query("""
+			select u from User u
+			where u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE
+			  and u.nickname like :escapedPrefix escape '\\'
+			  and u.id <> :viewerId
+			  and not exists (
+			       select 1 from UserBlock b
+			       where (b.blockerId = :viewerId and b.blockedId = u.id)
+			          or (b.blockerId = u.id and b.blockedId = :viewerId))
+			order by u.nickname asc
+			""")
+	List<User> searchByNicknamePrefix(@Param("escapedPrefix") String escapedPrefix, @Param("viewerId") long viewerId,
+			Pageable pageable);
 }
