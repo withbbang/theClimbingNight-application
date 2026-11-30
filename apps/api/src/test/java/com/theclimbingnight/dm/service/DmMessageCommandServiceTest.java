@@ -147,6 +147,33 @@ class DmMessageCommandServiceTest {
 	}
 
 	@Test
+	void replay_by_member_who_left_is_404() {
+		given(messages.findBySenderIdAndClientMessageId(5L, CID)).willReturn(Optional.of(stored(55, 7, 5, "x")));
+		DmRoomMember left = DmRoomMember.join(7, 5, 0, NOW);
+		left.leave(0, NOW);
+		given(members.findByRoomIdAndUserId(7L, 5L)).willReturn(Optional.of(left));
+
+		assertCode(() -> service.send(5, 7, new DmTextSendRequest(CID, "x")), ErrorCode.COMMON_NOT_FOUND);
+		verify(limiter, never()).acquire(anyLong());
+	}
+
+	@Test
+	void replay_with_client_id_from_other_room_is_400() {
+		given(messages.findBySenderIdAndClientMessageId(3L, CID)).willReturn(Optional.of(stored(55, 99, 3, "x")));
+
+		assertCode(() -> service.send(3, 7, new DmTextSendRequest(CID, "x")), ErrorCode.COMMON_VALIDATION_FAILED);
+		verify(limiter, never()).acquire(anyLong());
+	}
+
+	@Test
+	void send_unique_violation_on_save_is_validation_failed() {
+		given(messages.save(any(DmMessage.class))).willThrow(new org.springframework.dao.DataIntegrityViolationException(
+				"Unique index violated: uk_dm_messages_sender_client"));
+
+		assertCode(() -> service.send(3, 7, new DmTextSendRequest(CID, "x")), ErrorCode.COMMON_VALIDATION_FAILED);
+	}
+
+	@Test
 	void send_rechecks_duplicate_after_lock() {
 		given(messages.findBySenderIdAndClientMessageId(3L, CID)).willReturn(Optional.empty())
 				.willReturn(Optional.of(stored(55, 7, 3, "처음")));

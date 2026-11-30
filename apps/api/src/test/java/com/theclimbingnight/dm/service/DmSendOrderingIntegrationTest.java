@@ -43,9 +43,9 @@ class DmSendOrderingIntegrationTest {
 		DmRoom room = rooms.save(DmRoom.direct(a.getId(), b.getId(), a.getId()));
 		members.save(DmRoomMember.join(room.getId(), a.getId(), 0, clock.instant()));
 		members.save(DmRoomMember.join(room.getId(), b.getId(), 0, clock.instant()));
+		CountDownLatch locked = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
 		try {
-			CountDownLatch locked = new CountDownLatch(1);
-			CountDownLatch release = new CountDownLatch(1);
 			CompletableFuture<Long> holder = CompletableFuture.supplyAsync(() -> tx.execute(status -> {
 				DmRoom lockedRoom = rooms.findByIdForUpdate(room.getId()).orElseThrow();
 				locked.countDown();
@@ -73,6 +73,7 @@ class DmSendOrderingIntegrationTest {
 			DmMessageResponse second = waiting.get(20, TimeUnit.SECONDS);
 			assertThat(second.id()).isGreaterThan(firstId);
 		} finally {
+			release.countDown();
 			messages.deleteAll(messages.findAll().stream().filter(m -> room.getId().equals(m.getRoomId())).toList());
 			members.deleteAll(members.findAllByRoomId(room.getId()));
 			rooms.deleteById(room.getId());

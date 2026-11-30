@@ -1,6 +1,8 @@
 package com.theclimbingnight.dm.service;
 
+import com.theclimbingnight.common.ApiResponse;
 import com.theclimbingnight.common.BusinessException;
+import com.theclimbingnight.common.ConstraintViolations;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.dm.dto.DmMessageResponse;
 import com.theclimbingnight.dm.dto.DmTextSendRequest;
@@ -19,6 +21,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,20 +63,43 @@ public class DmMessageCommandService {
 	public DmMessageResponse send(long me, long roomId, DmTextSendRequest request) {
 		Optional<DmMessage> existing = messages.findBySenderIdAndClientMessageId(me, request.clientMessageId());
 		if (existing.isPresent()) {
-			return respond(existing.get(), me);
+			return replay(existing.get(), me, roomId);
 		}
 		rateLimiter.acquire(me);
 		DmRoom room = access.lockRoomAsMember(roomId, me);
 		existing = messages.findBySenderIdAndClientMessageId(me, request.clientMessageId());
 		if (existing.isPresent()) {
-			return respond(existing.get(), me);
+			return replay(existing.get(), me, roomId);
 		}
 		if (room.getType() == DmRoomType.DIRECT) {
 			requireDirectPartnerReachable(room, me);
 		}
-		DmMessage saved = writer.append(room,
-				DmMessage.text(roomId, me, request.normalizedBody(), request.clientMessageId()));
+		DmMessage saved;
+		try {
+			saved = writer.append(room, DmMessage.text(roomId, me, request.normalizedBody(), request.clientMessageId()));
+		} catch (DataIntegrityViolationException e) {
+			if (ConstraintViolations.violated(e).contains("uk_dm_messages_sender_client")) {
+				// 같은 방의 동시 전송은 방 잠금과 재확인이 막는다. 여기까지 오는 건 같은 ID를 다른 방에 쓴 경우다.
+				// 이 트랜잭션은 이미 롤백 전용이라 이어서 조회할 수 없고, 다시 보내면 위 규칙으로 처리된다.
+				throw clientIdReused();
+			}
+			throw e;
+		}
 		return respond(saved, me);
+	}
+
+	/** 이미 보낸 메시지를 돌려준다. 같은 방이고 지금도 활성 멤버일 때만. */
+	private DmMessageResponse replay(DmMessage existing, long me, long roomId) {
+		if (existing.getRoomId() != roomId) {
+			throw clientIdReused();
+		}
+		access.activeMember(roomId, me);
+		return respond(existing, me);
+	}
+
+	private static BusinessException clientIdReused() {
+		return new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED,
+				List.of(new ApiResponse.FieldReason("clientMessageId", "이미 다른 대화방에 보낸 메시지입니다.")));
 	}
 
 	/** 내 글을 지운다(본문은 남기고 deleted_at만 찍는다). 이미 지웠으면 아무 일도 하지 않는다. 메시지 행만 잠근다. */
