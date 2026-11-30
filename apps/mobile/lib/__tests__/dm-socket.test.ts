@@ -233,4 +233,37 @@ describe('dm-socket', () => {
     old.message({ type: 'dm.room.updated', data: { roomId: 1 } });
     expect(onEvent).not.toHaveBeenCalled();
   });
+
+  it('closes a socket that was still connecting at stop as soon as it opens', async () => {
+    socket.start();
+    await flush();
+    const ws = FakeWebSocket.last();
+    const close = jest.spyOn(ws, 'close');
+    socket.stop();
+    expect(close).not.toHaveBeenCalled();
+    ws.open();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(socket.status()).toBe('idle');
+    expect(socket.epoch()).toBe(0);
+  });
+
+  it('keeps retrying and calling other callbacks when a callback throws', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const second = jest.fn();
+    socket.subscribe(() => {
+      throw new Error('boom');
+    });
+    socket.onEvent(() => {
+      throw new Error('boom');
+    });
+    socket.onEvent(second);
+    await startAndOpen();
+    FakeWebSocket.last().message({ type: 'dm.room.updated', data: { roomId: 1 } });
+    expect(second).toHaveBeenCalledTimes(1);
+    FakeWebSocket.last().close(1006);
+    await advance(1000);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    warn.mockRestore();
+  });
 });

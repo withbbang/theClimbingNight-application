@@ -45,6 +45,17 @@ function parseEvent(raw: unknown): DmEvent | null {
   }
 }
 
+/** 콜백 하나가 던져도 나머지와 연결 루프는 계속 돈다. */
+function safeEach<T>(items: Set<T>, call: (item: T) => void) {
+  [...items].forEach((item) => {
+    try {
+      call(item);
+    } catch (e) {
+      console.warn('dm-socket 콜백 오류', e);
+    }
+  });
+}
+
 export function createDmSocket(deps: Deps): DmSocket {
   const Impl = deps.WebSocketImpl ?? WebSocket;
   let status: DmSocketStatus = 'idle';
@@ -63,7 +74,7 @@ export function createDmSocket(deps: Deps): DmSocket {
   const setStatus = (next: DmSocketStatus) => {
     if (status === next) return;
     status = next;
-    listeners.forEach((l) => l());
+    safeEach(listeners, (l) => l());
   };
 
   const clearTimers = () => {
@@ -80,16 +91,34 @@ export function createDmSocket(deps: Deps): DmSocket {
     ws.onerror = null;
   };
 
+  /**
+   * 이 연결을 버린다. 연결 중(CONNECTING)에 close()하면 Android 네이티브가 무시하므로
+   * (연결 맵 등록이 onOpen 시점), 열리는 즉시 닫도록 onopen만 남긴다.
+   */
+  const discard = (ws: WebSocket) => {
+    detach(ws);
+    if (ws.readyState === 0) {
+      ws.onopen = () => ws.close();
+      return;
+    }
+    try {
+      ws.close();
+    } catch {
+      // 이미 닫힌 연결이다.
+    }
+  };
+
   const scheduleRetry = (gen: number) => {
     if (gen !== generation) return;
     clearTimers();
-    setStatus('waiting');
     const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
     attempt += 1;
+    // 타이머를 먼저 건다. 구독자가 던져도 재시도는 이어져야 한다.
     retryTimer = setTimeout(() => {
       retryTimer = null;
       void connect(gen);
     }, delay);
+    setStatus('waiting');
   };
 
   const armSilenceTimer = (ws: WebSocket, gen: number) => {
@@ -97,13 +126,8 @@ export function createDmSocket(deps: Deps): DmSocket {
     silenceTimer = setTimeout(() => {
       silenceTimer = null;
       if (gen !== generation || current !== ws) return;
-      detach(ws);
       current = null;
-      try {
-        ws.close();
-      } catch {
-        // 이미 닫힌 연결이다.
-      }
+      discard(ws);
       scheduleRetry(gen);
     }, SILENCE_LIMIT_MS);
   };
@@ -138,13 +162,13 @@ export function createDmSocket(deps: Deps): DmSocket {
       epoch += 1;
       armSilenceTimer(ws, gen);
       setStatus('open');
-      openCbs.forEach((cb) => cb(epoch));
+      safeEach(openCbs, (cb) => cb(epoch));
     };
     ws.onmessage = (e) => {
       if (current !== ws) return;
       armSilenceTimer(ws, gen);
       const event = parseEvent(e.data);
-      if (event) eventCbs.forEach((cb) => cb(event));
+      if (event) safeEach(eventCbs, (cb) => cb(event));
     };
     ws.onclose = down;
     ws.onerror = down;
@@ -172,14 +196,7 @@ export function createDmSocket(deps: Deps): DmSocket {
       clearTimers();
       const ws = current;
       current = null;
-      if (ws) {
-        detach(ws);
-        try {
-          ws.close();
-        } catch {
-          // 이미 닫힌 연결이다.
-        }
-      }
+      if (ws) discard(ws);
       setStatus('idle');
     },
     status: () => status,
