@@ -35,7 +35,7 @@ public class DmPushNotifier {
 	static final int BODY_LIMIT = 50;
 	private static final String GROUP_FALLBACK_TITLE = "단체 대화방";
 	private static final String IMAGE_BODY = "사진을 보냈어요";
-	private static final String UNKNOWN_SENDER = "알 수 없음";
+	private static final String WITHDRAWN_SENDER = "탈퇴한 사용자";
 
 	private final PushSender sender;
 	private final PushTokenRepository tokenRepository;
@@ -111,7 +111,7 @@ public class DmPushNotifier {
 		if (tokens.isEmpty()) {
 			return null;
 		}
-		String nickname = userRepository.findById(senderId).map(User::getNickname).orElse(UNKNOWN_SENDER);
+		String nickname = userRepository.findById(senderId).map(User::getNickname).orElse(WITHDRAWN_SENDER);
 		String text = message.getType() == DmMessageType.IMAGE ? IMAGE_BODY : truncate(message.getBody());
 		if (room.getType() == DmRoomType.GROUP) {
 			String title = room.getTitle() == null || room.getTitle().isBlank() ? GROUP_FALLBACK_TITLE : room.getTitle();

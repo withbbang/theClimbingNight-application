@@ -196,13 +196,36 @@ class DmPushNotifierTest {
 	}
 
 	@Test
-	void 같은_방_같은_사람은_5초_안에_두_번째를_건너뛰고_다른_사람은_받는다() {
+	void 같은_방_같은_사람은_5초_안에_건너뛰고_새_사람만_받는다() {
 		stub(text("하나"), DmRoom.direct(1, 2, 1));
 		created();
 		verify(sender).send(any(), eq("민수"), eq("하나"), any());
 
-		// 같은 시각에 다시: 2번·3번 모두 막혀 아무도 받지 않는다
+		// 같은 시각에 다시: 2번·3번은 막히고 새로 온 4번만 받는다
+		given(memberRepository.findPushRecipientIds(ROOM, SENDER)).willReturn(List.of(2L, 3L, 4L));
+		given(tokenRepository.findTokensOfUsers(List.of(2L, 3L, 4L))).willReturn(List.of(
+				new UserPushToken(2L, "ExponentPushToken[a]"), new UserPushToken(3L, "ExponentPushToken[b]"),
+				new UserPushToken(4L, "ExponentPushToken[c]")));
 		created();
-		verify(sender, org.mockito.Mockito.times(1)).send(any(), anyString(), anyString(), any());
+
+		verify(sender, org.mockito.Mockito.times(2)).send(tokens.capture(), anyString(), anyString(), any());
+		assertThat(tokens.getAllValues().get(1)).containsExactly("ExponentPushToken[c]");
+	}
+
+	@Test
+	void 탈퇴한_보낸_사람은_탈퇴한_사용자로_표시한다() {
+		DmMessage message = text("안녕");
+		User withdrawn = User.create("민수");
+		ReflectionTestUtils.setField(withdrawn, "nickname", null);
+		given(messageRepository.findById(MESSAGE)).willReturn(Optional.of(message));
+		given(roomRepository.findById(ROOM)).willReturn(Optional.of(DmRoom.direct(1, 2, 1)));
+		given(userRepository.findById(SENDER)).willReturn(Optional.of(withdrawn));
+		given(memberRepository.findPushRecipientIds(ROOM, SENDER)).willReturn(List.of(2L, 3L));
+		given(tokenRepository.findTokensOfUsers(List.of(2L, 3L))).willReturn(
+				List.of(new UserPushToken(2L, "ExponentPushToken[a]"), new UserPushToken(3L, "ExponentPushToken[b]")));
+
+		created();
+
+		sentWith("탈퇴한 사용자", "안녕");
 	}
 }
