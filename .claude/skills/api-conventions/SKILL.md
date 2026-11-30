@@ -92,6 +92,22 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 - DM `after` 조회: 오래된 → 최신 순으로 최대 100개. 더 있으면 `nextCursor`는 마지막 메시지 id의 10진 문자열이고 다시 `after`로 보낸다. `cursor`와 같이 쓰면 400.
 - DM 같은 `clientMessageId`를 다른 방에서 다시 보내면 400 `COMMON_VALIDATION_FAILED`(field `clientMessageId`).
 
+## WebSocket (DM 실시간)
+- 주소 `wss://<도메인>/api/v1/dm/ws?ticket=<티켓>`. 서버 → 앱 한 방향이고, 앱이 보낸 글은 무시한다.
+- 티켓: `POST /api/v1/dm/ws-tickets`(로그인 필요) → 201 `data: { ticket, expiresAt }`. 30초 안에 한 번만 쓸 수 있다. 티켓이 없거나 쓴 것·만료된 것·탈퇴한 사용자면 핸드셰이크가 401이다.
+- 글 이벤트 하나가 JSON 하나다. 봉투는 REST 래퍼의 `data`와 맞춘 `{ "type": "...", "data": { ... } }`.
+- 이벤트는 커밋 뒤에만 나가고(롤백된 요청은 이벤트 없음), 큐가 넘치면 버린다. 앱은 다시 연결할 때와 방에 들어갈 때 REST로 맞춘다.
+
+| type | data | 받는 사람 |
+|---|---|---|
+| `ping` | 없음(`{"type":"ping"}`) | 연결마다 25초마다. 앱이 60초 동안 아무것도 못 받으면 끊긴 것으로 보고 다시 연결한다 |
+| `dm.message.created` | `{ roomId, message }` (`message`는 REST `DmMessageResponse`와 같은 모양) | 그 메시지를 볼 수 있는 활성 멤버(보낸 사람 포함). `message.clientMessageId`는 보낸 사람에게만 담긴다 |
+| `dm.message.updated` | `{ roomId, message }` 삭제·숨김·복원. 커밋 뒤 다시 읽은 최신 상태 | 위와 같은 멤버, 모두 같은 내용(`clientMessageId`는 `null`) |
+| `dm.room.read` | `{ roomId, userId, lastReadMessageId }` | 활성 멤버 |
+| `dm.room.updated` | `{ roomId }` 멤버·이름 변경. 방 정보를 다시 불러오라는 신호 | 활성 멤버 + 방금 나간 사람 |
+
+- 닫는 코드: `4000` 연결 1시간 만료, `4001` 한 사용자 연결 5개 초과(가장 오래된 것), `4003` 탈퇴, `4500` 서버가 보내기 실패·버퍼 초과로 믿을 수 없는 연결을 끊음(Spring `CloseStatus.SESSION_NOT_RELIABLE`). 앱은 코드와 상관없이 다시 연결한다(1·2·4·8·16·30초, 열리면 1초로 초기화). 탈퇴했으면 티켓 발급이 401이라 기존 로그아웃 흐름을 탄다.
+
 ## 네이밍
 - JSON 키 camelCase. 날짜·시각은 ISO-8601 오프셋 포함 문자열.
 - DTO 클래스: 요청 `Xxx<행위>Request`(`PostCreateRequest`, `PostUpdateRequest`) / 응답 `XxxResponse`. 앱·웹 타입도 같은 이름으로 `types/api/xxx.ts`.

@@ -78,6 +78,9 @@ class WorkerContextTest {
 			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmSocketRegistry.class)).isEmpty();
 			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmSocketHandler.class)).isEmpty();
 			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmSocketTickets.class)).isEmpty();
+			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmEventListener.class)).isEmpty();
+			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmEventPublisher.class)).isEmpty();
+			assertThat(context.containsBean("dmEventExecutor")).isFalse();
 			assertThat(context.getBeansOfType(
 					org.springframework.web.socket.config.annotation.WebSocketConfigurer.class)).isEmpty();
 			assertThat(context).isNotInstanceOf(WebServerApplicationContext.class)

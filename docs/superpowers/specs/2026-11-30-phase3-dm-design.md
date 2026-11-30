@@ -162,7 +162,7 @@ A를 고른 이유: 1인 개발에서 관리할 경로를 하나로 유지하면
 | type | 내용 | 받는 사람 |
 |---|---|---|
 | `dm.message.created` | `{ roomId, message }` | 그 메시지를 볼 수 있는 멤버(보낸 사람 포함, 다른 기기 맞추기용) |
-| `dm.message.updated` | `{ roomId, messageId, status }` 삭제·숨김·복원 | 멤버 |
+| `dm.message.updated` | `{ roomId, message }` 삭제·숨김·복원(커밋 뒤 다시 읽은 메시지, created와 같은 모양) | 멤버 |
 | `dm.room.read` | `{ roomId, userId, lastReadMessageId }` | 멤버 |
 | `dm.room.updated` | `{ roomId }` 멤버·이름 변경 | 멤버(나간 사람 포함) |
 | `dm.image.failed` | `{ roomId, mediaId, clientMessageId }` | 보낸 사람 |

@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.theclimbingnight.auth.service.JwtTokenService;
 import com.theclimbingnight.dm.realtime.DmSocketRegistry;
+import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
+import com.theclimbingnight.dm.repository.DmRoomRepository;
+import com.theclimbingnight.moderation.entity.UserBlock;
+import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
 import com.theclimbingnight.user.service.UserService;
@@ -12,11 +17,15 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
@@ -28,13 +37,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 실제 포트로 티켓 발급 → 핸드셰이크 → 탈퇴 시 닫기를 확인한다. H2를 다른 통합 테스트와 같이 쓰므로
+ * 실제 포트로 티켓 발급 → 핸드셰이크 → 탈퇴 시 닫기, REST 요청이 커밋된 뒤의 DM 이벤트를 확인한다. H2를 다른 통합 테스트와 같이 쓰므로
  * 만든 사용자는 끝에 지우고, 닉네임은 이 클래스 전용 접두사("소켓연결")로 둔다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -49,12 +61,19 @@ class DmSocketIntegrationTest {
 	@Autowired UserService userService;
 	@Autowired JwtTokenService jwtTokenService;
 	@Autowired DmSocketRegistry registry;
+	@Autowired DmRoomRepository roomRepository;
+	@Autowired DmRoomMemberRepository memberRepository;
+	@Autowired DmMessageRepository messageRepository;
+	@Autowired UserBlockRepository blockRepository;
+	@Autowired JsonMapper jsonMapper;
+	@Autowired Clock clock;
 
 	private final HttpClient http = HttpClient.newHttpClient();
 	private final StandardWebSocketClient wsClient = new StandardWebSocketClient();
 	private final List<WebSocketSession> opened = new ArrayList<>();
 	private User alice;
 	private User bob;
+	private Long roomId;
 
 	@BeforeEach
 	void setUp() {
@@ -70,6 +89,14 @@ class DmSocketIntegrationTest {
 			}
 		}
 		await(() -> registry.connectionCount(alice.getId()) == 0 && registry.connectionCount(bob.getId()) == 0);
+		blockRepository.deleteAll(blockRepository.findAll().stream()
+				.filter(b -> b.getBlockerId().equals(alice.getId()) || b.getBlockerId().equals(bob.getId())).toList());
+		if (roomId != null) {
+			messageRepository.deleteAll(messageRepository.findAll().stream()
+					.filter(m -> roomId.equals(m.getRoomId())).toList());
+			memberRepository.deleteAll(memberRepository.findAllByRoomId(roomId));
+			roomRepository.deleteById(roomId);
+		}
 		userRepository.deleteAllById(List.of(alice.getId(), bob.getId()));
 	}
 
@@ -154,6 +181,127 @@ class DmSocketIntegrationTest {
 		assertThat(response.statusCode()).isEqualTo(401);
 	}
 
+	@Test
+	void 보낸_메시지는_커밋된_뒤_상대_연결로_간다() throws Exception {
+		// given
+		openDirectRoom();
+		Client bobClient = connect(issueTicket(bob));
+		Client aliceClient = connect(issueTicket(alice));
+		await(() -> registry.connectionCount(alice.getId()) == 1 && registry.connectionCount(bob.getId()) == 1);
+
+		// when
+		JsonNode sent = sendText(alice, "안녕");
+
+		// then: 상대는 clientMessageId 없이, 보낸 사람의 다른 연결은 clientMessageId와 함께 받는다
+		JsonNode event = bobClient.next();
+		assertThat(event.get("type").asString()).isEqualTo("dm.message.created");
+		assertThat(event.get("data").get("roomId").asLong()).isEqualTo(roomId);
+		JsonNode message = event.get("data").get("message");
+		assertThat(message.get("id").asLong()).isEqualTo(sent.get("id").asLong());
+		assertThat(message.get("body").asString()).isEqualTo("안녕");
+		assertThat(message.get("createdAt").asString()).isEqualTo(sent.get("createdAt").asString());
+		assertThat(message.get("clientMessageId").isNull()).isTrue();
+		JsonNode mine = aliceClient.next().get("data").get("message");
+		assertThat(mine.get("clientMessageId").asString()).isEqualTo(sent.get("clientMessageId").asString());
+	}
+
+	@Test
+	void 롤백된_보내기는_이벤트가_없다() throws Exception {
+		// given: 차단 때문에 보내기가 403 DM_CANNOT_SEND로 롤백된다
+		openDirectRoom();
+		Client bobClient = connect(issueTicket(bob));
+		await(() -> registry.connectionCount(bob.getId()) == 1);
+		UserBlock block = blockRepository.save(UserBlock.of(bob.getId(), alice.getId(), clock.instant()));
+		HttpResponse<String> rejected = http.send(sendRequest(alice, "막힘"), HttpResponse.BodyHandlers.ofString());
+		assertThat(rejected.statusCode()).isEqualTo(403);
+		assertThat(rejected.body()).contains("DM_CANNOT_SEND");
+
+		// when: 차단을 풀고 다시 보낸다
+		blockRepository.delete(block);
+		JsonNode sent = sendText(alice, "통과");
+
+		// then: 처음 받는 이벤트가 성공한 보내기다
+		JsonNode event = bobClient.next();
+		assertThat(event.get("type").asString()).isEqualTo("dm.message.created");
+		assertThat(event.get("data").get("message").get("id").asLong()).isEqualTo(sent.get("id").asLong());
+	}
+
+	@Test
+	void 지우면_상대가_DELETED_상태의_메시지를_받는다() throws Exception {
+		// given
+		openDirectRoom();
+		Client bobClient = connect(issueTicket(bob));
+		await(() -> registry.connectionCount(bob.getId()) == 1);
+		long messageId = sendText(alice, "지울 글").get("id").asLong();
+		assertThat(bobClient.next().get("type").asString()).isEqualTo("dm.message.created");
+
+		// when
+		HttpResponse<String> deleted = http.send(authorized(alice, "/api/v1/dm/messages/" + messageId)
+				.DELETE().build(), HttpResponse.BodyHandlers.ofString());
+		assertThat(deleted.statusCode()).isEqualTo(204);
+
+		// then
+		JsonNode event = bobClient.next();
+		assertThat(event.get("type").asString()).isEqualTo("dm.message.updated");
+		JsonNode message = event.get("data").get("message");
+		assertThat(message.get("id").asLong()).isEqualTo(messageId);
+		assertThat(message.get("status").asString()).isEqualTo("DELETED");
+		assertThat(message.get("body").isNull()).isTrue();
+	}
+
+	@Test
+	void 상대가_읽으면_보낸_사람이_읽음_이벤트를_받는다() throws Exception {
+		// given
+		openDirectRoom();
+		Client aliceClient = connect(issueTicket(alice));
+		await(() -> registry.connectionCount(alice.getId()) == 1);
+		long messageId = sendText(alice, "읽어 줘").get("id").asLong();
+		assertThat(aliceClient.next().get("type").asString()).isEqualTo("dm.message.created");
+
+		// when
+		HttpResponse<String> read = http.send(authorized(bob, "/api/v1/dm/rooms/" + roomId + "/read")
+				.header("Content-Type", "application/json")
+				.PUT(HttpRequest.BodyPublishers.ofString("{\"lastReadMessageId\":" + messageId + "}")).build(),
+				HttpResponse.BodyHandlers.ofString());
+		assertThat(read.statusCode()).isEqualTo(204);
+
+		// then
+		JsonNode event = aliceClient.next();
+		assertThat(event.get("type").asString()).isEqualTo("dm.room.read");
+		assertThat(event.get("data").get("roomId").asLong()).isEqualTo(roomId);
+		assertThat(event.get("data").get("userId").asLong()).isEqualTo(bob.getId());
+		assertThat(event.get("data").get("lastReadMessageId").asLong()).isEqualTo(messageId);
+	}
+
+	private HttpRequest.Builder authorized(User user, String path) {
+		return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+				.header("Authorization", "Bearer " + jwtTokenService.issueAccessToken(user.getId()).token());
+	}
+
+	private void openDirectRoom() throws Exception {
+		HttpResponse<String> response = http.send(authorized(alice, "/api/v1/dm/rooms/direct")
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"userId\":" + bob.getId() + "}")).build(),
+				HttpResponse.BodyHandlers.ofString());
+		assertThat(response.statusCode()).isEqualTo(201);
+		roomId = jsonMapper.readTree(response.body()).get("data").get("id").asLong();
+	}
+
+	private HttpRequest sendRequest(User sender, String body) {
+		return authorized(sender, "/api/v1/dm/rooms/" + roomId + "/messages")
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"clientMessageId\":\"" + UUID.randomUUID()
+						+ "\",\"body\":\"" + body + "\"}"))
+				.build();
+	}
+
+	/** REST로 보내고 응답의 data(메시지)를 돌려준다. */
+	private JsonNode sendText(User sender, String body) throws Exception {
+		HttpResponse<String> response = http.send(sendRequest(sender, body), HttpResponse.BodyHandlers.ofString());
+		assertThat(response.statusCode()).isEqualTo(201);
+		return jsonMapper.readTree(response.body()).get("data");
+	}
+
 	private HttpRequest ticketRequest(String token) {
 		HttpRequest.Builder builder = HttpRequest.newBuilder(
 				URI.create("http://localhost:" + port + "/api/v1/dm/ws-tickets"))
@@ -199,10 +347,29 @@ class DmSocketIntegrationTest {
 		}
 	}
 
-	static class Client extends TextWebSocketHandler {
+	class Client extends TextWebSocketHandler {
 
 		final CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+		final BlockingQueue<String> received = new LinkedBlockingQueue<>();
 		WebSocketSession session;
+
+		@Override
+		protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+			received.add(message.getPayload());
+		}
+
+		/** ping을 건너뛰고 다음 이벤트를 꺼낸다. 시간 안에 안 오면 실패한다. */
+		JsonNode next() throws InterruptedException {
+			long deadline = System.nanoTime() + WAIT.toNanos();
+			while (true) {
+				String payload = received.poll(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+				assertThat(payload).as("이벤트를 받지 못함").isNotNull();
+				JsonNode node = jsonMapper.readTree(payload);
+				if (!"ping".equals(node.get("type").asString())) {
+					return node;
+				}
+			}
+		}
 
 		@Override
 		public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
