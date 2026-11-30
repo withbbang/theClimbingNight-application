@@ -78,6 +78,20 @@ curl -fsS https://<PUBLIC_HOST>/api/v1/health                                   
 
 격리 수준이 다르면 api가 기동하지 않고 그 값을 로그에 남긴다 (`DatabaseSettingsCheck`).
 
+DM 실시간 연결(WebSocket)도 확인한다.
+
+- Cloudflare 대시보드 → 도메인 → Network → **WebSockets가 켜져 있는지** 본다. 꺼져 있으면 앱은 연결하지 못하고 느린 조회(방 10초, 목록·배지 30초)로만 받는다.
+- `wss://<PUBLIC_HOST>/api/v1/dm/ws`까지 업그레이드가 통하는지 본다. 엉터리 티켓이면 API가 401을, 로그인한 앱에서 받은 티켓(`POST /api/v1/dm/ws-tickets`, 30초·일회용)이면 `101 Switching Protocols`를 돌려준다.
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' --http1.1 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+  'https://<PUBLIC_HOST>/api/v1/dm/ws?ticket=x'                                             # 401
+```
+
+티켓을 넣어 101이 나오면 `--max-time 3`으로 끊는다(연결이 열린 채로 기다리므로). 앱에서는 DM 화면을 연 채로 상대가 보낸 메시지가 바로 뜨는지로 확인한다.
+
 ## 2. Cloudflare Tunnel
 
 1. 도메인을 사서 Cloudflare에 추가한다 (네임서버를 Cloudflare로).

@@ -77,7 +77,7 @@ A를 고른 이유: 국내 사용자에게 필요한 카카오 로그인은 Fire
 [NAS: Docker Compose]                        ▲
    ├─ nginx ──┬─ /api/*  → api (Spring)      │
    │          └─ /*      → web (Next.js)      │
-   ├─ api      Spring Boot (REST, 2단계부터 WebSocket)
+   ├─ api      Spring Boot (REST + DM WebSocket `/api/v1/dm/ws`, 연결 목록은 서버 한 대 메모리)
    ├─ worker   미디어 처리 (ffmpeg, 2단계) ── 원본 다운로드·NAS 보관·변환·R2 업로드·숨김 격리
    ├─ mysql    MySQL 8.4
    └─ redis    (필요해지면(서버 여러 대). DM은 MySQL과 서버 메모리로 처리해 두지 않음)

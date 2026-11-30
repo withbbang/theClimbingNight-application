@@ -74,6 +74,12 @@ class WorkerContextTest {
 							com.theclimbingnight.media.job.MediaJobKind.QUARANTINE,
 							com.theclimbingnight.media.job.MediaJobKind.DELETE_MEDIA,
 							com.theclimbingnight.media.job.MediaJobKind.PURGE_ORIGINAL);
+			// DM WebSocket 빈은 서블릿 웹 앱에서만 뜬다
+			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmSocketRegistry.class)).isEmpty();
+			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmSocketHandler.class)).isEmpty();
+			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmSocketTickets.class)).isEmpty();
+			assertThat(context.getBeansOfType(
+					org.springframework.web.socket.config.annotation.WebSocketConfigurer.class)).isEmpty();
 			assertThat(context).isNotInstanceOf(WebServerApplicationContext.class)
 					.isNotInstanceOf(WebApplicationContext.class);
 			assertThat(context.getEnvironment().getProperty("app.worker.poll-interval", Duration.class))
