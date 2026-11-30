@@ -37,18 +37,18 @@ class UserSearchServiceTest {
 
 	@Test
 	void 와일드카드를_이스케이프해_넘긴다() {
-		given(users.searchByNicknamePrefix(eq("50\\%%"), eq(1L), any(Pageable.class))).willReturn(List.of());
+		given(users.searchByNicknamePrefix(eq("50!%%"), eq(1L), any(Pageable.class))).willReturn(List.of());
 
 		assertThat(service.search(1L, " 50% ", 20)).isEmpty();
-		verify(users).searchByNicknamePrefix(eq("50\\%%"), eq(1L), any(Pageable.class));
+		verify(users).searchByNicknamePrefix(eq("50!%%"), eq(1L), any(Pageable.class));
 	}
 
 	@Test
-	void 역슬래시와_밑줄도_이스케이프한다() {
-		given(users.searchByNicknamePrefix(eq("a\\\\\\_%"), eq(1L), any(Pageable.class))).willReturn(List.of());
+	void 느낌표와_밑줄도_이스케이프한다() {
+		given(users.searchByNicknamePrefix(eq("a!!!_%"), eq(1L), any(Pageable.class))).willReturn(List.of());
 
-		service.search(1L, "a\\_", 5);
-		verify(users).searchByNicknamePrefix(eq("a\\\\\\_%"), eq(1L), any(Pageable.class));
+		service.search(1L, "a!_", 5);
+		verify(users).searchByNicknamePrefix(eq("a!!!_%"), eq(1L), any(Pageable.class));
 	}
 
 	@Test

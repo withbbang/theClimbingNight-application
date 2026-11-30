@@ -29,12 +29,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 	/**
 	 * 닉네임 앞부분이 일치하는 활성 사용자를 닉네임 오름차순으로 찾는다. 나와 어느 쪽이든 차단 관계인 사용자는 뺀다.
-	 * {@code escapedPrefix}는 LIKE 와일드카드를 {@code \}로 이스케이프하고 끝에 {@code %}를 붙인 값이다.
+	 * {@code escapedPrefix}는 LIKE 와일드카드를 {@code !}로 이스케이프하고 끝에 {@code %}를 붙인 값이다.
 	 */
 	@Query("""
 			select u from User u
 			where u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE
-			  and u.nickname like :escapedPrefix escape '\\'
+			  and u.nickname like :escapedPrefix escape '!'
 			  and u.id <> :viewerId
 			  and not exists (
 			       select 1 from UserBlock b

@@ -49,7 +49,7 @@ class UserSearchRepositoryTest {
 		user("qa_b");
 		user("qaxb");
 
-		assertThat(search("qa\\_%", viewer)).containsExactly("qa_b");
+		assertThat(search("qa!_%", viewer)).containsExactly("qa_b");
 	}
 
 	@Test
@@ -65,5 +65,25 @@ class UserSearchRepositoryTest {
 		users.flush();
 
 		assertThat(search("qz%", viewer)).containsExactly("qzok");
+	}
+
+	@Test
+	void 퍼센트는_글자_그대로_찾는다() {
+		long viewer = user("qxme");
+		user("qp50%x");
+		user("qp50ax");
+
+		assertThat(search("qp50!%%", viewer)).containsExactly("qp50%x");
+	}
+
+	@Test
+	void 느낌표는_글자_그대로_찾는다() {
+		long viewer = user("qxme");
+		user("qe!x");
+		user("qe!!y");
+		user("qeax");
+
+		assertThat(search("qe!!x%", viewer)).containsExactly("qe!x");
+		assertThat(search("qe!!!!%", viewer)).containsExactly("qe!!y");
 	}
 }

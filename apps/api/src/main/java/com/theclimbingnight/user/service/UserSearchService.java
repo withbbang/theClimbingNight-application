@@ -2,10 +2,10 @@ package com.theclimbingnight.user.service;
 
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
+import com.theclimbingnight.profile.dto.ProfileImageUrls;
 import com.theclimbingnight.user.dto.UserSearchResponse;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
-import com.theclimbingnight.profile.dto.ProfileImageUrls;
 import java.util.List;
 import java.util.Map;
 import org.springframework.data.domain.PageRequest;
@@ -39,8 +39,8 @@ public class UserSearchService {
 				.toList();
 	}
 
-	/** LIKE 와일드카드(`\`, `%`, `_`)를 글자 그대로 찾도록 이스케이프한다. */
+	/** LIKE 와일드카드(`%`, `_`)와 이스케이프 문자 `!`를 글자 그대로 찾도록 이스케이프한다. */
 	private static String escape(String value) {
-		return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+		return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
 	}
 }
