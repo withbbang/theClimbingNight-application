@@ -6,7 +6,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list';
 import { ChatCircleIcon } from 'phosphor-react-native/src/icons/ChatCircle';
 import { DotsThreeIcon } from 'phosphor-react-native/src/icons/DotsThree';
-import Animated from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { RoleGate } from '@/components/auth/RoleGate';
 import { BlockedFold } from '@/components/dm/BlockedFold';
@@ -27,6 +27,7 @@ import { usePressScale } from '@/hooks/use-press-scale';
 import { useBlocks } from '@/hooks/use-moderation';
 import { useRoomMessages } from '@/hooks/use-room-messages';
 import { useSession } from '@/hooks/use-session';
+import { AUTOSCROLL_TO_BOTTOM_THRESHOLD, useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api-error';
 import { impactLight } from '@/lib/haptics';
@@ -107,7 +108,10 @@ function Messages({
   chat: ReturnType<typeof useRoomMessages>;
 }) {
   const { space } = useTheme();
+  const reduced = useReducedMotion();
   const listRef = useRef<FlashListRef<RoomRow>>(null);
+  // 맨 아래 근처에서 차단 메시지를 펼치는 등 줄 높이가 바뀌면 바로 맨 아래로 붙인다(훅 설명 참고).
+  const stick = useStickToBottom(() => listRef.current?.scrollToEnd({ animated: !reduced }));
   const rows = useMemo(
     () => roomRows(chat.messages, room.members, myId),
     [chat.messages, myId, room.members],
@@ -249,15 +253,17 @@ function Messages({
       }}
       maintainVisibleContentPosition={{
         startRenderingFromBottom: true,
-        autoscrollToBottomThreshold: 0.2,
+        autoscrollToBottomThreshold: AUTOSCROLL_TO_BOTTOM_THRESHOLD,
       }}
       onStartReached={chat.loadOlder}
       onViewableItemsChanged={onViewable}
       onScroll={({ nativeEvent }) => {
+        stick.onScroll(nativeEvent);
         const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
         nearBottom.current =
           contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_BOTTOM;
       }}
+      onContentSizeChange={stick.onContentSizeChange}
       scrollEventThrottle={100}
       contentContainerStyle={{ paddingBottom: space(2) }}
       showsVerticalScrollIndicator={false}
