@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 're
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAndroidKeyboardShown } from '@/hooks/use-android-keyboard-shown';
 import { useTheme } from '@/hooks/use-theme';
 
 interface ScreenProps {
@@ -15,10 +16,14 @@ interface ScreenProps {
 export function Screen({ children, scroll = false, bottomInset = true }: ScreenProps) {
   const { colors, space } = useTheme();
   const insets = useSafeAreaInsets();
+  // Android에서 키보드가 뜨면 아래 KeyboardAvoidingView가 키보드 높이만큼 밀어 올린다.
+  // 키보드가 내비게이션 바 영역까지 덮으므로 그 inset을 또 더하면 키보드 위에 빈 줄이 생긴다.
+  const keyboardShown = useAndroidKeyboardShown();
+  const safeBottom = keyboardShown ? 0 : insets.bottom;
   const padding = {
     paddingTop: insets.top + space(4),
     // 직접 스크롤하는 탭 화면은 내용이 탭 막대 바로 위에서 잘리게 아래를 비우지 않는다.
-    paddingBottom: bottomInset ? insets.bottom + space(5) : scroll ? space(5) : 0,
+    paddingBottom: bottomInset ? safeBottom + space(5) : scroll ? space(5) : 0,
     paddingHorizontal: space(6),
   };
 
