@@ -304,6 +304,12 @@ export function MessageBubble({
                 accessibilityHint="꾹 누르면 메뉴가 열려요"
                 accessibilityState={{ expanded: open }}
                 onLongPress={onLongPress}
+                accessibilityActions={[{ name: 'longpress', label: '메시지 메뉴 열기' }]}
+                onAccessibilityAction={(event) => {
+                  if (event.nativeEvent.actionName === 'longpress') {
+                    onLongPress();
+                  }
+                }}
                 {...press.handlers}
                 style={styles.shrink}
               >

@@ -9,7 +9,7 @@ import { MenuItem } from '@/components/dm/MessageBubble';
 import { ReportSheet } from '@/components/feed/ReportSheet';
 import { Button } from '@/components/ui/Button';
 import { ConfirmAction, ConfirmPanel } from '@/components/ui/ConfirmAction';
-import { useBlockUser } from '@/hooks/use-moderation';
+import { useBlocks, useBlockUser } from '@/hooks/use-moderation';
 import { useDeleteDmMessage } from '@/hooks/use-room-messages';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/error-message';
@@ -41,6 +41,10 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
   const mine = sender?.id === myId;
   const nickname = sender?.nickname ?? null;
   const direct = room.type === 'DIRECT';
+  const blocks = useBlocks();
+  // 이미 차단한 사람이면(단체방에서 펼친 메시지) 다시 차단을 묻지 않는다.
+  const canBlock =
+    !!sender && !!nickname && !(blocks.data ?? []).some((item) => item.userId === sender.id);
 
   async function blockSender() {
     if (!sender) {
@@ -50,7 +54,11 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
     if (done) {
       // 차단하면 서버가 대화 목록에서 1:1 방을 뺀다. 무효화는 useBlockUser가 한다.
       if (direct) {
-        router.back();
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace('/dm');
+        }
       } else {
         onClose();
       }
@@ -64,7 +72,7 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
         targetType="DM_MESSAGE"
         targetId={message.id}
         onClose={onClose}
-        onReceived={nickname ? () => setStep('block') : undefined}
+        onReceived={canBlock ? () => setStep('block') : undefined}
       />
     );
   }
@@ -113,7 +121,7 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
               onPress={() => setStep('report')}
             />
           </MenuItem>
-          {direct && nickname ? (
+          {direct && canBlock ? (
             <MenuItem index={1}>
               <ConfirmAction
                 label={`${nickname}님 차단`}

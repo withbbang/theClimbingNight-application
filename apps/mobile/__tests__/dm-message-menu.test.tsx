@@ -177,3 +177,46 @@ it('has no menu for deleted messages', async () => {
   await flush();
   expect(screen.queryByRole('button', { name: '신고' })).toBeNull();
 });
+
+it('opens the menu with the accessibility action', async () => {
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(7, { body: '접근성 글' })),
+    [AFTER(7)]: none,
+    '/blocks': ok([]),
+  });
+  await renderApp('/dm/1');
+
+  await fireEvent(
+    screen.getByRole('button', { name: /^클라이밍왕, 접근성 글/ }),
+    'accessibilityAction',
+    {
+      nativeEvent: { actionName: 'longpress' },
+    },
+  );
+  await flush();
+
+  expect(screen.getByRole('button', { name: '신고' })).toBeOnTheScreen();
+});
+
+it('does not ask to block an already blocked sender after reporting', async () => {
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(7, { body: '차단한 사람의 글' })),
+    [AFTER(7)]: none,
+    '/blocks': ok([blocked]),
+    'POST /reports': ok({ id: 1 }),
+  });
+  await renderApp('/dm/1');
+  await flush();
+  await press('차단한 사용자의 메시지 · 보기');
+  await longPress(/^클라이밍왕, 차단한 사람의 글/);
+  await press('신고');
+  await fireEvent.press(screen.getByRole('radio', { name: '스팸·광고' }));
+  await press('신고 보내기');
+
+  expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '계속' })).toBeNull();
+});

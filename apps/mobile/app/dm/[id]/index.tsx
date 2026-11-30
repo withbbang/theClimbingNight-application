@@ -125,6 +125,10 @@ function Messages({
     () => new Set(blocks.data?.map((block) => block.userId)),
     [blocks.data],
   );
+  const extraData = useMemo(
+    () => ({ openKey, unfolded, blockedIds }),
+    [openKey, unfolded, blockedIds],
+  );
   const nearBottom = useRef(true);
   const { markSeen } = chat;
 
@@ -179,7 +183,7 @@ function Messages({
       data={rows}
       keyExtractor={(row) => row.key}
       getItemType={(row) => (row.kind === 'message' ? (row.mine ? 'mine' : 'theirs') : row.kind)}
-      extraData={[openKey, unfolded, blockedIds]}
+      extraData={extraData}
       renderItem={({ item }) => {
         if (item.kind === 'day') {
           return <SystemLine key={item.key} text={item.label} tone="default" />;
