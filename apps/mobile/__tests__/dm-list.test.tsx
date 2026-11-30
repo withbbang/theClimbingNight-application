@@ -98,6 +98,18 @@ it('lists rooms with names, previews, times and badges', async () => {
   expect(screen.getByText('2')).toBeOnTheScreen();
 });
 
+it('does not hold the scroll position when a room moves to the top', async () => {
+  // given
+  await startAs('USER');
+  mockServer({ [ROOMS]: ok({ items: [room({}), group], nextCursor: null }) });
+
+  // when
+  await renderApp('/dm');
+
+  // then: FlashList는 기본으로 켜 두어 ScrollView에 minIndexForVisible을 넘긴다
+  expect(screen.getByLabelText('대화 목록').props.maintainVisibleContentPosition).toBeUndefined();
+});
+
 it('shows the empty notice and opens a new conversation', async () => {
   // given
   await startAs('USER');

@@ -25,6 +25,11 @@ interface PagedListProps<T> {
   /** FlashList로 그대로 넘긴다. 중간에 바꾸지 않는다. */
   onViewableItemsChanged?: FlashListProps<T>['onViewableItemsChanged'];
   viewabilityConfig?: FlashListProps<T>['viewabilityConfig'];
+  /**
+   * FlashList는 기본으로 켜 둔다(보던 줄을 붙잡아, 위에 줄이 끼면 그만큼 스크롤한다).
+   * 새 항목이 맨 위로 올라오는 목록은 `{ disabled: true }`로 꺼야 맨 위를 보던 사람에게 보인다.
+   */
+  maintainVisibleContentPosition?: FlashListProps<T>['maintainVisibleContentPosition'];
 }
 
 /** 끝에 닿으면 다음 페이지를 이어 받는 목록. */
@@ -39,6 +44,7 @@ export function PagedList<T>({
   canLoadMore = true,
   onViewableItemsChanged,
   viewabilityConfig,
+  maintainVisibleContentPosition,
 }: PagedListProps<T>) {
   const { space } = useTheme();
   const { fetchNextPage, isFetching } = query;
@@ -66,6 +72,7 @@ export function PagedList<T>({
             renderItem={({ item, index }) => renderItem(item, index)}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={viewabilityConfig}
+            maintainVisibleContentPosition={maintainVisibleContentPosition}
             onEndReached={() => {
               if (query.isFetchingNextPage) {
                 return;

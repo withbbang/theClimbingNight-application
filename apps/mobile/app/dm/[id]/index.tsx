@@ -1,5 +1,5 @@
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -20,6 +20,7 @@ import { FloatingIcon } from '@/components/ui/FloatingIcon';
 import { Notice } from '@/components/ui/Notice';
 import { QueryState } from '@/components/ui/QueryState';
 import { Screen } from '@/components/ui/Screen';
+import { useAfterKeyboardShow } from '@/hooks/use-after-keyboard-show';
 import { dmKeys, useDmRoom } from '@/hooks/use-dm';
 import { useDmPolling } from '@/hooks/use-dm-polling';
 import { usePressScale } from '@/hooks/use-press-scale';
@@ -148,14 +149,11 @@ function Messages({
   }, [sentKey]);
 
   // 맨 아래를 보던 중에 키보드가 올라오면 마지막 메시지가 가리지 않게 따라 내려간다.
-  useEffect(() => {
-    const subscription = Keyboard.addListener('keyboardDidShow', () => {
-      if (nearBottom.current) {
-        listRef.current?.scrollToEnd({ animated: true });
-      }
-    });
-    return () => subscription.remove();
-  }, []);
+  // iOS는 목록이 다 줄어든 뒤에 내려야 끝까지 간다(useAfterKeyboardShow 참고).
+  useAfterKeyboardShow(
+    () => nearBottom.current,
+    () => listRef.current?.scrollToEnd({ animated: true }),
+  );
 
   const onViewable = useMemo(
     () =>

@@ -22,6 +22,8 @@ import { useTheme } from '@/hooks/use-theme';
 
 const KEYS = [dmKeys.rooms, dmKeys.unreadCount];
 const NEW_CONVERSATION = '/dm/new';
+// 새 메시지가 온 방은 맨 위로 올라온다. 보던 줄을 붙잡으면 맨 위를 보던 중에 그 방이 화면 위로 숨는다.
+const KEEP_TOP = { disabled: true };
 
 function NewConversationButton() {
   const router = useRouter();
@@ -63,6 +65,7 @@ function RoomList() {
       query={query}
       label="대화 목록"
       keyOf={(room) => room.id}
+      maintainVisibleContentPosition={KEEP_TOP}
       renderItem={(room, index) => (
         <RoomRow
           key={room.id}

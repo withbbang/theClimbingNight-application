@@ -26,7 +26,15 @@ export default function HomeScreen() {
     <Screen bottomInset={false}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ gap: space(8), paddingBottom: space(6) }}
+        // 스크롤 뷰는 자기 테두리 밖을 잘라 낸다. 머리의 메시지 배지가 버튼 위·오른쪽으로 삐져나오므로
+        // 잘리는 테두리만 화면 여백 쪽으로 넓히고, 내용 자리는 같은 만큼의 안쪽 여백으로 그대로 둔다.
+        style={{ marginHorizontal: -space(6), marginTop: -space(2) }}
+        contentContainerStyle={{
+          gap: space(8),
+          paddingBottom: space(6),
+          paddingHorizontal: space(6),
+          paddingTop: space(2),
+        }}
         refreshControl={
           <PullToRefresh
             onRefresh={() =>
