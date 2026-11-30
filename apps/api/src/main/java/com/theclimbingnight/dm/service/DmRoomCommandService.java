@@ -150,10 +150,15 @@ public class DmRoomCommandService {
 	/** 단체방에 사람을 들어오게 한다. 이미 활성인 사람은 건너뛰고, 남는 사람이 없으면 아무것도 바꾸지 않는다. */
 	@Transactional
 	public DmRoomResponse invite(long me, long roomId, DmInviteRequest request) {
-		DmRoom room = access.lockRoomAsMember(roomId, me);
-		requireGroup(room);
 		LinkedHashSet<Long> targets = new LinkedHashSet<>(request.userIds());
 		targets.remove(me);
+		// 잠금 순서: 사용자 행(공유, id 오름차순) → 방. 탈퇴가 진행 중인 사람은 그 커밋을 기다렸다가 탈퇴 상태로 읽혀
+		// 거절되므로, 탈퇴한 사람이 활성 멤버로 남지 않는다.
+		Map<Long, User> found = targets.isEmpty() ? Map.of()
+				: users.findAllByIdForShare(new TreeSet<>(targets)).stream()
+						.collect(Collectors.toMap(User::getId, Function.identity()));
+		DmRoom room = access.lockRoomAsMember(roomId, me);
+		requireGroup(room);
 		List<DmRoomMember> all = members.findAllByRoomId(roomId);
 		Map<Long, DmRoomMember> byUser = all.stream()
 				.collect(Collectors.toMap(DmRoomMember::getUserId, Function.identity()));
@@ -162,9 +167,6 @@ public class DmRoomCommandService {
 		if (targets.isEmpty()) {
 			return responder.toResponse(room, all, mine);
 		}
-		// 탈퇴와 교차 잠금이 되지 않게 사용자 행은 잠그지 않고 읽는다(탈퇴가 이어서 방 → 멤버를 정리한다).
-		Map<Long, User> found = users.findAllById(targets).stream()
-				.collect(Collectors.toMap(User::getId, Function.identity()));
 		for (long id : targets) {
 			User target = found.get(id);
 			if (target == null || !target.isActive() || blocks.existsBetween(me, id)) {

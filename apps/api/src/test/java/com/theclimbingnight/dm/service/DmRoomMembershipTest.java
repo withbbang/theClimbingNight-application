@@ -74,7 +74,7 @@ class DmRoomMembershipTest {
 		lenient().when(access.lockRoomAsMember(anyLong(), anyLong())).thenReturn(group);
 		lenient().when(members.findAllByRoomId(ROOM_ID)).thenAnswer(inv -> rows);
 		lenient().when(members.save(any(DmRoomMember.class))).thenAnswer(inv -> inv.getArgument(0));
-		lenient().when(users.findAllById(anyCollection())).thenAnswer(inv -> {
+		lenient().when(users.findAllByIdForShare(anyCollection())).thenAnswer(inv -> {
 			List<User> result = new ArrayList<>();
 			Iterable<Long> ids = inv.getArgument(0);
 			ids.forEach(id -> result.add(user(id)));
@@ -128,11 +128,20 @@ class DmRoomMembershipTest {
 		// 탈퇴한 사람이 섞이면 전원 실패
 		User gone = user(4);
 		gone.withdraw(NOW);
-		given(users.findAllById(anyCollection())).willReturn(List.of(user(5), gone));
+		given(users.findAllByIdForShare(anyCollection())).willReturn(List.of(user(5), gone));
 		assertCode(() -> service.invite(1, ROOM_ID, new DmInviteRequest(List.of(5L, 4L))), ErrorCode.DM_CANNOT_INVITE);
 
 		verify(members, never()).save(any(DmRoomMember.class));
 		verify(writer, never()).append(any(), any());
+	}
+
+	@Test
+	void invite_share_locks_users_before_locking_room() {
+		service.invite(1, ROOM_ID, new DmInviteRequest(List.of(9L, 3L)));
+
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(users, access);
+		order.verify(users).findAllByIdForShare(java.util.Set.of(3L, 9L));
+		order.verify(access).lockRoomAsMember(ROOM_ID, 1);
 	}
 
 	@Test

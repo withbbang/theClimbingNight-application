@@ -22,6 +22,10 @@ public interface DmRoomMemberRepository extends JpaRepository<DmRoomMember, DmRo
 	/** 한 사용자의 여러 방 멤버 행. */
 	List<DmRoomMember> findAllByUserIdAndRoomIdIn(long userId, Collection<Long> roomIds);
 
+	/** 한 사용자가 활성 멤버인 방 id를 오름차순으로. */
+	@Query("select m.roomId from DmRoomMember m where m.userId = :u and m.leftAt is null order by m.roomId asc")
+	List<Long> findActiveRoomIdsByUserId(@Param("u") long userId);
+
 	/** 읽은 곳을 앞으로만 옮긴다(동시 요청에도 뒤로 가지 않는다). 옮겼으면 1, 아니면 0. */
 	@Modifying(flushAutomatically = true)
 	@Query("update DmRoomMember m set m.lastReadMessageId = :v where m.roomId = :r and m.userId = :u "
