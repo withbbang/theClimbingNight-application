@@ -7,3 +7,7 @@ export function notifySuccess() {
 export function notifyError() {
   void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
 }
+
+export function impactLight() {
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+}

@@ -46,6 +46,10 @@ interface MessageBubbleProps {
   onToggle: () => void;
   onRetry: () => void;
   onDiscard: () => void;
+  /** 꾹 눌렀을 때. 없으면 메뉴가 없는 말풍선이다. */
+  onLongPress?: () => void;
+  /** 말풍선 아래에 펼칠 메뉴. */
+  menu?: ReactNode;
 }
 
 function bubbleLabel(message: LocalMessage, unread: number) {
@@ -120,7 +124,7 @@ function useLightUp(lit: boolean, sending: boolean) {
 }
 
 /** 실패한 말풍선 아래에 펼쳐지는 메뉴 항목. 위에서부터 차례로 내려앉는다. */
-function MenuItem({ index, children }: { index: number; children: ReactNode }) {
+export function MenuItem({ index, children }: { index: number; children: ReactNode }) {
   const { motion } = useTheme();
   const reduced = useReducedMotion();
   return (
@@ -151,6 +155,8 @@ export function MessageBubble({
   onToggle,
   onRetry,
   onDiscard,
+  onLongPress,
+  menu,
 }: MessageBubbleProps) {
   const { colors, radius, space } = useTheme();
   const press = usePressScale();
@@ -196,37 +202,37 @@ export function MessageBubble({
   const bubble = (
     <Animated.View style={press.style}>
       <Animated.View style={bubbleStyle}>
-      <View
-        style={[
-          corners,
-          padding,
-          styles.bubble,
-          {
-            backgroundColor: glows ? colors.holdOff : colors.surface,
-            borderWidth: failed ? 1.5 : 0,
-            borderColor: colors.danger,
-          },
-        ]}
-      >
-        {content('default')}
-        {glows ? (
-          // 켜진 층. 같은 글을 onAccent로 겹쳐 두고 opacity만 올린다.
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              corners,
-              padding,
-              { backgroundColor: colors.accent },
-              litStyle,
-            ]}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            pointerEvents="none"
-          >
-            {content('onAccent')}
-          </Animated.View>
-        ) : null}
-      </View>
+        <View
+          style={[
+            corners,
+            padding,
+            styles.bubble,
+            {
+              backgroundColor: glows ? colors.holdOff : colors.surface,
+              borderWidth: failed ? 1.5 : 0,
+              borderColor: colors.danger,
+            },
+          ]}
+        >
+          {content('default')}
+          {glows ? (
+            // 켜진 층. 같은 글을 onAccent로 겹쳐 두고 opacity만 올린다.
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                corners,
+                padding,
+                { backgroundColor: colors.accent },
+                litStyle,
+              ]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              pointerEvents="none"
+            >
+              {content('onAccent')}
+            </Animated.View>
+          ) : null}
+        </View>
       </Animated.View>
     </Animated.View>
   );
@@ -291,6 +297,18 @@ export function MessageBubble({
               >
                 {bubble}
               </Pressable>
+            ) : onLongPress ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityHint="꾹 누르면 메뉴가 열려요"
+                accessibilityState={{ expanded: open }}
+                onLongPress={onLongPress}
+                {...press.handlers}
+                style={styles.shrink}
+              >
+                {bubble}
+              </Pressable>
             ) : (
               <View accessible accessibilityLabel={label} style={styles.shrink}>
                 {bubble}
@@ -298,6 +316,7 @@ export function MessageBubble({
             )}
           </View>
           {meta}
+          {!failed && open ? menu : null}
           {failed && open ? (
             <View style={[styles.menu, { gap: space(2), marginTop: space(2) }]}>
               <MenuItem index={0}>

@@ -3,15 +3,16 @@ import { AppState } from 'react-native';
 
 import { useFocusEffect } from 'expo-router';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { dmKeys, useDmRoom } from '@/hooks/use-dm';
 import { useRole } from '@/hooks/use-role';
 import { useSession } from '@/hooks/use-session';
+import { useSubmit } from '@/hooks/use-submit';
 import { newClientMessageId } from '@/lib/client-message-id';
 import { dmApi } from '@/lib/dm-api';
 import { canSendBody, mergeMessages, type LocalMessage } from '@/lib/dm-messages';
-import { notifyError } from '@/lib/haptics';
+import { notifyError, notifySuccess } from '@/lib/haptics';
 
 /** 새 메시지를 받는 임시 주기. 03에서 WebSocket 이벤트로 바뀐다. */
 export const DM_PULL_MS = 3_000;
@@ -36,6 +37,30 @@ function newestServerId(messages: LocalMessage[]) {
     }
   }
   return max;
+}
+
+/** 내 메시지를 모두에게 지운다. 성공하면 캐시의 그 메시지를 삭제 상태로 바꾼다. */
+export function useDeleteDmMessage(roomId: number) {
+  const client = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (messageId: number) => dmApi.remove(messageId).then(() => true),
+    onSuccess: (_, messageId) => {
+      notifySuccess();
+      client.setQueryData<RoomMessages>(dmKeys.messages(roomId), (prev) =>
+        prev
+          ? {
+              ...prev,
+              messages: prev.messages.map((message) =>
+                message.id === messageId ? { ...message, status: 'DELETED', body: null } : message,
+              ),
+            }
+          : prev,
+      );
+      void client.invalidateQueries({ queryKey: dmKeys.rooms });
+    },
+    onError: notifyError,
+  });
+  return { ...mutation, submit: useSubmit(mutation) };
 }
 
 /**

@@ -9,7 +9,9 @@ import { DotsThreeIcon } from 'phosphor-react-native/src/icons/DotsThree';
 import Animated from 'react-native-reanimated';
 
 import { RoleGate } from '@/components/auth/RoleGate';
+import { BlockedFold } from '@/components/dm/BlockedFold';
 import { MessageBubble } from '@/components/dm/MessageBubble';
+import { hasMessageMenu, MessageMenu } from '@/components/dm/MessageMenu';
 import { MessageInput } from '@/components/dm/MessageInput';
 import { SystemLine } from '@/components/dm/SystemLine';
 import { AppText } from '@/components/ui/AppText';
@@ -21,10 +23,12 @@ import { Screen } from '@/components/ui/Screen';
 import { dmKeys, useDmRoom } from '@/hooks/use-dm';
 import { useDmPolling } from '@/hooks/use-dm-polling';
 import { usePressScale } from '@/hooks/use-press-scale';
+import { useBlocks } from '@/hooks/use-moderation';
 import { useRoomMessages } from '@/hooks/use-room-messages';
 import { useSession } from '@/hooks/use-session';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api-error';
+import { impactLight } from '@/lib/haptics';
 import { roomTitle } from '@/lib/dm-messages';
 import { roomRows, type RoomRow } from '@/lib/dm-room-rows';
 import { errorMessage } from '@/lib/error-message';
@@ -114,6 +118,13 @@ function Messages({
   // 재활용으로 다시 그려질 때는 끝 상태에서 시작하도록 한 번 나온 줄을 기억한다.
   const [shown] = useState(() => new Set<string>(rows.map((row) => row.key)));
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // 단체방에서 차단한 사람의 접힌 메시지 중 펼친 것. 화면에만 둔다.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const blocks = useBlocks();
+  const blockedIds = useMemo(
+    () => new Set(blocks.data?.map((block) => block.userId)),
+    [blocks.data],
+  );
   const nearBottom = useRef(true);
   const { markSeen } = chat;
 
@@ -168,7 +179,7 @@ function Messages({
       data={rows}
       keyExtractor={(row) => row.key}
       getItemType={(row) => (row.kind === 'message' ? (row.mine ? 'mine' : 'theirs') : row.kind)}
-      extraData={openKey}
+      extraData={[openKey, unfolded, blockedIds]}
       renderItem={({ item }) => {
         if (item.kind === 'day') {
           return <SystemLine key={item.key} text={item.label} tone="default" />;
@@ -178,7 +189,8 @@ function Messages({
         }
         const { message } = item;
         const clientMessageId = message.clientMessageId ?? '';
-        return (
+        const menuable = hasMessageMenu(message) && (!item.mine || message.sender !== null);
+        const bubble = (
           <MessageBubble
             key={item.key}
             message={message}
@@ -198,7 +210,41 @@ function Messages({
               setOpenKey(null);
               chat.discard(clientMessageId);
             }}
+            onLongPress={
+              menuable
+                ? () => {
+                    impactLight();
+                    setOpenKey(item.key);
+                  }
+                : undefined
+            }
+            menu={
+              openKey === item.key ? (
+                <MessageMenu
+                  message={message}
+                  room={room}
+                  myId={myId}
+                  onClose={() => setOpenKey(null)}
+                />
+              ) : null
+            }
           />
+        );
+        const folded =
+          room.type === 'GROUP' &&
+          !item.mine &&
+          message.sender !== null &&
+          blockedIds.has(message.sender.id);
+        return folded ? (
+          <BlockedFold
+            key={item.key}
+            open={unfolded.has(item.key)}
+            onOpen={() => setUnfolded((set) => new Set(set).add(item.key))}
+          >
+            {bubble}
+          </BlockedFold>
+        ) : (
+          bubble
         );
       }}
       maintainVisibleContentPosition={{

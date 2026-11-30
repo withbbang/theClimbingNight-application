@@ -33,9 +33,11 @@ interface ReportSheetProps {
   targetType: ReportTargetType;
   targetId: number;
   onClose: () => void;
+  /** 접수 뒤 이어갈 일이 있으면 접수 화면의 버튼이 닫기 대신 이것을 부른다. */
+  onReceived?: () => void;
 }
 
-function Received({ onClose }: { onClose: () => void }) {
+function Received({ onClose, onNext }: { onClose: () => void; onNext?: () => void }) {
   const { colors, motion, space } = useTheme();
   const reduced = useReducedMotion();
   return (
@@ -56,13 +58,13 @@ function Received({ onClose }: { onClose: () => void }) {
           신고를 접수했어요. 운영진이 확인할게요.
         </AppText>
       </Animated.View>
-      <Button label="닫기" variant="text" onPress={onClose} />
+      <Button label={onNext ? '계속' : '닫기'} variant="text" onPress={onNext ?? onClose} />
     </View>
   );
 }
 
 /** 신고 사유를 고르고 보낸다. 이미 신고했거나 이미 내려간 글이어도 접수로 끝낸다. */
-export function ReportSheet({ targetType, targetId, onClose }: ReportSheetProps) {
+export function ReportSheet({ targetType, targetId, onClose, onReceived }: ReportSheetProps) {
   const { motion, space } = useTheme();
   const reduced = useReducedMotion();
   const report = useReport();
@@ -94,7 +96,7 @@ export function ReportSheet({ targetType, targetId, onClose }: ReportSheetProps)
   }
 
   if (done) {
-    return <Received onClose={onClose} />;
+    return <Received onClose={onClose} onNext={onReceived} />;
   }
   return (
     <View style={{ gap: space(3) }}>
