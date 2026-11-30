@@ -7,6 +7,11 @@ import com.theclimbingnight.comment.service.CommentCounter;
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.common.PageResponse;
+import com.theclimbingnight.dm.entity.DmMessage;
+import com.theclimbingnight.dm.entity.DmMessageStatus;
+import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.service.DmReportContext;
+import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.feed.dto.PostAuthorResponse;
 import com.theclimbingnight.feed.dto.PostResponse;
 import com.theclimbingnight.feed.entity.Post;
@@ -21,6 +26,7 @@ import com.theclimbingnight.media.job.MediaJobRepository;
 import com.theclimbingnight.media.job.MediaJobScheduler;
 import com.theclimbingnight.media.storage.MediaStorage;
 import com.theclimbingnight.moderation.dto.ReportCommentResponse;
+import com.theclimbingnight.moderation.dto.ReportDmMessageResponse;
 import com.theclimbingnight.moderation.dto.ReportTargetActionRequest.Action;
 import com.theclimbingnight.moderation.dto.ReportTargetResponse;
 import com.theclimbingnight.moderation.entity.Report;
@@ -51,6 +57,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -81,10 +88,14 @@ public class ModerationService {
 	private final UserAvatars avatars;
 	private final ProfileImageRepository profileImages;
 	private final Clock clock;
+	private final DmMessageRepository dmMessages;
+	private final DmReportContext dmContext;
+	private final ApplicationEventPublisher events;
 
 	public ModerationService(ReportRepository reports, PostRepository posts, CommentRepository comments,
 			CommentCounter counter, PostMediaRepository mediaRepository, UserRepository users, MediaJobRepository jobs, MediaJobScheduler scheduler, MediaStorage storage,
-			PostResponseMapper mapper, MediaUrls urls, UserAvatars avatars, ProfileImageRepository profileImages, Clock clock) {
+			PostResponseMapper mapper, MediaUrls urls, UserAvatars avatars, ProfileImageRepository profileImages, Clock clock,
+			DmMessageRepository dmMessages, DmReportContext dmContext, ApplicationEventPublisher events) {
 		this.reports = reports;
 		this.posts = posts;
 		this.comments = comments;
@@ -99,6 +110,9 @@ public class ModerationService {
 		this.avatars = avatars;
 		this.profileImages = profileImages;
 		this.clock = clock;
+		this.dmMessages = dmMessages;
+		this.dmContext = dmContext;
+		this.events = events;
 	}
 
 	/** 열린 신고가 있는 대상만, 최근 신고순. 차단 관계와 무관하다. */
@@ -107,10 +121,16 @@ public class ModerationService {
 		List<Long> postIds = idsOf(summaries, ReportTargetType.POST);
 		List<Long> commentIds = idsOf(summaries, ReportTargetType.COMMENT);
 		List<Long> userIds = idsOf(summaries, ReportTargetType.USER);
+		List<Long> dmIds = idsOf(summaries, ReportTargetType.DM_MESSAGE);
 		Map<ReportTargetType, Map<Long, List<Report>>> open = new EnumMap<>(ReportTargetType.class);
 		open.put(ReportTargetType.POST, openReports(ReportTargetType.POST, postIds));
 		open.put(ReportTargetType.COMMENT, openReports(ReportTargetType.COMMENT, commentIds));
 		open.put(ReportTargetType.USER, openReports(ReportTargetType.USER, userIds));
+		open.put(ReportTargetType.DM_MESSAGE, openReports(ReportTargetType.DM_MESSAGE, dmIds));
+		Map<Long, DmMessage> dmById = dmIds.isEmpty() ? Map.of()
+				: dmMessages.findAllById(dmIds).stream().collect(Collectors.toMap(DmMessage::getId, Function.identity()));
+		dmContext.preloadRooms(dmById.values());
+		Map<Long, Long> firstReporters = firstReporters(dmIds);
 		Map<Long, Comment> commentById = commentIds.isEmpty() ? Map.of()
 				: comments.findAllById(commentIds).stream().collect(Collectors.toMap(Comment::getId, Function.identity()));
 		// 댓글 대상은 원 게시물도 함께 보여 준다.
@@ -137,6 +157,8 @@ public class ModerationService {
 				case COMMENT -> commentTarget(s, targetReports, commentById.get(s.targetId()), postById,
 						mediaByPost, userById, images);
 				case USER -> userTarget(s, targetReports, userById.get(s.targetId()), images);
+				case DM_MESSAGE -> dmTarget(s, targetReports, dmById.get(s.targetId()),
+						firstReporters.get(s.targetId()));
 			};
 		});
 	}
@@ -149,9 +171,13 @@ public class ModerationService {
 			throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
 		}
 		boolean comment = targetType == ReportTargetType.COMMENT;
+		boolean dm = targetType == ReportTargetType.DM_MESSAGE;
 		switch (action) {
 			case HIDE -> {
-				if (comment) {
+				if (dm) {
+					hideDmMessage(targetId);
+				}
+				else if (comment) {
 					hideComment(targetId);
 				}
 				else {
@@ -160,7 +186,10 @@ public class ModerationService {
 				close(targetType, targetId, ReportStatus.ACTIONED, adminId);
 			}
 			case RESTORE -> {
-				if (comment) {
+				if (dm) {
+					restoreDmMessage(targetId);
+				}
+				else if (comment) {
 					restoreComment(targetId);
 				}
 				else {
@@ -174,6 +203,9 @@ public class ModerationService {
 				}
 				else if (comment) {
 					releaseAutoHiddenComment(targetId);
+				}
+				else if (dm) {
+					releaseAutoHiddenDmMessage(targetId);
 				}
 				close(targetType, targetId, ReportStatus.DISMISSED, adminId);
 			}
@@ -194,6 +226,50 @@ public class ModerationService {
 				close(targetType, targetId, ReportStatus.ACTIONED, adminId);
 			}
 		}
+	}
+
+	/** 메시지 행만 잠근다. 지운 메시지도 숨길 수 있다(본문은 지운 뒤에도 남아 있다). */
+	private void hideDmMessage(long messageId) {
+		DmMessage message = dmMessages.findByIdForUpdate(messageId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+		if (message.getStatus() != DmMessageStatus.HIDDEN) {
+			message.hide(false);
+			publishUpdated(message);
+		}
+	}
+
+	/** 숨긴 메시지만 되살린다. 숨기지 않은 메시지면 신고만 기각된다. */
+	private void restoreDmMessage(long messageId) {
+		DmMessage message = dmMessages.findByIdForUpdate(messageId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+		if (message.getStatus() != DmMessageStatus.VISIBLE) {
+			message.restore();
+			publishUpdated(message);
+		}
+	}
+
+	/** 기각하면 자동 숨김(HIDDEN_PENDING) 메시지는 되살린다. 확정 숨김은 그대로고, 없는 메시지여도 404로 막지 않는다. */
+	private void releaseAutoHiddenDmMessage(long messageId) {
+		dmMessages.findByIdForUpdate(messageId).filter(m -> m.getStatus() == DmMessageStatus.HIDDEN_PENDING)
+				.ifPresent(m -> {
+					m.restore();
+					publishUpdated(m);
+				});
+	}
+
+	private void publishUpdated(DmMessage message) {
+		events.publishEvent(new DmMessageUpdatedEvent(message.getRoomId(), message.getId()));
+	}
+
+	/** 대상마다 가장 이른 신고(created_at, id)를 한 신고자. 신고가 닫힌 뒤에도 같은 사람이 첫 신고자다. */
+	private Map<Long, Long> firstReporters(List<Long> dmIds) {
+		Map<Long, Long> result = new java.util.HashMap<>();
+		if (dmIds.isEmpty()) {
+			return result;
+		}
+		reports.findAllByTargetTypeAndTargetIdInOrderByCreatedAtAscIdAsc(ReportTargetType.DM_MESSAGE, dmIds)
+				.forEach(r -> result.putIfAbsent(r.getTargetId(), r.getReporterId()));
+		return result;
 	}
 
 	/** 탈퇴했거나 없는 사용자면 비어 있다. 신고는 그래도 닫는다. 사용자 행을 먼저 잠근다(탈퇴와 같은 순서). */
@@ -311,7 +387,7 @@ public class ModerationService {
 			Map<Long, List<PostMedia>> mediaByPost, Map<Long, User> userById,
 			Map<Long, ProfileImageUrls> images, boolean cleanupFailed) {
 		if (post == null || post.getDeletedAt() != null) {
-			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, cleanupFailed);
+			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, cleanupFailed, null);
 		}
 		List<PostMedia> media = mediaByPost.getOrDefault(post.getId(), List.of());
 		User author = userById.get(post.getAuthorId());
@@ -322,7 +398,7 @@ public class ModerationService {
 				.map(this::reviewUrl)
 				.flatMap(Optional::stream)
 				.toList() : List.of();
-		return response(s, targetReports, post.getStatus().name(), body, quarantineUrls, null, null, null, null, cleanupFailed);
+		return response(s, targetReports, post.getStatus().name(), body, quarantineUrls, null, null, null, null, cleanupFailed, null);
 	}
 
 	/**
@@ -346,7 +422,7 @@ public class ModerationService {
 			Map<Long, ProfileImageUrls> images) {
 		Post post = comment == null ? null : postById.get(comment.getPostId());
 		if (comment == null || comment.getDeletedAt() != null || post == null || post.getDeletedAt() != null) {
-			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, false);
+			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, false, null);
 		}
 		User postAuthor = userById.get(post.getAuthorId());
 		PostResponse body = mapper.toResponse(post, postAuthor == null ? null : postAuthor.getNickname(),
@@ -356,21 +432,32 @@ public class ModerationService {
 				new PostAuthorResponse(comment.getAuthorId(), commentAuthor == null ? null : commentAuthor.getNickname(),
 						UserAvatars.smallUrl(images, comment.getAuthorId())),
 				comment.getBody());
-		return response(s, targetReports, comment.getStatus().name(), body, List.of(), shown, null, null, null, false);
+		return response(s, targetReports, comment.getStatus().name(), body, List.of(), shown, null, null, null, false, null);
 	}
 
 	private ReportTargetResponse userTarget(ReportTargetSummary s, List<Report> targetReports, User user,
 			Map<Long, ProfileImageUrls> images) {
 		if (user == null) {
-			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, false);
+			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, false, null);
 		}
 		return response(s, targetReports, user.getStatus().name(), null, List.of(), null, user.getNickname(),
-				UserAvatars.smallUrl(images, user.getId()), user.getBio(), false);
+				UserAvatars.smallUrl(images, user.getId()), user.getBio(), false, null);
+	}
+
+	private ReportTargetResponse dmTarget(ReportTargetSummary s, List<Report> targetReports, DmMessage message,
+			Long firstReporterId) {
+		if (message == null || firstReporterId == null) {
+			return response(s, targetReports, DELETED, null, List.of(), null, null, null, null, false, null);
+		}
+		String status = message.isDeleted() ? DELETED : message.getStatus().name();
+		return response(s, targetReports, status, null, List.of(), null, null, null, null, false,
+				dmContext.of(message, firstReporterId));
 	}
 
 	private static ReportTargetResponse response(ReportTargetSummary s, List<Report> targetReports,
 			String targetStatus, PostResponse post, List<String> quarantineUrls, ReportCommentResponse comment,
-			String userNickname, String userProfileImageUrl, String userBio, boolean cleanupFailed) {
+			String userNickname, String userProfileImageUrl, String userBio, boolean cleanupFailed,
+			ReportDmMessageResponse dmMessage) {
 		Map<ReportReason, Integer> counts = new EnumMap<>(ReportReason.class);
 		targetReports.forEach(r -> counts.merge(r.getReason(), 1, Integer::sum));
 		Map<String, Integer> reasons = new LinkedHashMap<>();
@@ -379,7 +466,7 @@ public class ModerationService {
 				.map(Report::getDetail).filter(Objects::nonNull).toList();
 		return new ReportTargetResponse(s.targetType().name(), s.targetId(), targetStatus,
 				s.reportCount().intValue(), reasons, details, s.lastReportedAt().atOffset(ZoneOffset.UTC), post,
-				quarantineUrls, comment, userNickname, userProfileImageUrl, userBio, cleanupFailed);
+				quarantineUrls, comment, userNickname, userProfileImageUrl, userBio, cleanupFailed, dmMessage);
 	}
 
 	private Map<Long, List<Report>> openReports(ReportTargetType type, List<Long> ids) {

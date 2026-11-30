@@ -6,6 +6,12 @@ import com.theclimbingnight.comment.service.CommentCounter;
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ConstraintViolations;
 import com.theclimbingnight.common.ErrorCode;
+import com.theclimbingnight.dm.entity.DmMessage;
+import com.theclimbingnight.dm.entity.DmMessageStatus;
+import com.theclimbingnight.dm.entity.DmMessageType;
+import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
+import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostStatus;
 import com.theclimbingnight.feed.repository.PostRepository;
@@ -50,9 +56,12 @@ public class ReportService {
 	private final UserBlockRepository blocks;
 	private final MediaJobScheduler scheduler;
 	private final ApplicationEventPublisher events;
+	private final DmMessageRepository dmMessages;
+	private final DmRoomMemberRepository dmMembers;
 
 	public ReportService(ReportRepository reports, PostRepository posts, CommentRepository comments,
-			CommentCounter counter, UserRepository users, UserBlockRepository blocks, MediaJobScheduler scheduler, ApplicationEventPublisher events) {
+			CommentCounter counter, UserRepository users, UserBlockRepository blocks, MediaJobScheduler scheduler, ApplicationEventPublisher events,
+			DmMessageRepository dmMessages, DmRoomMemberRepository dmMembers) {
 		this.reports = reports;
 		this.posts = posts;
 		this.comments = comments;
@@ -61,6 +70,8 @@ public class ReportService {
 		this.blocks = blocks;
 		this.scheduler = scheduler;
 		this.events = events;
+		this.dmMessages = dmMessages;
+		this.dmMembers = dmMembers;
 	}
 
 	@Transactional
@@ -69,6 +80,7 @@ public class ReportService {
 			case POST -> submitPost(reporterId, request);
 			case COMMENT -> submitComment(reporterId, request);
 			case USER -> submitUser(reporterId, request);
+			case DM_MESSAGE -> submitDmMessage(reporterId, request);
 		}
 	}
 
@@ -123,6 +135,28 @@ public class ReportService {
 		}
 		users.findByIdForUpdate(request.targetId()).filter(User::isActive).orElseThrow(ReportService::notFound);
 		save(reporterId, request);
+	}
+
+	/**
+	 * 메시지 행만 잠근다(방·멤버 행은 잠그지 않는다). 신고자는 방의 활성 멤버이고 그 메시지가 보이는 범위(visibleFrom 초과)여야 하며,
+	 * 아니면 존재를 숨기려고 404다. 차단 관계는 보지 않는다(차단한 사람의 메시지도 신고할 수 있다).
+	 */
+	private void submitDmMessage(long reporterId, ReportCreateRequest request) {
+		DmMessage message = dmMessages.findByIdForUpdate(request.targetId())
+				.filter(m -> m.getType() != DmMessageType.SYSTEM && !m.isDeleted()
+						&& m.getStatus() == DmMessageStatus.VISIBLE)
+				.orElseThrow(ReportService::notFound);
+		dmMembers.findByRoomIdAndUserId(message.getRoomId(), reporterId)
+				.filter(m -> m.isActive() && message.getId() > m.getVisibleFromMessageId())
+				.orElseThrow(ReportService::notFound);
+		if (message.getSenderId() != null && message.getSenderId() == reporterId) {
+			throw new BusinessException(ErrorCode.REPORT_SELF);
+		}
+		long openReports = save(reporterId, request);
+		if (request.reason() == ReportReason.PORTRAIT_PRIVACY || openReports >= AUTO_HIDE_REPORTERS) {
+			message.hide(true);
+			events.publishEvent(new DmMessageUpdatedEvent(message.getRoomId(), message.getId()));
+		}
 	}
 
 	/**

@@ -41,4 +41,16 @@ public interface DmMessageRepository extends JpaRepository<DmMessage, Long> {
 			+ "AND sender_id NOT IN (:blockedSenderIds) LIMIT 100) t", nativeQuery = true)
 	int countUnread(@Param("roomId") long roomId, @Param("afterId") long afterId, @Param("viewerId") long viewerId,
 			@Param("blockedSenderIds") Collection<Long> blockedSenderIds);
+
+	/** 운영진 맥락의 앞쪽(최신 → 오래된 순). 신고자가 볼 수 있던 범위(visibleFrom 초과)만. */
+	@Query("select m from DmMessage m where m.roomId = :roomId and m.id > :visibleFrom and m.id < :messageId "
+			+ "order by m.id desc")
+	List<DmMessage> findContextBefore(@Param("roomId") long roomId, @Param("visibleFrom") long visibleFrom,
+			@Param("messageId") long messageId, Pageable pageable);
+
+	/** 운영진 맥락의 뒤쪽(오래된 → 최신 순). maxId는 포함 경계라 나간 신고자는 leftMessageId, 아니면 Long.MAX_VALUE를 준다. */
+	@Query("select m from DmMessage m where m.roomId = :roomId and m.id > :messageId and m.id > :visibleFrom "
+			+ "and m.id <= :maxId order by m.id asc")
+	List<DmMessage> findContextAfter(@Param("roomId") long roomId, @Param("visibleFrom") long visibleFrom,
+			@Param("messageId") long messageId, @Param("maxId") long maxId, Pageable pageable);
 }

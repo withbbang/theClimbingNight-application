@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -21,6 +22,9 @@ import com.theclimbingnight.comment.service.CommentCounter;
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.common.PageResponse;
+import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
+import com.theclimbingnight.dm.service.DmReportContext;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
 import com.theclimbingnight.feed.entity.PostStatus;
@@ -95,7 +99,9 @@ class ModerationServiceTest {
 		MediaUrls urls = new MediaUrls(new MediaProperties(true, "a", "k", "s", "in", "pub", "https://m.example", null));
 		MediaJobScheduler scheduler = new MediaJobScheduler(jobs, mediaRepository, clock);
 		service = new ModerationService(reports, posts, comments, counter, mediaRepository, users, jobs, scheduler, storage,
-				new PostResponseMapper(urls), urls, avatars, profileImages, clock);
+				new PostResponseMapper(urls), urls, avatars, profileImages, clock,
+				mock(DmMessageRepository.class), mock(DmReportContext.class),
+				mock(org.springframework.context.ApplicationEventPublisher.class));
 	}
 
 	private Post givenPost(PostStatus status) {

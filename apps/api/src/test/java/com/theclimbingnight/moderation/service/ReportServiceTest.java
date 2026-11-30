@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,9 @@ import com.theclimbingnight.comment.service.CommentCounter;
 import com.theclimbingnight.comment.entity.CommentStatus;
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
+import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
+import com.theclimbingnight.dm.service.DmReportContext;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostStatus;
 import com.theclimbingnight.feed.repository.PostRepository;
@@ -61,7 +65,8 @@ class ReportServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new ReportService(reports, posts, comments, counter, users, blocks, scheduler, events);
+		service = new ReportService(reports, posts, comments, counter, users, blocks, scheduler, events,
+				mock(DmMessageRepository.class), mock(DmRoomMemberRepository.class));
 	}
 
 	private Post givenPost(PostStatus status) {

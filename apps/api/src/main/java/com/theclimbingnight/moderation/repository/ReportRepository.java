@@ -20,6 +20,10 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 	List<Report> findAllByStatusAndTargetTypeAndTargetIdIn(ReportStatus status, ReportTargetType targetType,
 			Collection<Long> targetIds);
 
+	/** 대상들의 신고를 오래된 순으로. 대상마다 첫 줄이 첫 신고자다. */
+	List<Report> findAllByTargetTypeAndTargetIdInOrderByCreatedAtAscIdAsc(ReportTargetType targetType,
+			Collection<Long> targetIds);
+
 	/** 열린 신고가 있는 대상을 마지막 신고가 최근인 순으로 준다. 개수는 대상마다 가장 최근 열린 신고 한 줄로 센다. */
 	@Query(value = """
 			select new com.theclimbingnight.moderation.repository.ReportTargetSummary(

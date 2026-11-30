@@ -1,5 +1,5 @@
 package com.theclimbingnight.moderation.entity;
 
 public enum ReportTargetType {
-	POST, COMMENT, USER
+	POST, COMMENT, USER, DM_MESSAGE
 }

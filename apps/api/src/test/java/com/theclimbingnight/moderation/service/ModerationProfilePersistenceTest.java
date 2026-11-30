@@ -5,6 +5,9 @@ import static org.mockito.Mockito.mock;
 
 import com.theclimbingnight.comment.repository.CommentRepository;
 import com.theclimbingnight.comment.service.CommentCounter;
+import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
+import com.theclimbingnight.dm.service.DmReportContext;
 import com.theclimbingnight.feed.repository.PostMediaRepository;
 import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.feed.service.PostResponseMapper;
@@ -71,7 +74,8 @@ class ModerationProfilePersistenceTest {
 		service = new ModerationService(reports, mock(PostRepository.class), mock(CommentRepository.class),
 				mock(CommentCounter.class), mock(PostMediaRepository.class), users, jobs, scheduler,
 				mock(MediaStorage.class), mock(PostResponseMapper.class), mock(MediaUrls.class), mock(UserAvatars.class),
-				images, clock);
+				images, clock, mock(DmMessageRepository.class), mock(DmReportContext.class),
+				mock(org.springframework.context.ApplicationEventPublisher.class));
 	}
 
 	@AfterEach

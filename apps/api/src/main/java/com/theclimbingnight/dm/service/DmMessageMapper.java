@@ -1,5 +1,6 @@
 package com.theclimbingnight.dm.service;
 
+import com.theclimbingnight.dm.dto.DmAdminMessageResponse;
 import com.theclimbingnight.dm.dto.DmMessageResponse;
 import com.theclimbingnight.dm.dto.DmSenderResponse;
 import com.theclimbingnight.dm.dto.DmSystemResponse;
@@ -31,7 +32,10 @@ public class DmMessageMapper {
 		this.avatars = avatars;
 	}
 
-	public List<DmMessageResponse> toResponses(List<DmMessage> messages, long viewerId) {
+	private record Lookup(Map<Long, User> byId, Map<Long, ProfileImageUrls> images) {
+	}
+
+	private Lookup lookup(List<DmMessage> messages) {
 		Set<Long> ids = new LinkedHashSet<>();
 		for (DmMessage m : messages) {
 			if (m.getSenderId() != null) {
@@ -49,8 +53,31 @@ public class DmMessageMapper {
 		}
 		Map<Long, User> byId = users.findAllById(ids).stream()
 				.collect(Collectors.toMap(User::getId, Function.identity()));
-		Map<Long, ProfileImageUrls> images = avatars.of(ids);
-		return messages.stream().map(m -> toResponse(m, viewerId, byId, images)).toList();
+		return new Lookup(byId, avatars.of(ids));
+	}
+
+	public List<DmMessageResponse> toResponses(List<DmMessage> messages, long viewerId) {
+		Lookup lookup = lookup(messages);
+		return messages.stream().map(m -> toResponse(m, viewerId, lookup.byId(), lookup.images())).toList();
+	}
+
+	/** 운영진용. 지운 메시지와 숨긴 메시지도 본문을 그대로 준다. */
+	public List<DmAdminMessageResponse> toAdminResponses(List<DmMessage> messages) {
+		Lookup lookup = lookup(messages);
+		return messages.stream().map(m -> new DmAdminMessageResponse(m.getId(), m.getType().name(),
+				m.getSenderId() == null ? null : sender(m.getSenderId(), lookup.byId(), lookup.images()), m.getBody(),
+				system(m.getSystemPayload(), lookup.byId(), lookup.images()), m.getStatus().name(), m.isDeleted(),
+				m.getCreatedAt().atOffset(ZoneOffset.UTC))).toList();
+	}
+
+	private static DmSystemResponse system(DmSystemPayload payload, Map<Long, User> byId,
+			Map<Long, ProfileImageUrls> images) {
+		return payload == null ? null
+				: new DmSystemResponse(payload.kind().name(),
+						payload.actorId() == null ? null : sender(payload.actorId(), byId, images),
+						payload.targetIds() == null ? List.of()
+								: payload.targetIds().stream().map(id -> sender(id, byId, images)).toList(),
+						payload.title());
 	}
 
 	private DmMessageResponse toResponse(DmMessage m, long viewerId, Map<Long, User> byId,
@@ -60,12 +87,7 @@ public class DmMessageMapper {
 		boolean showBody = !deleted && m.getStatus() == DmMessageStatus.VISIBLE;
 		boolean mine = m.getSenderId() != null && m.getSenderId() == viewerId;
 		DmSystemPayload payload = m.getSystemPayload();
-		DmSystemResponse system = payload == null ? null
-				: new DmSystemResponse(payload.kind().name(),
-						payload.actorId() == null ? null : sender(payload.actorId(), byId, images),
-						payload.targetIds() == null ? List.of()
-								: payload.targetIds().stream().map(id -> sender(id, byId, images)).toList(),
-						payload.title());
+		DmSystemResponse system = system(payload, byId, images);
 		return new DmMessageResponse(m.getId(), m.getRoomId(), m.getType().name(),
 				m.getSenderId() == null ? null : sender(m.getSenderId(), byId, images),
 				showBody ? m.getBody() : null, system, status, mine ? m.getClientMessageId() : null,
