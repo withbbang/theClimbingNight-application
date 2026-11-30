@@ -3,7 +3,6 @@ package com.theclimbingnight.dm.service;
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.dm.dto.DmGroupCreateRequest;
-import com.theclimbingnight.dm.dto.DmMemberResponse;
 import com.theclimbingnight.dm.dto.DmRoomResponse;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmRoom;
@@ -12,10 +11,8 @@ import com.theclimbingnight.dm.entity.DmSystemKind;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
 import com.theclimbingnight.moderation.repository.UserBlockRepository;
-import com.theclimbingnight.profile.dto.ProfileImageUrls;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
-import com.theclimbingnight.user.service.UserAvatars;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -42,17 +39,17 @@ public class DmRoomCommandService {
 	private final DmRoomRepository rooms;
 	private final DmRoomMemberRepository members;
 	private final DmMessageWriter writer;
-	private final UserAvatars avatars;
+	private final DmRoomResponder responder;
 	private final Clock clock;
 
 	public DmRoomCommandService(UserRepository users, UserBlockRepository blocks, DmRoomRepository rooms,
-			DmRoomMemberRepository members, DmMessageWriter writer, UserAvatars avatars, Clock clock) {
+			DmRoomMemberRepository members, DmMessageWriter writer, DmRoomResponder responder, Clock clock) {
 		this.users = users;
 		this.blocks = blocks;
 		this.rooms = rooms;
 		this.members = members;
 		this.writer = writer;
-		this.avatars = avatars;
+		this.responder = responder;
 		this.clock = clock;
 	}
 
@@ -132,26 +129,10 @@ public class DmRoomCommandService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 		writer.append(locked,
 				DmMessage.system(locked.getId(), DmSystemKind.CREATED, me, List.copyOf(invitees), null));
-		return toResponse(locked, created, mineMember);
+		return responder.toResponse(locked, created, mineMember);
 	}
 
 	private DmRoomResponse respond(DmRoom room, DmRoomMember mine) {
-		return toResponse(room, members.findAllByRoomId(room.getId()), mine);
-	}
-
-	private DmRoomResponse toResponse(DmRoom room, List<DmRoomMember> all, DmRoomMember mine) {
-		List<DmRoomMember> active = all.stream().filter(DmRoomMember::isActive).toList();
-		List<Long> ids = active.stream().map(DmRoomMember::getUserId).toList();
-		Map<Long, User> byId = users.findAllById(ids).stream()
-				.collect(Collectors.toMap(User::getId, Function.identity()));
-		Map<Long, ProfileImageUrls> images = avatars.of(ids);
-		List<DmMemberResponse> memberResponses = active.stream().map(m -> {
-			User user = byId.get(m.getUserId());
-			boolean present = user != null && user.isActive();
-			return new DmMemberResponse(m.getUserId(), present ? user.getNickname() : null,
-					present ? UserAvatars.smallUrl(images, m.getUserId()) : null, m.getLastReadMessageId());
-		}).toList();
-		return new DmRoomResponse(room.getId(), room.getType().name(), room.getTitle(), memberResponses,
-				mine.isMuted(), mine.getLastReadMessageId());
+		return responder.toResponse(room, members.findAllByRoomId(room.getId()), mine);
 	}
 }

@@ -3,7 +3,10 @@ package com.theclimbingnight.dm.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,7 +19,11 @@ import com.theclimbingnight.common.config.ClockConfig;
 import com.theclimbingnight.common.config.WebConfig;
 import com.theclimbingnight.dm.dto.DmGroupCreateRequest;
 import com.theclimbingnight.dm.dto.DmRoomResponse;
+import com.theclimbingnight.dm.service.DmReadService;
 import com.theclimbingnight.dm.service.DmRoomCommandService;
+import com.theclimbingnight.dm.service.DmRoomQueryService;
+import com.theclimbingnight.dm.dto.DmUnreadCountResponse;
+import com.theclimbingnight.common.CursorResponse;
 import com.theclimbingnight.user.entity.Role;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
@@ -43,6 +50,8 @@ class DmRoomControllerTest {
 
 	@MockitoBean UserRepository userRepository;
 	@MockitoBean DmRoomCommandService commandService;
+	@MockitoBean DmRoomQueryService queryService;
+	@MockitoBean DmReadService readService;
 
 	private String bearer(long id) {
 		User user = User.create("climber");
@@ -86,5 +95,27 @@ class DmRoomControllerTest {
 				.content("{\"userId\":2}")).andExpect(status().isUnauthorized());
 		mockMvc.perform(post("/api/v1/dm/rooms").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"memberIds\":[2,3]}")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void list_get_read_and_unread() throws Exception {
+		String bearer = bearer(1L);
+		given(queryService.list(1L, null, 20)).willReturn(new CursorResponse<>(List.of(), null));
+		given(queryService.get(1L, 7L)).willReturn(room());
+		given(queryService.unreadCount(1L)).willReturn(new DmUnreadCountResponse(5));
+
+		mockMvc.perform(get("/api/v1/dm/rooms").header("Authorization", bearer)).andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/dm/rooms?size=51").header("Authorization", bearer))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(get("/api/v1/dm/rooms/7").header("Authorization", bearer))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data.id").value(7));
+		mockMvc.perform(get("/api/v1/dm/unread-count").header("Authorization", bearer))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data.count").value(5));
+		mockMvc.perform(put("/api/v1/dm/rooms/7/read").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"lastReadMessageId\":30}"))
+				.andExpect(status().isNoContent());
+		verify(readService).read(1L, 7L, 30L);
+		mockMvc.perform(put("/api/v1/dm/rooms/7/read").header("Authorization", bearer)
+				.contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
 	}
 }

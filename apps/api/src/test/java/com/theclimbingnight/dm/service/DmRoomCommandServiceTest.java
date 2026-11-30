@@ -59,7 +59,8 @@ class DmRoomCommandServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new DmRoomCommandService(users, blocks, rooms, members, writer, avatars,
+		service = new DmRoomCommandService(users, blocks, rooms, members, writer,
+				new DmRoomResponder(users, avatars),
 				Clock.fixed(NOW, ZoneOffset.UTC));
 		lenient().when(users.findByIdForUpdate(anyLong())).thenAnswer(inv -> Optional.of(user(inv.getArgument(0))));
 		lenient().when(users.findAllByIdForShare(anyCollection())).thenAnswer(inv -> {

@@ -2,6 +2,7 @@ package com.theclimbingnight.dm.repository;
 
 import com.theclimbingnight.dm.entity.DmMessage;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
@@ -30,4 +31,14 @@ public interface DmMessageRepository extends JpaRepository<DmMessage, Long> {
 			+ "order by m.id asc")
 	List<DmMessage> findPageAfter(@Param("roomId") long roomId, @Param("visibleFrom") long visibleFrom,
 			@Param("afterId") long afterId, Pageable pageable);
+
+	/**
+	 * 안 읽은 수(방마다 최대 100). 내 글·시스템 메시지·삭제·숨김·내가 차단한 사람의 글은 세지 않는다. afterId는 배타적이다.
+	 * blockedSenderIds가 비면 안 되므로 호출하는 쪽이 -1 같은 자리표시 값을 넣는다.
+	 */
+	@Query(value = "SELECT COUNT(*) FROM (SELECT 1 FROM dm_messages WHERE room_id = :roomId AND id > :afterId "
+			+ "AND sender_id <> :viewerId AND type <> 'SYSTEM' AND deleted_at IS NULL AND status = 'VISIBLE' "
+			+ "AND sender_id NOT IN (:blockedSenderIds) LIMIT 100) t", nativeQuery = true)
+	int countUnread(@Param("roomId") long roomId, @Param("afterId") long afterId, @Param("viewerId") long viewerId,
+			@Param("blockedSenderIds") Collection<Long> blockedSenderIds);
 }
