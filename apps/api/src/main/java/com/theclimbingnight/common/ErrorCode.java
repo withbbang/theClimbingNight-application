@@ -57,7 +57,8 @@ public enum ErrorCode {
 	DM_GROUP_TOO_SMALL(HttpStatus.BAD_REQUEST, "단체방은 두 명 이상 골라 주세요."),
 	DM_CANNOT_INVITE(HttpStatus.FORBIDDEN, "초대할 수 없는 사용자가 있어요."),
 	DM_NOT_GROUP(HttpStatus.CONFLICT, "1:1 대화에서는 할 수 없어요."),
-	DM_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요.");
+	DM_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요."),
+	DM_IMAGE_UPLOAD_INCOMPLETE(HttpStatus.CONFLICT, "사진이 아직 올라가지 않았어요. 다시 올려 주세요.");
 
 	private final HttpStatus status;
 	private final String message;

@@ -636,5 +636,18 @@ class VideoFlowPersistenceTest {
 		public URI presignQuarantineGet(String publicKey, Duration ttl) {
 			return URI.create("https://quarantine.example/" + publicKey);
 		}
+
+		@Override
+		public void putPrivate(String key, Path file, String contentType) {
+		}
+
+		@Override
+		public void deletePrivate(String key) {
+		}
+
+		@Override
+		public URI presignPrivateGet(String key, Duration ttl) {
+			return URI.create("https://private.example/" + key);
+		}
 	}
 }

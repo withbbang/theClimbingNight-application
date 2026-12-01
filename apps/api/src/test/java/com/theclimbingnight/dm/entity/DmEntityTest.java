@@ -61,4 +61,15 @@ class DmEntityTest {
 		assertThat(payload.targetIds()).containsExactly(8L, 9L);
 		assertThat(payload.title()).isEqualTo("제목");
 	}
+
+	@Test
+	void image_message_is_visible_image_without_body() {
+		DmMessage message = DmMessage.image(1, 2, 3, "11111111-1111-1111-1111-111111111111");
+
+		assertThat(message.getType()).isEqualTo(DmMessageType.IMAGE);
+		assertThat(message.getBody()).isNull();
+		assertThat(message.getMediaId()).isEqualTo(3L);
+		assertThat(message.getStatus()).isEqualTo(DmMessageStatus.VISIBLE);
+		assertThat(message.getSenderId()).isEqualTo(2L);
+	}
 }

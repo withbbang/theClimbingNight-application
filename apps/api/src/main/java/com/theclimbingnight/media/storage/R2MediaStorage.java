@@ -22,6 +22,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequ
 public class R2MediaStorage implements MediaStorage {
 
 	static final String QUARANTINE_PREFIX = "quarantine/";
+	static final String PRIVATE_CACHE_CONTROL = "private, max-age=31536000, immutable";
 	static final String PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 	private final S3Client s3;
@@ -119,9 +120,29 @@ public class R2MediaStorage implements MediaStorage {
 	}
 
 	@Override
+	public void putPrivate(String key, Path file, String contentType) {
+		s3.putObject(PutObjectRequest.builder()
+				.bucket(incomingBucket).key(key).contentType(contentType).cacheControl(PRIVATE_CACHE_CONTROL).build(),
+				RequestBody.fromFile(file));
+	}
+
+	@Override
+	public void deletePrivate(String key) {
+		delete(incomingBucket, key);
+	}
+
+	@Override
+	public URI presignPrivateGet(String key, Duration ttl) {
+		return presignGet(key, ttl);
+	}
+
+	@Override
 	public URI presignQuarantineGet(String publicKey, Duration ttl) {
-		GetObjectRequest get = GetObjectRequest.builder()
-				.bucket(incomingBucket).key(QUARANTINE_PREFIX + publicKey).build();
+		return presignGet(QUARANTINE_PREFIX + publicKey, ttl);
+	}
+
+	private URI presignGet(String key, Duration ttl) {
+		GetObjectRequest get = GetObjectRequest.builder().bucket(incomingBucket).key(key).build();
 		try {
 			return presigner.presignGetObject(r -> r.signatureDuration(ttl).getObjectRequest(get)).url().toURI();
 		} catch (java.net.URISyntaxException e) {

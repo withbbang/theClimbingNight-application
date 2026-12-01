@@ -21,6 +21,8 @@ public class OriginalStore {
 
 	private static final String PROFILE_DIR = "profile/";
 
+	private static final String DM_DIR = "dm/";
+
 	private static final Pattern EXTENSION = Pattern.compile("[a-z0-9]{1,8}");
 
 	private final Path root;
@@ -48,6 +50,11 @@ public class OriginalStore {
 	/** {@link #save}와 같이 임시 파일에 쓴 뒤 옮긴다. */
 	public String saveProfile(long profileImageId, InputStream in, Instant now) throws IOException {
 		return write(PROFILE_DIR + MONTH_DIR.format(now) + "/" + profileImageId + ".jpg", profileImageId, in);
+	}
+
+	/** DM 사진 원본. 게시물·프로필과 폴더를 나눈다. */
+	public String saveDm(long dmMediaId, InputStream in, Instant now) throws IOException {
+		return write(DM_DIR + MONTH_DIR.format(now) + "/" + dmMediaId + ".jpg", dmMediaId, in);
 	}
 
 	/**

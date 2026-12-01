@@ -89,6 +89,17 @@ class OriginalStoreTest {
 	}
 
 	@Test
+	void DM_원본은_dm_폴더_아래_연_월_폴더에_저장한다() throws Exception {
+		// when: UTC 12월 1일 0시는 한국 12월 1일 9시
+		String path = store().saveDm(7L, new ByteArrayInputStream(new byte[] {4, 5}),
+				Instant.parse("2026-12-01T00:00:00Z"));
+
+		// then
+		assertThat(path).isEqualTo("dm/2026/12/7.jpg");
+		assertThat(Files.readAllBytes(root.resolve("dm/2026/12/7.jpg"))).containsExactly(4, 5);
+	}
+
+	@Test
 	void 기록한_경로에_다시_쓰면_같은_파일을_덮어쓴다() throws Exception {
 		// given
 		store().saveProfile(11L, new ByteArrayInputStream(new byte[] {1}), Instant.parse("2026-10-10T00:00:00Z"));

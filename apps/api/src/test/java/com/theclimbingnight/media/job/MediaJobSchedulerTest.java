@@ -162,4 +162,38 @@ class MediaJobSchedulerTest {
 				MediaJobKind.DELETE_MEDIA, MediaJobKind.PURGE_ORIGINAL, MediaJobKind.RELEASE);
 		assertThat(all).extracting(MediaJob::getLane).containsOnly(MediaJobLane.MAIN);
 	}
+
+	@Test
+	void DM_사진을_버리면_대기_중_변환을_취소하고_지금_삭제와_30일_뒤_원본_정리를_만든다() {
+		// given
+		com.theclimbingnight.dm.entity.DmMedia media = com.theclimbingnight.dm.entity.DmMedia.start(1L, 2L,
+				"11111111-1111-1111-1111-111111111111", "uploads/a.jpg", "dm/a/l.webp", "dm/a/s.webp", 10L);
+		ReflectionTestUtils.setField(media, "id", 33L);
+
+		// when
+		scheduler.onDmMediaDropped(media);
+
+		// then
+		verify(jobs).cancelQueued(List.of(33L), MediaTargetType.DM_MEDIA, MediaJobKind.PROCESS);
+		assertThat(saved()).extracting(MediaJob::getKind, MediaJob::getTargetType, MediaJob::getTargetId,
+				MediaJob::getNextRunAt)
+				.containsExactly(tuple(MediaJobKind.DELETE_MEDIA, MediaTargetType.DM_MEDIA, 33L, NOW),
+						tuple(MediaJobKind.PURGE_ORIGINAL, MediaTargetType.DM_MEDIA, 33L,
+								NOW.plus(java.time.Duration.ofDays(30))));
+	}
+
+	@Test
+	void DM_사진_변환_작업은_MAIN_줄에_넣는다() {
+		com.theclimbingnight.dm.entity.DmMedia media = com.theclimbingnight.dm.entity.DmMedia.start(1L, 2L,
+				"11111111-1111-1111-1111-111111111111", "uploads/a.jpg", "dm/a/l.webp", "dm/a/s.webp", 10L);
+		ReflectionTestUtils.setField(media, "id", 33L);
+
+		scheduler.enqueueDmProcess(media);
+
+		ArgumentCaptor<MediaJob> captor = ArgumentCaptor.forClass(MediaJob.class);
+		verify(jobs).save(captor.capture());
+		assertThat(captor.getValue()).extracting(MediaJob::getKind, MediaJob::getTargetType, MediaJob::getLane,
+				MediaJob::getTargetId)
+				.containsExactly(MediaJobKind.PROCESS, MediaTargetType.DM_MEDIA, MediaJobLane.MAIN, 33L);
+	}
 }

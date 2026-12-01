@@ -1,5 +1,6 @@
 package com.theclimbingnight.media.job;
 
+import com.theclimbingnight.dm.entity.DmMedia;
 import com.theclimbingnight.feed.entity.MediaType;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
@@ -95,6 +96,21 @@ public class MediaJobScheduler {
 		cancelProfileProcess(image);
 		jobs.save(MediaJob.queue(MediaJobKind.QUARANTINE, MediaTargetType.PROFILE_IMAGE, image.getId(),
 				clock.instant()));
+	}
+
+	public void enqueueDmProcess(DmMedia media) {
+		jobs.save(MediaJob.queue(MediaJobKind.PROCESS, MediaTargetType.DM_MEDIA, MediaJobLane.MAIN, media.getId(),
+				clock.instant()));
+	}
+
+	/** 지운·버려진 DM 사진: 비공개 결과물은 바로, NAS 원본은 30일 뒤 지운다. 상태는 호출한 쪽이 바꾼다. */
+	public void onDmMediaDropped(DmMedia media) {
+		jobs.cancelQueued(List.of(media.getId()), MediaTargetType.DM_MEDIA, MediaJobKind.PROCESS);
+		Instant now = clock.instant();
+		jobs.saveAll(List.of(
+				MediaJob.queue(MediaJobKind.DELETE_MEDIA, MediaTargetType.DM_MEDIA, media.getId(), now),
+				MediaJob.queue(MediaJobKind.PURGE_ORIGINAL, MediaTargetType.DM_MEDIA, media.getId(),
+						now.plus(ORIGINAL_RETENTION))));
 	}
 
 	private void cancelProfileProcess(ProfileImage image) {

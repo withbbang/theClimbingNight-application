@@ -41,5 +41,13 @@ public interface MediaStorage {
 	/** quarantine/{publicKey}가 있는지 HEAD로 본다. */
 	boolean quarantineExists(String publicKey);
 
+	/** 비공개 버킷에 Cache-Control: private, max-age=31536000, immutable 로 올린다. DM 사진 결과물용. */
+	void putPrivate(String key, Path file, String contentType);
+
+	void deletePrivate(String key);
+
+	/** 비공개 버킷 key를 ttl 동안 읽을 수 있는 서명 주소. */
+	URI presignPrivateGet(String key, Duration ttl);
+
 	URI presignQuarantineGet(String publicKey, Duration ttl);
 }

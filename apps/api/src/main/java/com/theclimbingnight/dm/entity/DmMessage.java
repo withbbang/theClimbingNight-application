@@ -70,6 +70,17 @@ public class DmMessage extends BaseTimeEntity {
 		return message;
 	}
 
+	public static DmMessage image(long roomId, long senderId, long mediaId, String clientMessageId) {
+		DmMessage message = new DmMessage();
+		message.roomId = roomId;
+		message.senderId = senderId;
+		message.type = DmMessageType.IMAGE;
+		message.mediaId = mediaId;
+		message.clientMessageId = clientMessageId;
+		message.status = DmMessageStatus.VISIBLE;
+		return message;
+	}
+
 	public static DmMessage system(long roomId, DmSystemKind kind, Long actorId, List<Long> targetIds, String title) {
 		DmMessage message = new DmMessage();
 		message.roomId = roomId;

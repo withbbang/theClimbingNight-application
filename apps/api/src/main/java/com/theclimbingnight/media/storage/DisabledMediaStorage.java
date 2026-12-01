@@ -71,6 +71,21 @@ public class DisabledMediaStorage implements MediaStorage {
 		throw unavailable();
 	}
 
+	@Override
+	public void putPrivate(String key, Path file, String contentType) {
+		throw unavailable();
+	}
+
+	@Override
+	public void deletePrivate(String key) {
+		throw unavailable();
+	}
+
+	@Override
+	public URI presignPrivateGet(String key, Duration ttl) {
+		throw unavailable();
+	}
+
 	private static BusinessException unavailable() {
 		return new BusinessException(ErrorCode.MEDIA_UNAVAILABLE);
 	}
