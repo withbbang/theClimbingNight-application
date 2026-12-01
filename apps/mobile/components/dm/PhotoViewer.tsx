@@ -55,7 +55,15 @@ function CloseButton({ onPress }: { onPress: () => void }) {
 }
 
 /** 두 손가락 확대(1~4배), 두 번 탭(1↔2배), 확대 안 된 채 아래로 끌어 닫기. */
-function Stage({ image, onClose }: { image: DmImageResponse; onClose: () => void }) {
+function Stage({
+  image,
+  onClose,
+  refresh,
+}: {
+  image: DmImageResponse;
+  onClose: () => void;
+  refresh?: () => Promise<DmImageResponse | null>;
+}) {
   const { colors, motion } = useTheme();
   const reduced = useReducedMotion();
   const insets = useSafeAreaInsets();
@@ -171,6 +179,7 @@ function Stage({ image, onClose }: { image: DmImageResponse; onClose: () => void
               size="large"
               placeholderSmall
               contentFit="contain"
+              refresh={refresh}
               style={[styles.fill, styles.clear]}
             />
           </Animated.View>
@@ -183,13 +192,18 @@ function Stage({ image, onClose }: { image: DmImageResponse; onClose: () => void
   );
 }
 
-/** 사진 전체 화면. 검은 바탕 위에 large를 contain으로 둔다. 안드로이드 뒤로 가기로도 닫힌다. */
+/**
+ * 사진 전체 화면. 검은 바탕 위에 large를 contain으로 둔다. 안드로이드 뒤로 가기로도 닫힌다.
+ * refresh는 주소가 만료됐을 때 새 사진 정보를 받는 법이다(`DmPhoto`와 같다).
+ */
 export function PhotoViewer({
   image,
   onClose,
+  refresh,
 }: {
   image: DmImageResponse | null;
   onClose: () => void;
+  refresh?: () => Promise<DmImageResponse | null>;
 }) {
   const reduced = useReducedMotion();
   if (!image) {
@@ -205,7 +219,7 @@ export function PhotoViewer({
     >
       {/* 모달은 앱 뿌리 밖에 그려지므로 제스처 뿌리를 따로 둔다(PhotoEditor와 같다). */}
       <GestureHandlerRootView style={styles.fill}>
-        <Stage key={image.mediaId} image={image} onClose={onClose} />
+        <Stage key={image.mediaId} image={image} onClose={onClose} refresh={refresh} />
       </GestureHandlerRootView>
     </Modal>
   );

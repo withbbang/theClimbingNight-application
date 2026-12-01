@@ -2,6 +2,7 @@
  * DM 사진 보내기 큐. 앱 전체에 하나이고 한 번에 한 장씩 차례로 올린다(여러 장을 동시에 Skia로 처리하면 메모리가 위험).
  * 방 화면을 떠나도 계속한다. 말풍선은 방 메시지 캐시(`dmKeys.messages`)의 로컬 메시지(음수 id)로 보여 준다.
  * 방 화면이 없으면 그 캐시는 관찰자가 없어 5분 뒤 지워지므로, 작업마다 꺼진 관찰자를 하나 붙여 끝날 때까지 지킨다.
+ * 실패한 사진이 남은 방도 다시 보내기·삭제를 고를 때까지 같은 방법으로 지킨다. 캐시를 직접 지우는 것(로그아웃)은 막지 않는다.
  *
  * 한 장: 준비(`prepareDmPhoto`) → 시작 → R2 PUT(진행률, 실패하면 한 번 더) → complete → 'processing'.
  * 게시되면 같은 clientMessageId의 서버 메시지가 들어와 `mergeMessages`가 로컬을 지운다.
@@ -20,7 +21,7 @@ import { nextLocalMessageId, type LocalImage, type LocalMessage } from '@/lib/dm
 import { errorMessage } from '@/lib/error-message';
 import { putFile } from '@/lib/upload-media';
 import { deleteQuietly, PhotoError, prepareDmPhoto, type PreparedPhoto } from '@/lib/upload-photos';
-import type { DmSenderResponse } from '@/types/api/dm';
+import type { DmImageStatusResponse, DmSenderResponse } from '@/types/api/dm';
 
 /** 한 번에 고를 수 있는 사진 수. */
 export const DM_IMAGE_PICK_LIMIT = 10;
@@ -77,6 +78,9 @@ function forgetPrepared(uri: string | undefined) {
   deleteQuietly(uri);
 }
 
+/** 실패한 사진이 남은 방의 캐시를 지키는 관찰자를 떼는 함수. 클라이언트·방마다 하나. */
+const failedKeepers = new WeakMap<QueryClient, Map<number, () => void>>();
+
 /** 방 캐시가 지워지면 남은 로컬 사진의 준비한 파일도 지운다(실패한 사진은 다시 보내기용으로 남겨 두므로). */
 const watchedClients = new WeakSet<QueryClient>();
 
@@ -85,8 +89,10 @@ function watchRemoval(client: QueryClient) {
   watchedClients.add(client);
   client.getQueryCache().subscribe((event) => {
     if (event.type !== 'removed') return;
-    const [scope, kind] = event.query.queryKey;
+    const [scope, kind, roomId] = event.query.queryKey;
     if (scope !== dmKeys.all[0] || kind !== 'messages') return;
+    // 지워진 쿼리에 붙은 관찰자는 새로 만든 같은 키의 캐시를 지키지 못하니 뗀다.
+    failedKeepers.get(client)?.get(roomId as number)?.();
     const data = event.query.state.data as RoomMessages | undefined;
     for (const message of data?.messages ?? []) {
       if (message.id < 0) forgetPrepared(message.localImage?.preparedUri);
@@ -95,10 +101,53 @@ function watchRemoval(client: QueryClient) {
 }
 
 /** 방 캐시에 꺼진 관찰자를 붙여 관찰자 없음으로 지워지지 않게 한다. 조회는 일으키지 않는다. */
-function keepRoomCache(client: QueryClient, roomId: number): () => void {
+function keepRoomCache(
+  client: QueryClient,
+  roomId: number,
+  onChange: (data: RoomMessages | undefined) => void = () => {},
+): () => void {
   watchRemoval(client);
-  const observer = new QueryObserver(client, { queryKey: dmKeys.messages(roomId), enabled: false });
-  return observer.subscribe(() => {});
+  const observer = new QueryObserver<RoomMessages>(client, {
+    queryKey: dmKeys.messages(roomId),
+    enabled: false,
+  });
+  return observer.subscribe((result) => onChange(result.data));
+}
+
+function hasFailedPhoto(data: RoomMessages | undefined) {
+  return !!data?.messages.some(
+    (message) => message.id < 0 && message.local === 'failed' && !!message.localImage,
+  );
+}
+
+/** 방에 실패한 사진이 있으면 캐시를 지키고, 없어지면(다시 보내기·삭제·서버 메시지) 놓는다. */
+function syncFailedKeeper(client: QueryClient, roomId: number) {
+  let keepers = failedKeepers.get(client);
+  if (!keepers) {
+    keepers = new Map();
+    failedKeepers.set(client, keepers);
+  }
+  const room = keepers;
+  const failed = hasFailedPhoto(client.getQueryData<RoomMessages>(dmKeys.messages(roomId)));
+  const current = room.get(roomId);
+  if (!failed) {
+    current?.();
+    return;
+  }
+  if (current) return;
+  let unsubscribe: (() => void) | null = null;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    if (room.get(roomId) === release) room.delete(roomId);
+    unsubscribe?.();
+  };
+  room.set(roomId, release);
+  unsubscribe = keepRoomCache(client, roomId, (data) => {
+    if (!hasFailedPhoto(data)) release();
+  });
+  if (released) unsubscribe();
 }
 
 function enqueue(client: QueryClient, roomId: number, clientMessageId: string) {
@@ -113,6 +162,8 @@ async function drain() {
       try {
         await run(job);
       } finally {
+        // 실패로 끝났으면 실패 관찰자를 먼저 붙이고 작업 관찰자를 뗀다.
+        syncFailedKeeper(job.client, job.roomId);
         job.release();
       }
     }
@@ -250,9 +301,7 @@ export function sendDmImages(
 }
 
 /** 새 clientMessageId로 처음부터 다시 보낸다. 준비한 파일이 남아 있으면 그것을 쓴다. */
-export function retryDmImage(client: QueryClient, roomId: number, clientMessageId: string): void {
-  const failed = findLocal(client, roomId, clientMessageId);
-  if (failed?.local !== 'failed') return;
+function sendAgain(client: QueryClient, roomId: number, clientMessageId: string) {
   const next = newClientMessageId();
   updateLocal(client, roomId, clientMessageId, (message, image) => ({
     ...message,
@@ -261,6 +310,69 @@ export function retryDmImage(client: QueryClient, roomId: number, clientMessageI
     localImage: { ...image, progress: 0, mediaId: undefined, errorText: undefined },
   }));
   enqueue(client, roomId, next);
+}
+
+/**
+ * 실패한 사진을 다시 보낸다. 서버에 사진이 있으면(complete 응답만 놓친 경우 등) 먼저 상태를 물어 두 번 게시하지 않는다.
+ * 처리 중·게시 전 READY면 처리 중으로 되돌리고, 이미 게시됐으면 로컬을 지워 빈 곳 채우기에 맡긴다.
+ * 업로드가 덜 됐으면 같은 clientMessageId로 다시 올리고, 버려졌거나 없으면 새 clientMessageId로 보낸다.
+ */
+export async function retryDmImage(
+  client: QueryClient,
+  roomId: number,
+  clientMessageId: string,
+): Promise<void> {
+  const failed = findLocal(client, roomId, clientMessageId);
+  if (failed?.local !== 'failed') return;
+  const mediaId = failed.localImage?.mediaId;
+  if (mediaId === undefined) {
+    sendAgain(client, roomId, clientMessageId);
+    return;
+  }
+  // 묻는 동안은 실패 관찰자 대신 이 관찰자가 캐시를 지킨다.
+  const release = keepRoomCache(client, roomId);
+  updateLocal(client, roomId, clientMessageId, (message, image) => ({
+    ...message,
+    local: 'uploading',
+    localImage: { ...image, progress: 0, errorText: undefined },
+  }));
+  try {
+    let status: DmImageStatusResponse | null;
+    try {
+      status = await dmApi.image(mediaId);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        const text = errorMessage(error);
+        updateLocal(client, roomId, clientMessageId, (message, image) => ({
+          ...message,
+          local: 'failed',
+          localImage: { ...image, errorText: text },
+        }));
+        syncFailedKeeper(client, roomId);
+        return;
+      }
+      status = null;
+    }
+    // 묻는 사이 지웠거나 서버 메시지가 들어와 로컬이 사라졌다.
+    const local = findLocal(client, roomId, clientMessageId);
+    if (local?.local !== 'uploading') return;
+    if (status?.messageId != null) {
+      discardDmImage(client, roomId, clientMessageId);
+    } else if (status?.status === 'PROCESSING' || status?.status === 'READY') {
+      forgetPrepared(local.localImage?.preparedUri);
+      updateLocal(client, roomId, clientMessageId, (message, image) => ({
+        ...message,
+        local: 'processing',
+        localImage: { ...image, progress: 1, preparedUri: undefined },
+      }));
+    } else if (status?.status === 'UPLOADING') {
+      enqueue(client, roomId, clientMessageId);
+    } else {
+      sendAgain(client, roomId, clientMessageId);
+    }
+  } finally {
+    release();
+  }
 }
 
 /** 로컬 사진 말풍선을 지우고 준비한 파일도 지운다. */
@@ -273,6 +385,7 @@ export function discardDmImage(client: QueryClient, roomId: number, clientMessag
       : prev,
   );
   forgetPrepared(local.localImage?.preparedUri);
+  syncFailedKeeper(client, roomId);
 }
 
 /** 서버가 사진을 버렸다(`dm.image.failed` 등). 그 로컬 말풍선을 실패로 바꾼다. */
@@ -286,6 +399,7 @@ export function markDmImageFailed(
     local: 'failed',
     localImage: { ...image, errorText: SEND_FAILED },
   }));
+  syncFailedKeeper(client, roomId);
 }
 
 /**

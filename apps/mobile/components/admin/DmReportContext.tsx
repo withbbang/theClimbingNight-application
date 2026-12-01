@@ -6,6 +6,7 @@ import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { DmPhoto } from '@/components/dm/DmPhoto';
 import { PhotoViewer } from '@/components/dm/PhotoViewer';
 import { AppText } from '@/components/ui/AppText';
+import { useReportDmImageRefresh } from '@/hooks/use-moderation';
 import { useTheme } from '@/hooks/use-theme';
 import { senderName, statusText, systemText } from '@/lib/dm-messages';
 import { formatRelative } from '@/lib/kst';
@@ -17,15 +18,23 @@ import type {
 
 const THUMB = 64;
 
+/** 크게 보는 사진과 그 메시지. 주소가 만료되면 메시지로 새 사진 정보를 찾는다. */
+interface Viewing {
+  image: DmImageResponse;
+  messageId: number;
+}
+
 /** 운영진 응답은 지웠거나 가려도 본문이 있다. 상태 문구와 본문을 함께 보인다. */
 function MessageLine({
   message,
   reported,
   onOpenImage,
+  refresh,
 }: {
   message: DmAdminMessageResponse;
   reported: boolean;
-  onOpenImage: (image: DmImageResponse) => void;
+  onOpenImage: (viewing: Viewing) => void;
+  refresh: (messageId: number) => Promise<DmImageResponse | null>;
 }) {
   const { colors, radius, space } = useTheme();
   const status = statusText(message.deleted ? 'DELETED' : message.status);
@@ -70,12 +79,13 @@ function MessageLine({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${senderName(message.sender)}의 사진 크게 보기`}
-          onPress={() => onOpenImage(image)}
+          onPress={() => onOpenImage({ image, messageId: message.id })}
           style={{ marginTop: space(1) }}
         >
           <DmPhoto
             image={image}
             size="small"
+            refresh={() => refresh(message.id)}
             style={{ width: THUMB, height: THUMB, borderRadius: radius.input }}
           />
         </Pressable>
@@ -89,7 +99,8 @@ export function DmReportContext({ dm }: { dm: ReportDmMessageResponse }) {
   const { colors, space } = useTheme();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
-  const [viewing, setViewing] = useState<DmImageResponse | null>(null);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const refresh = useReportDmImageRefresh();
   const hasContext = dm.before.length + dm.after.length > 0;
 
   return (
@@ -99,13 +110,25 @@ export function DmReportContext({ dm }: { dm: ReportDmMessageResponse }) {
       </AppText>
       {open
         ? dm.before.map((m) => (
-            <MessageLine key={m.id} message={m} reported={false} onOpenImage={setViewing} />
+            <MessageLine
+              key={m.id}
+              message={m}
+              reported={false}
+              onOpenImage={setViewing}
+              refresh={refresh}
+            />
           ))
         : null}
-      <MessageLine message={dm.message} reported onOpenImage={setViewing} />
+      <MessageLine message={dm.message} reported onOpenImage={setViewing} refresh={refresh} />
       {open
         ? dm.after.map((m) => (
-            <MessageLine key={m.id} message={m} reported={false} onOpenImage={setViewing} />
+            <MessageLine
+              key={m.id}
+              message={m}
+              reported={false}
+              onOpenImage={setViewing}
+              refresh={refresh}
+            />
           ))
         : null}
       {hasContext ? (
@@ -124,7 +147,11 @@ export function DmReportContext({ dm }: { dm: ReportDmMessageResponse }) {
           </Pressable>
         </Animated.View>
       ) : null}
-      <PhotoViewer image={viewing} onClose={() => setViewing(null)} />
+      <PhotoViewer
+        image={viewing?.image ?? null}
+        onClose={() => setViewing(null)}
+        refresh={viewing ? () => refresh(viewing.messageId) : undefined}
+      />
     </View>
   );
 }

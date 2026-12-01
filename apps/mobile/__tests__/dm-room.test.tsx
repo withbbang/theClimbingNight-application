@@ -1249,6 +1249,33 @@ describe('photos', () => {
     });
   });
 
+  it('checks processing photos even when catching up fails', async () => {
+    // given: 빈 곳 채우기는 계속 네트워크 오류다.
+    await startAs('USER');
+    const server = mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(message(3, { roomId: 7 })),
+      [START]: startReplies(),
+      'POST /dm/images/31/complete': processing(31),
+      'GET /dm/images/31': processing(31),
+    });
+    pick.mockResolvedValue({ canceled: false, assets: [asset(1)] });
+    await renderApp('/dm/7');
+    await press('사진 보내기');
+    await settle();
+    const checks = server.count('GET /dm/images/31');
+
+    // when: 연결이 열리지 않아 10초마다 다시 받는다.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    await flush();
+
+    // then
+    expect(server.count(after(3).replace('rooms/1', 'rooms/7'))).toBeGreaterThan(0);
+    expect(server.count('GET /dm/images/31')).toBeGreaterThan(checks);
+  });
+
   it('retries or deletes a failed photo from its menu', async () => {
     // given
     await startAs('USER');

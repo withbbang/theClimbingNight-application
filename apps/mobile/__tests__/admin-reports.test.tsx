@@ -1,6 +1,6 @@
-import { screen } from 'expo-router/testing-library';
+import { act, screen } from 'expo-router/testing-library';
 
-import { mockServer, ok, renderApp } from '@/test-utils/app';
+import { flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { media, post } from '@/test-utils/posts';
 import { press } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
@@ -12,6 +12,11 @@ jest.mock('expo-secure-store', () =>
 jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mocks').splashMock());
 jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
 jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
+// DM 사진 썸네일의 onError를 부르려고 호스트 요소로 바꾼다.
+jest.mock('expo-image', () => ({
+  Image: (props: object) =>
+    jest.requireActual('react').createElement('Image', { ...props, testID: 'expo-image' }),
+}));
 
 const LIST = '/report-targets?page=0&size=20';
 const target = (over: Partial<ReportTargetResponse> = {}): ReportTargetResponse => ({
@@ -364,4 +369,48 @@ it('shows a reported DM photo as a thumbnail and opens it full screen', async ()
 
   // then
   expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+});
+
+it('refetches the report list for a new address when a DM photo expires', async () => {
+  // given: 운영진 주소(5분)가 만료됐다.
+  let signature = 'a';
+  const photoTarget = () =>
+    dmTarget({
+      dmMessage: {
+        roomId: 4,
+        roomType: 'DIRECT',
+        message: adminMsg(77, '달이', '', {
+          type: 'IMAGE',
+          body: null,
+          image: {
+            mediaId: 31,
+            width: 1080,
+            height: 810,
+            largeUrl: `https://r2.test/dm/31/l.webp?X-Amz-Signature=${signature}`,
+            smallUrl: `https://r2.test/dm/31/s.webp?X-Amz-Signature=${signature}`,
+            urlExpiresAt: '2026-11-24T02:05:00Z',
+          },
+        }),
+        before: [],
+        after: [],
+      },
+    });
+  const server = mockServer({ [LIST]: () => list([photoTarget()]) });
+  await renderApp('/admin/reports');
+  signature = 'b';
+  const thumb = () =>
+    screen
+      .getAllByTestId('expo-image', { includeHiddenElements: true })
+      .find((image) => image.props.source?.cacheKey === 'dm-31-small');
+
+  // when
+  await act(async () => {
+    thumb()?.props.onError({ error: 'HTTP 403' });
+  });
+  await flush();
+
+  // then
+  expect(server.count(LIST)).toBe(2);
+  expect(server.count('/dm/images/31')).toBe(0);
+  expect(thumb()?.props.source.uri).toBe('https://r2.test/dm/31/s.webp?X-Amz-Signature=b');
 });

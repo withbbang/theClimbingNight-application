@@ -227,7 +227,7 @@ function Messages({
               onRetry={() => {
                 setOpenKey(null);
                 if (message.localImage) {
-                  retryDmImage(client, room.id, clientMessageId);
+                  void retryDmImage(client, room.id, clientMessageId);
                 } else {
                   chat.retry(clientMessageId);
                 }

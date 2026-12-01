@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { useDropFromPages, usePagedQuery } from '@/hooks/use-paged-query';
@@ -7,6 +7,8 @@ import { useSubmit } from '@/hooks/use-submit';
 import { ApiError } from '@/lib/api-error';
 import { notifyError, notifySuccess } from '@/lib/haptics';
 import { moderationApi } from '@/lib/moderation-api';
+import type { PageResponse } from '@/types/api/common';
+import type { DmImageResponse } from '@/types/api/dm';
 import type {
   ReportCreateRequest,
   ReportTargetAction,
@@ -92,6 +94,33 @@ export function useUnblockUser() {
 
 export function useReportTargets() {
   return usePagedQuery(REPORT_TARGETS, moderationApi.targets, useIsAdmin(), reportTargetKey);
+}
+
+/**
+ * 운영진 DM 사진 주소(5분)가 만료됐을 때 신고 목록을 다시 받아 그 메시지의 새 사진 정보를 찾는다.
+ * 운영진은 회원용 사진 조회(`GET /dm/images/{id}`)를 쓸 수 없다(방 멤버가 아니면 404).
+ */
+export function useReportDmImageRefresh() {
+  const client = useQueryClient();
+  return async (messageId: number): Promise<DmImageResponse | null> => {
+    // 썸네일 여럿이 한꺼번에 만료되면 이미 받는 중인 요청을 같이 기다린다.
+    await client.refetchQueries(
+      { queryKey: REPORT_TARGETS, exact: true },
+      { cancelRefetch: false },
+    );
+    const data =
+      client.getQueryData<InfiniteData<PageResponse<ReportTargetResponse>>>(REPORT_TARGETS);
+    for (const page of data?.pages ?? []) {
+      for (const { dmMessage } of page.items) {
+        if (!dmMessage) continue;
+        const found = [dmMessage.message, ...dmMessage.before, ...dmMessage.after].find(
+          (message) => message.id === messageId,
+        );
+        if (found) return found.image;
+      }
+    }
+    return null;
+  };
 }
 
 interface TargetAction {

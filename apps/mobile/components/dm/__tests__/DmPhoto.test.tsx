@@ -107,3 +107,70 @@ it('shows a notice when a new address cannot be fetched', async () => {
   // then
   expect(screen.getByText('사진을 불러오지 못했어요')).toBeOnTheScreen();
 });
+
+it('ignores a late new address after the cell moved to another photo', async () => {
+  // given: 새 주소 응답이 늦는 사이 칸이 다른 사진으로 재활용된다.
+  let answer: () => void = () => {};
+  mockServer({
+    '/dm/images/31': () =>
+      new Promise((resolve) => {
+        answer = () => resolve(ok({ mediaId: 31, status: 'READY', messageId: 40, image: fresh }));
+      }),
+  });
+  const view = await render(<DmPhoto image={image()} size="large" style={{}} />);
+  await failLoad();
+  const other = image({
+    mediaId: 32,
+    largeUrl: 'https://r2.test/dm/b/l.webp',
+    smallUrl: 'https://r2.test/dm/b/s.webp',
+  });
+  await view.rerender(<DmPhoto image={other} size="large" style={{}} />);
+
+  // when
+  await act(async () => {
+    answer();
+  });
+
+  // then
+  expect(photo().props.source).toEqual({
+    uri: 'https://r2.test/dm/b/l.webp',
+    cacheKey: 'dm-32-large',
+  });
+});
+
+it('uses the given refresh instead of asking for the member address', async () => {
+  // given
+  const server = mockServer({});
+  const refresh = jest.fn().mockResolvedValue(fresh);
+  await render(<DmPhoto image={image()} size="small" style={{}} refresh={refresh} />);
+
+  // when
+  await failLoad();
+
+  // then
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(server.calls).toEqual([]);
+  expect(photo().props.source).toEqual({
+    uri: 'https://r2.test/dm/a/s.webp?X-Amz-Signature=new',
+    cacheKey: 'dm-31-small',
+  });
+});
+
+it('does not ask again when a fresh address for the same photo arrives after a refresh', async () => {
+  // given: 새로 받은 목록이 같은 사진의 새 주소를 내려준다.
+  const refresh = jest.fn().mockResolvedValue(fresh);
+  const view = await render(<DmPhoto image={image()} size="small" style={{}} refresh={refresh} />);
+  await failLoad();
+  const newer = image({
+    largeUrl: 'https://r2.test/dm/a/l.webp?X-Amz-Signature=newer',
+    smallUrl: 'https://r2.test/dm/a/s.webp?X-Amz-Signature=newer',
+  });
+  await view.rerender(<DmPhoto image={newer} size="small" style={{}} refresh={refresh} />);
+
+  // when
+  await failLoad();
+
+  // then
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('사진을 불러오지 못했어요')).toBeOnTheScreen();
+});

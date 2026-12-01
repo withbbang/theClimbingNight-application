@@ -339,6 +339,53 @@ describe('sendDmImages', () => {
   });
 });
 
+describe('queue edge cases', () => {
+  it('skips a queued photo that was deleted before its turn', async () => {
+    // given: 첫 장의 PUT이 걸려 있는 사이 둘째 장을 지운다.
+    server();
+    let finish: () => void = () => {};
+    put.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    sendDmImages(client, ROOM, me, [asset(1), asset(2)]);
+    await settle();
+    discardDmImage(client, ROOM, messages()[1].clientMessageId as string);
+
+    // when
+    finish();
+    await settle();
+
+    // then
+    expect(log).toEqual(['start 11', 'complete 11']);
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the PUT when the start reply has no address', async () => {
+    // given: 같은 clientMessageId로 이미 올라간 사진이다.
+    server({
+      [`POST /dm/rooms/${ROOM}/images`]: ok({
+        mediaId: 11,
+        status: 'PROCESSING',
+        url: null,
+        headers: null,
+        expiresAt: null,
+      }),
+    });
+
+    // when
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+
+    // then
+    expect(put).not.toHaveBeenCalled();
+    expect(log).toEqual(['complete 11']);
+    expect(messages()[0].local).toBe('processing');
+  });
+});
+
 describe('after leaving the room', () => {
   const FIVE_MINUTES = 5 * 60 * 1000;
 
@@ -405,7 +452,65 @@ describe('after leaving the room', () => {
     expect(roomQuery()).toBeUndefined();
   });
 
-  it('deletes prepared files of failed photos when the room cache goes away', async () => {
+  it('keeps a failed photo more than five minutes after leaving', async () => {
+    // given
+    server();
+    put.mockRejectedValue(new Error('R2 PUT 500'));
+    const leave = visitRoom();
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+    leave();
+
+    // when
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // then
+    expect(messages().map((m) => m.local)).toEqual(['failed']);
+  });
+
+  it('lets the room cache go once the failed photo is deleted', async () => {
+    // given
+    server();
+    put.mockRejectedValue(new Error('R2 PUT 500'));
+    const leave = visitRoom();
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+    leave();
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // when
+    discardDmImage(client, ROOM, messages()[0].clientMessageId as string);
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // then
+    expect(roomQuery()).toBeUndefined();
+  });
+
+  it('lets the room cache go once the failed photo is sent again', async () => {
+    // given
+    server();
+    put
+      .mockRejectedValueOnce(new Error('R2 PUT 500'))
+      .mockRejectedValueOnce(new Error('R2 PUT 500'));
+    const leave = visitRoom();
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+    leave();
+    server({
+      'GET /dm/images/11': ok({ mediaId: 11, status: 'UPLOADING', messageId: null, image: null }),
+    });
+
+    // when
+    await retryDmImage(client, ROOM, messages()[0].clientMessageId as string);
+    await settle();
+    expect(messages()[0].local).toBe('processing');
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // then
+    expect(roomQuery()).toBeUndefined();
+  });
+
+  it('does not keep the room cache from being removed and deletes prepared files of failed photos', async () => {
     // given: 실패한 사진은 다시 보내기용으로 준비한 파일을 남겨 둔다.
     server();
     put.mockRejectedValue(new Error('R2 PUT 500'));
@@ -415,29 +520,53 @@ describe('after leaving the room', () => {
     leave();
     expect(deleted).not.toHaveBeenCalled();
 
-    // when
-    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+    // when: 로그아웃처럼 캐시를 지운다.
+    client.removeQueries({ queryKey: dmKeys.all });
 
     // then
     expect(roomQuery()).toBeUndefined();
     expect(deleted).toHaveBeenCalledWith('file:///cache/1.jpg');
   });
+
+  it('lets a new room cache go after the old one with a failed photo was removed', async () => {
+    // given
+    server();
+    put.mockRejectedValue(new Error('R2 PUT 500'));
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+    client.removeQueries({ queryKey: dmKeys.all });
+
+    // when: 다시 들어왔다 떠난다.
+    client.setQueryData<RoomMessages>(dmKeys.messages(ROOM), {
+      messages: [],
+      cursor: null,
+      syncedId: 0,
+      syncedEpoch: 0,
+    });
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // then
+    expect(roomQuery()).toBeUndefined();
+  });
 });
 
 describe('retryDmImage', () => {
   it('sends again with a new clientMessageId without preparing again', async () => {
-    // given: 첫 PUT이 두 번 실패했다.
-    const api = server();
-    put
-      .mockRejectedValueOnce(new Error('R2 PUT 500'))
-      .mockRejectedValueOnce(new Error('R2 PUT 500'));
+    // given: 시작이 거절돼 서버에 사진이 없다.
+    let refused = true;
+    const start = startReplies();
+    const api = server({
+      [`POST /dm/rooms/${ROOM}/images`]: () =>
+        refused ? fail(403, 'DM_CANNOT_SEND', '보낼 수 없어요.') : start(),
+    });
     sendDmImages(client, ROOM, me, [asset(1)]);
     await settle();
     const failed = messages()[0];
     expect(failed.local).toBe('failed');
+    refused = false;
 
     // when
-    retryDmImage(client, ROOM, failed.clientMessageId as string);
+    void retryDmImage(client, ROOM, failed.clientMessageId as string);
     expect(messages()[0].local).toBe('uploading');
     await settle();
 
@@ -450,6 +579,125 @@ describe('retryDmImage', () => {
     expect(prepare).toHaveBeenCalledTimes(1);
     expect(messages()[0].local).toBe('processing');
     expect(messages()[0].localImage?.errorText).toBeUndefined();
+  });
+
+  describe('when the server already has the photo', () => {
+    /** complete 응답을 받지 못해 mediaId 11을 가진 채 실패한 사진 하나. */
+    async function failedAfterComplete(status: () => Reply) {
+      let lost = true;
+      const api = server({
+        'POST /dm/images/11/complete': () => {
+          if (lost) throw new TypeError('Network request failed');
+          return completeReply(11)();
+        },
+        'GET /dm/images/11': status,
+      });
+      sendDmImages(client, ROOM, me, [asset(1)]);
+      await settle();
+      lost = false;
+      const failed = messages()[0];
+      expect(failed.local).toBe('failed');
+      expect(failed.localImage?.mediaId).toBe(11);
+      return { api, failed };
+    }
+
+    const starts = (api: ReturnType<typeof server>) =>
+      api.calls.filter((call) => call.path === `/dm/rooms/${ROOM}/images`);
+
+    it.each(['PROCESSING', 'READY'])(
+      'goes back to processing with the same clientMessageId when the photo is %s',
+      async (value) => {
+        // given
+        const { api, failed } = await failedAfterComplete(() =>
+          ok({ mediaId: 11, status: value, messageId: null, image: null }),
+        );
+
+        // when
+        await retryDmImage(client, ROOM, failed.clientMessageId as string);
+        await settle();
+
+        // then
+        expect(starts(api)).toHaveLength(1);
+        const local = messages()[0];
+        expect(local.local).toBe('processing');
+        expect(local.clientMessageId).toBe(failed.clientMessageId);
+        expect(local.localImage?.mediaId).toBe(11);
+        expect(local.localImage?.errorText).toBeUndefined();
+        expect(deleted).toHaveBeenCalledWith('file:///cache/1.jpg');
+      },
+    );
+
+    it('removes the local photo and leaves it to catch-up when it is already posted', async () => {
+      // given
+      const { api, failed } = await failedAfterComplete(() =>
+        ok({ mediaId: 11, status: 'READY', messageId: 99, image: null }),
+      );
+
+      // when
+      await retryDmImage(client, ROOM, failed.clientMessageId as string);
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(1);
+      expect(messages()).toEqual([]);
+    });
+
+    it('uploads again with the same clientMessageId when the upload never arrived', async () => {
+      // given
+      const { api, failed } = await failedAfterComplete(() =>
+        ok({ mediaId: 11, status: 'UPLOADING', messageId: null, image: null }),
+      );
+
+      // when
+      await retryDmImage(client, ROOM, failed.clientMessageId as string);
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(2);
+      expect((starts(api)[1].body as { clientMessageId: string }).clientMessageId).toBe(
+        failed.clientMessageId,
+      );
+      expect(messages()[0].local).toBe('processing');
+    });
+
+    it.each([
+      ['FAILED', () => ok({ mediaId: 11, status: 'FAILED', messageId: null, image: null })],
+      ['REMOVED', () => ok({ mediaId: 11, status: 'REMOVED', messageId: null, image: null })],
+      ['missing', () => fail(404, 'COMMON_NOT_FOUND', '찾을 수 없어요.')],
+    ])('sends again with a new clientMessageId when the photo is %s', async (_, status) => {
+      // given
+      const { api, failed } = await failedAfterComplete(status);
+
+      // when
+      await retryDmImage(client, ROOM, failed.clientMessageId as string);
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(2);
+      const retried = (starts(api)[1].body as { clientMessageId: string }).clientMessageId;
+      expect(retried).not.toBe(failed.clientMessageId);
+      expect(messages()[0].clientMessageId).toBe(retried);
+      expect(messages()[0].local).toBe('processing');
+    });
+
+    it('stays failed with the error text when the status cannot be checked', async () => {
+      // given
+      const { api, failed } = await failedAfterComplete(() => {
+        throw new TypeError('Network request failed');
+      });
+
+      // when
+      await retryDmImage(client, ROOM, failed.clientMessageId as string);
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(1);
+      expect(messages()[0].local).toBe('failed');
+      expect(messages()[0].clientMessageId).toBe(failed.clientMessageId);
+      expect(messages()[0].localImage?.errorText).toBe(
+        '네트워크 연결을 확인한 뒤 다시 시도해 주세요.',
+      );
+    });
   });
 });
 
