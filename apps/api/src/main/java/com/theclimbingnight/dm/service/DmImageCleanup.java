@@ -44,17 +44,18 @@ public class DmImageCleanup {
 						ReportStatus.OPEN)) {
 			return;
 		}
-		medias.findByMessageId(lockedMessage.getId())
-				.flatMap(m -> medias.findByIdForUpdate(m.getId()))
+		medias.findIdByMessageId(lockedMessage.getId())
+				.flatMap(medias::findByIdForUpdate)
 				.ifPresent(this::drop);
 	}
 
 	/** 탈퇴한 사람의 아직 게시되지 않은 사진(업로드·처리 중, 게시 전 READY)을 정리한다. 게시된 사진은 상대 기록으로 남는다. */
 	@Transactional
 	public void dropPendingOf(long uploaderId) {
-		List<DmMedia> candidates = medias.findAllByUploaderIdAndStatusIn(uploaderId,
+		// id만 읽는다. 엔티티를 먼저 올리면 잠금 읽기가 그 낡은 값을 돌려주고, 사이에 워커가 기록한 원본 경로를 덮어쓴다.
+		List<Long> candidates = medias.findIdsByUploaderIdAndStatusIn(uploaderId,
 				Set.of(DmMediaStatus.UPLOADING, DmMediaStatus.PROCESSING, DmMediaStatus.READY));
-		candidates.stream().map(DmMedia::getId).sorted().forEach(id -> medias.findByIdForUpdate(id)
+		candidates.forEach(id -> medias.findByIdForUpdate(id)
 				.filter(m -> PENDING.contains(m.getStatus())
 						|| (m.getStatus() == DmMediaStatus.READY && m.getMessageId() == null))
 				.ifPresent(this::drop));

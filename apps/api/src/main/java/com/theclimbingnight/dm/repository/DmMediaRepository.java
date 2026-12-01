@@ -49,7 +49,12 @@ public interface DmMediaRepository extends JpaRepository<DmMedia, Long> {
 	List<Long> findIdsByStatusCreatedBefore(@Param("status") DmMediaStatus status,
 			@Param("createdBefore") Instant createdBefore);
 
-	List<DmMedia> findAllByUploaderIdAndStatusIn(long uploaderId, Collection<DmMediaStatus> statuses);
+	/** 올린 사람의 해당 상태 사진 id(오름차순). 엔티티를 올리지 않아 뒤의 잠금 읽기가 최신 값을 본다. */
+	@Query("select m.id from DmMedia m where m.uploaderId = :uploaderId and m.status in :statuses order by m.id")
+	List<Long> findIdsByUploaderIdAndStatusIn(@Param("uploaderId") long uploaderId,
+			@Param("statuses") Collection<DmMediaStatus> statuses);
 
-	Optional<DmMedia> findByMessageId(long messageId);
+	/** 메시지가 가리키는 사진 id. 엔티티를 올리지 않아 뒤의 잠금 읽기가 최신 값을 본다. */
+	@Query("select m.id from DmMedia m where m.messageId = :messageId")
+	Optional<Long> findIdByMessageId(@Param("messageId") long messageId);
 }

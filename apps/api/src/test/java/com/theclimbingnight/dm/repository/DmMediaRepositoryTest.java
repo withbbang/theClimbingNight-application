@@ -125,8 +125,9 @@ class DmMediaRepositoryTest {
 				.contains(media.getId());
 		assertThat(medias.findIdsByStatusCreatedBefore(DmMediaStatus.READY, clock.instant().plusSeconds(60)))
 				.doesNotContain(media.getId());
-		assertThat(medias.findAllByUploaderIdAndStatusIn(a, List.of(DmMediaStatus.UPLOADING))).hasSize(1);
-		assertThat(medias.findByMessageId(77L)).isPresent();
+		assertThat(medias.findIdsByUploaderIdAndStatusIn(a, List.of(DmMediaStatus.UPLOADING)))
+				.containsExactly(media.getId());
+		assertThat(medias.findIdByMessageId(77L)).contains(media.getId());
 		assertThat(medias.findByIdForUpdate(media.getId())).isPresent();
 	}
 }
