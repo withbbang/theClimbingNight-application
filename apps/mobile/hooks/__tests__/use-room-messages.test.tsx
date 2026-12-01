@@ -604,6 +604,44 @@ it('discards a failed message', async () => {
   expect(result.current.sendError).toBeNull();
 });
 
+it('clears the send error once the failed text arrives from the server even if a failed photo remains', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  jest.mocked(dmApi.send).mockRejectedValueOnce(new ApiError('CLIENT_NETWORK', '끊김', 0));
+  await openBeforeRender();
+  const { result } = await setup();
+  const failedPhoto: LocalMessage = {
+    ...message(-50, { type: 'IMAGE', body: null, clientMessageId: 'photo-1' }),
+    sender: { id: 1, nickname: '별이', avatarUrl: null },
+    local: 'failed',
+    localImage: {
+      uri: 'file:///a.jpg',
+      width: 10,
+      height: 10,
+      progress: 0,
+      assetUri: 'file:///a.heic',
+      errorText: '사진을 보내지 못했어요',
+    },
+  };
+  await act(async () => {
+    client.setQueryData(dmKeys.messages(ROOM_ID), (prev: { messages: LocalMessage[] }) => ({
+      ...prev,
+      messages: [...prev.messages, failedPhoto],
+    }));
+  });
+  await act(async () => result.current.send('안녕'));
+  await tick(10);
+  const [, request] = jest.mocked(dmApi.send).mock.calls[0];
+  expect(result.current.sendError).not.toBeNull();
+
+  // when
+  await emit('dm.message.created', mine(4, request.clientMessageId));
+
+  // then
+  expect(result.current.messages.some((m) => m.local === 'failed' && m.localImage)).toBe(true);
+  expect(result.current.sendError).toBeNull();
+});
+
 it('refuses blank bodies and bodies over 1000 code points', async () => {
   // given
   jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));

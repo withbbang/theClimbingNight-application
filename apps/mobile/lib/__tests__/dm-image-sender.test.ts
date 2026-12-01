@@ -551,34 +551,111 @@ describe('after leaving the room', () => {
 });
 
 describe('retryDmImage', () => {
-  it('sends again with a new clientMessageId without preparing again', async () => {
-    // given: 시작이 거절돼 서버에 사진이 없다.
-    let refused = true;
-    const start = startReplies();
-    const api = server({
-      [`POST /dm/rooms/${ROOM}/images`]: () =>
-        refused ? fail(403, 'DM_CANNOT_SEND', '보낼 수 없어요.') : start(),
+  describe('when the start reply never arrived', () => {
+    /** 시작 응답을 받지 못해 mediaId 없이 실패한 사진 하나. 그 뒤 시작 요청에는 replies를 차례로 답한다. */
+    async function failedWithoutMediaId(...replies: (() => Reply)[]) {
+      let calls = 0;
+      const api = server({
+        [`POST /dm/rooms/${ROOM}/images`]: () => {
+          calls += 1;
+          if (calls === 1) throw new TypeError('Network request failed');
+          return (replies[calls - 2] ?? replies[replies.length - 1])();
+        },
+      });
+      sendDmImages(client, ROOM, me, [asset(1)]);
+      await settle();
+      const failed = messages()[0];
+      expect(failed.local).toBe('failed');
+      expect(failed.localImage?.mediaId).toBeUndefined();
+      return { api, failed };
+    }
+
+    const starts = (api: ReturnType<typeof server>) =>
+      api.calls.filter((call) => call.path === `/dm/rooms/${ROOM}/images`);
+    const startedId = (api: ReturnType<typeof server>, index: number) =>
+      (starts(api)[index].body as { clientMessageId: string }).clientMessageId;
+
+    it('starts again with the same clientMessageId without preparing again', async () => {
+      // given
+      const { api, failed } = await failedWithoutMediaId(startReplies());
+
+      // when
+      void retryDmImage(client, ROOM, failed.clientMessageId as string);
+      expect(messages()[0].local).toBe('uploading');
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(2);
+      expect(startedId(api, 1)).toBe(failed.clientMessageId);
+      expect(messages()[0].clientMessageId).toBe(failed.clientMessageId);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(messages()[0].local).toBe('processing');
+      expect(messages()[0].localImage?.errorText).toBeUndefined();
     });
-    sendDmImages(client, ROOM, me, [asset(1)]);
-    await settle();
-    const failed = messages()[0];
-    expect(failed.local).toBe('failed');
-    refused = false;
 
-    // when
-    void retryDmImage(client, ROOM, failed.clientMessageId as string);
-    expect(messages()[0].local).toBe('uploading');
-    await settle();
+    it('stays failed with the server message when the start is refused again', async () => {
+      // given
+      const { api, failed } = await failedWithoutMediaId(() =>
+        fail(403, 'DM_CANNOT_SEND', '이 대화방에는 메시지를 보낼 수 없어요.'),
+      );
 
-    // then
-    const starts = api.calls.filter((call) => call.path === `/dm/rooms/${ROOM}/images`);
-    expect(starts).toHaveLength(2);
-    const retried = (starts[1].body as { clientMessageId: string }).clientMessageId;
-    expect(retried).not.toBe(failed.clientMessageId);
-    expect(messages()[0].clientMessageId).toBe(retried);
-    expect(prepare).toHaveBeenCalledTimes(1);
-    expect(messages()[0].local).toBe('processing');
-    expect(messages()[0].localImage?.errorText).toBeUndefined();
+      // when
+      await retryDmImage(client, ROOM, failed.clientMessageId as string);
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(2);
+      expect(startedId(api, 1)).toBe(failed.clientMessageId);
+      expect(messages()[0].local).toBe('failed');
+      expect(messages()[0].localImage?.errorText).toBe('이 대화방에는 메시지를 보낼 수 없어요.');
+      expect(put).toHaveBeenCalledTimes(0);
+    });
+
+    it('stays failed with the network text when the start fails again', async () => {
+      // given
+      const { api, failed } = await failedWithoutMediaId(() => {
+        throw new TypeError('Network request failed');
+      });
+
+      // when
+      await retryDmImage(client, ROOM, failed.clientMessageId as string);
+      await settle();
+
+      // then
+      expect(starts(api)).toHaveLength(2);
+      expect(messages()[0].local).toBe('failed');
+      expect(messages()[0].clientMessageId).toBe(failed.clientMessageId);
+      expect(messages()[0].localImage?.errorText).toBe(
+        '네트워크 연결을 확인한 뒤 다시 시도해 주세요.',
+      );
+    });
+
+    it.each(['FAILED', 'REMOVED'])(
+      'sends again with a new clientMessageId when the started photo is %s',
+      async (value) => {
+        // given
+        const fresh = startReplies();
+        let replayed = false;
+        const { api, failed } = await failedWithoutMediaId(() => {
+          if (replayed) return fresh();
+          replayed = true;
+          return ok({ mediaId: 21, status: value, url: null, headers: null, expiresAt: null });
+        });
+
+        // when
+        await retryDmImage(client, ROOM, failed.clientMessageId as string);
+        await settle();
+
+        // then
+        expect(starts(api)).toHaveLength(3);
+        expect(startedId(api, 1)).toBe(failed.clientMessageId);
+        expect(startedId(api, 2)).not.toBe(failed.clientMessageId);
+        expect(messages()[0].clientMessageId).toBe(startedId(api, 2));
+        expect(api.calls.some((call) => call.path === '/dm/images/21/complete')).toBe(false);
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(messages()[0].local).toBe('processing');
+      },
+    );
   });
 
   describe('when the server already has the photo', () => {

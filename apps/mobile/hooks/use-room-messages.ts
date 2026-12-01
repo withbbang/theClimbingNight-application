@@ -614,8 +614,10 @@ export function useRoomMessages(roomId: number) {
 
   const messages = query.data?.messages ?? [];
   // 실패 문구는 보내지 못한 말풍선이 있는 동안만 보인다. 다시 보내기·삭제뿐 아니라 그 메시지가 이벤트·빈 곳 채우기로
-  // 서버에 있던 것으로 확인돼 말풍선이 사라져도 함께 지운다.
-  const hasFailed = messages.some((message) => message.local === 'failed');
+  // 서버에 있던 것으로 확인돼 말풍선이 사라져도 함께 지운다. 사진 실패는 말풍선이 따로 보여 주니 세지 않는다.
+  const hasFailed = messages.some(
+    (message) => message.local === 'failed' && !message.localImage,
+  );
 
   return {
     query,

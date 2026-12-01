@@ -228,6 +228,11 @@ async function run({ client, roomId, clientMessageId }: Job) {
       forgetPrepared(prepared.uri);
       return;
     }
+    // 같은 clientMessageId로 다시 시작했는데 서버가 이미 버린 사진이면 이어 갈 수 없다. 새 clientMessageId로 보낸다.
+    if (!upload.url && (upload.status === 'FAILED' || upload.status === 'REMOVED')) {
+      sendAgain(client, roomId, clientMessageId);
+      return;
+    }
     update((message, image) => ({ ...message, localImage: { ...image, mediaId: upload.mediaId } }));
 
     // 주소가 없으면 이미 올라간 사진이다(같은 clientMessageId로 다시 시작). complete가 지금 상태를 돌려준다.
@@ -313,7 +318,8 @@ function sendAgain(client: QueryClient, roomId: number, clientMessageId: string)
 }
 
 /**
- * 실패한 사진을 다시 보낸다. 서버에 사진이 있으면(complete 응답만 놓친 경우 등) 먼저 상태를 물어 두 번 게시하지 않는다.
+ * 실패한 사진을 다시 보낸다. mediaId가 없으면(시작 응답을 놓쳤거나 시작 전 실패) 같은 clientMessageId로 다시 시작한다.
+ * 서버에 사진이 있으면(complete 응답만 놓친 경우 등) 먼저 상태를 물어 두 번 게시하지 않는다.
  * 처리 중·게시 전 READY면 처리 중으로 되돌리고, 이미 게시됐으면 로컬을 지워 빈 곳 채우기에 맡긴다.
  * 업로드가 덜 됐으면 같은 clientMessageId로 다시 올리고, 버려졌거나 없으면 새 clientMessageId로 보낸다.
  */
@@ -326,7 +332,14 @@ export async function retryDmImage(
   if (failed?.local !== 'failed') return;
   const mediaId = failed.localImage?.mediaId;
   if (mediaId === undefined) {
-    sendAgain(client, roomId, clientMessageId);
+    // 시작 응답을 못 받았을 수 있다(서버에는 행이 있음). 새 clientMessageId로 시작하면 그 행이 고아로 남으니,
+    // 같은 clientMessageId로 다시 시작해 서버가 같은 행을 돌려주게 한다. 행이 없으면 그대로 새로 만든다.
+    updateLocal(client, roomId, clientMessageId, (message, image) => ({
+      ...message,
+      local: 'uploading',
+      localImage: { ...image, progress: 0, errorText: undefined },
+    }));
+    enqueue(client, roomId, clientMessageId);
     return;
   }
   // 묻는 동안은 실패 관찰자 대신 이 관찰자가 캐시를 지킨다.
