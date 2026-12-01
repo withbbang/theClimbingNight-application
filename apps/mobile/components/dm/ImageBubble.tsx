@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { Image } from 'expo-image';
 
@@ -24,8 +24,17 @@ const MAX_SIDE = 240;
 /** 너무 길쭉한 사진은 이 비율로 잘라 보인다(가로/세로). */
 const MIN_RATIO = 0.5;
 const MAX_RATIO = 2;
-/** 올리기 전 미리보기를 흐리게 하는 정도. */
+/**
+ * 올리기 전 미리보기를 흐리게 하는 정도(Android `blurRadius`). expo-image Android는 Glide가 뷰 크기로 줄여
+ * 읽은 뒤 1/4로 더 줄여 흐리므로 화면 기준으로 흐려진다(가우스 σ ≈ 9dp).
+ */
 const PENDING_BLUR = 14;
+/**
+ * iOS에서 화면에 보일 흐림 σ(pt). expo-image iOS는 `blurRadius / 2`를 SDWebImage 흐림 반지름으로 넘기고,
+ * SDWebImage는 이를 **원본 해상도의 픽셀**에 건다(줄이기 전). 그래서 같은 14가 4000px 사진을 240pt로
+ * 줄이면 1px 안팎이 되어 거의 안 보였다. 사진이 줄어드는 비율만큼 키워 Android와 비슷하게 맞춘다.
+ */
+const IOS_PENDING_BLUR_PT = 9;
 const BAR_HEIGHT = 3;
 /** 처리 중에 좌우로 흐르는 조각의 폭(말풍선 폭에 대한 비율). */
 const FLOW_SEGMENT = 0.35;
@@ -47,6 +56,23 @@ export function bubbleSize(width: number | undefined, height: number | undefined
   return ratio >= 1
     ? { width: MAX_SIDE, height: Math.round(MAX_SIDE / ratio) }
     : { width: Math.round(MAX_SIDE * ratio), height: MAX_SIDE };
+}
+
+/**
+ * 미리보기 흐림 `blurRadius`. Android는 그대로, iOS는 원본 픽셀이 말풍선 1pt에 몇 개 들어가는지(넓이 비로
+ * 구해 사진 방향과 무관)를 곱한다. 크기를 모르면 1배로 둔다.
+ */
+export function pendingBlurRadius(
+  os: typeof Platform.OS,
+  image: { width: number; height: number },
+  bubble: { width: number; height: number },
+) {
+  if (os !== 'ios') return PENDING_BLUR;
+  const pixelsPerPoint =
+    image.width > 0 && image.height > 0
+      ? Math.max(1, Math.sqrt((image.width * image.height) / (bubble.width * bubble.height)))
+      : 1;
+  return Math.round(IOS_PENDING_BLUR_PT * 2 * pixelsPerPoint);
 }
 
 /** 올리는 동안은 진행률만큼 차고, 처리 중이면 짧은 조각이 좌우로 흐른다. 동작 줄이기면 꽉 찬 막대로 둔다. */
@@ -152,7 +178,14 @@ export function ImageBubble({ message, corners }: { message: LocalMessage; corne
     photo = (
       <Image
         source={{ uri: local.uri }}
-        blurRadius={PENDING_BLUR}
+        blurRadius={pendingBlurRadius(
+          Platform.OS,
+          {
+            width: local.previewWidth ?? local.width,
+            height: local.previewHeight ?? local.height,
+          },
+          size,
+        )}
         contentFit="cover"
         transition={0}
         style={[StyleSheet.absoluteFill, { backgroundColor: colors.holdOff }]}

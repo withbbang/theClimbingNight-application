@@ -295,6 +295,8 @@ export function sendDmImages(
       height: asset.height,
       progress: 0,
       assetUri: asset.uri,
+      previewWidth: asset.width,
+      previewHeight: asset.height,
     },
   }));
   client.setQueryData<RoomMessages>(dmKeys.messages(roomId), (prev) =>

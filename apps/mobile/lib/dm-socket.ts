@@ -30,12 +30,21 @@ const EVICTED_CLOSE_CODE = 4001;
 /** 서버는 25초마다 ping을 보낸다. 이만큼 아무것도 못 받으면 끊긴 것으로 본다. */
 const SILENCE_LIMIT_MS = 60_000;
 
-const EVENT_TYPES: ReadonlySet<string> = new Set([
-  'dm.message.created',
-  'dm.message.updated',
-  'dm.room.read',
-  'dm.room.updated',
-]);
+/**
+ * 받을 이벤트 종류. `DmEvent`의 type을 모두 키로 가져야 컴파일되므로, 이벤트를 늘리고 여기를 빠뜨려
+ * 연결이 그 이벤트를 조용히 버리는 일이 없다.
+ */
+const KNOWN_EVENT_TYPES: Record<DmEvent['type'], true> = {
+  'dm.message.created': true,
+  'dm.message.updated': true,
+  'dm.room.read': true,
+  'dm.room.updated': true,
+  'dm.image.failed': true,
+};
+
+export const DM_EVENT_TYPES = Object.keys(KNOWN_EVENT_TYPES) as DmEvent['type'][];
+
+const EVENT_TYPES: ReadonlySet<string> = new Set(DM_EVENT_TYPES);
 
 function parseEvent(raw: unknown): DmEvent | null {
   if (typeof raw !== 'string') return null;

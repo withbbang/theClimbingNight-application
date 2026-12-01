@@ -38,6 +38,12 @@ export interface LocalImage {
   preparedUri?: string;
   /** 고른 원본. 준비한 파일이 없으면 여기서 다시 준비한다. */
   assetUri: string;
+  /**
+   * `uri` 파일의 픽셀 크기. `width`·`height`는 준비가 끝나면 올릴 JPEG 크기로 바뀌지만 미리보기는 계속 고른
+   * 사진이라, iOS 흐림 반지름을 맞출 때는 이 값을 쓴다. 없으면 `width`·`height`를 쓴다.
+   */
+  previewWidth?: number;
+  previewHeight?: number;
   /** 실패 문구. */
   errorText?: string;
 }

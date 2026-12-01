@@ -1,4 +1,4 @@
-import { createDmSocket, type DmSocket } from '@/lib/dm-socket';
+import { createDmSocket, DM_EVENT_TYPES, type DmSocket } from '@/lib/dm-socket';
 import { FakeWebSocket, FakeWebSocketImpl } from '@/test-utils/fake-websocket';
 import type { DmEvent } from '@/types/api/dm-events';
 
@@ -166,6 +166,27 @@ describe('dm-socket', () => {
       { type: 'dm.room.read', data: { roomId: 3, userId: 2, lastReadMessageId: 9 } },
     ]);
     expect(socket.status()).toBe('open');
+  });
+
+  it('passes every event type the server sends', async () => {
+    // given
+    const all: DmEvent[] = [
+      { type: 'dm.message.created', data: { roomId: 3, message: {} as never } },
+      { type: 'dm.message.updated', data: { roomId: 3, message: {} as never } },
+      { type: 'dm.room.read', data: { roomId: 3, userId: 2, lastReadMessageId: 9 } },
+      { type: 'dm.room.updated', data: { roomId: 3 } },
+      { type: 'dm.image.failed', data: { roomId: 3, mediaId: 11, clientMessageId: 'c1' } },
+    ];
+    const events: DmEvent[] = [];
+    socket.onEvent((e) => events.push(e));
+    await startAndOpen();
+
+    // when
+    all.forEach((e) => FakeWebSocket.last().message(e));
+
+    // then
+    expect(events).toEqual(all);
+    expect(new Set(all.map((e) => e.type))).toEqual(new Set(DM_EVENT_TYPES));
   });
 
   it('stops listening after unsubscribing from events', async () => {

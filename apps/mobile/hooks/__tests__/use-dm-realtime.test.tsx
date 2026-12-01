@@ -4,13 +4,15 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useDmUnreadCount } from '@/hooks/use-dm';
+import { dmKeys, useDmUnreadCount } from '@/hooks/use-dm';
 import { DM_INVALIDATE_BATCH_MS, useDmRealtime } from '@/hooks/use-dm-realtime';
 import { useDmSocketStatus } from '@/hooks/use-dm-socket-status';
+import type { RoomMessages } from '@/hooks/use-room-messages';
 import { dmApi } from '@/lib/dm-api';
 import { sessionStore } from '@/lib/session-store';
 import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { tokens } from '@/test-utils/tokens';
+import type { LocalMessage } from '@/lib/dm-messages';
 import type { DmMessageResponse } from '@/types/api/dm';
 
 jest.mock('expo-secure-store', () =>
@@ -184,4 +186,44 @@ it('closes the socket when signing out', async () => {
   // then
   expect(FakeWebSocket.last().readyState).toBe(3);
   expect(result.current).toBe('idle');
+});
+
+it('marks my processing photo as failed when dm.image.failed arrives on the socket', async () => {
+  // given
+  await setup();
+  await openSocket();
+  const processing: LocalMessage = {
+    ...message(-1),
+    type: 'IMAGE',
+    sender: { id: 1, nickname: '별이', avatarUrl: null },
+    body: null,
+    clientMessageId: 'c1',
+    local: 'processing',
+    localImage: {
+      uri: 'file:///a.jpg',
+      width: 10,
+      height: 10,
+      progress: 1,
+      mediaId: 11,
+      assetUri: 'file:///a.heic',
+    },
+  };
+  client.setQueryData<RoomMessages>(dmKeys.messages(7), {
+    messages: [message(5), processing],
+    cursor: null,
+    syncedId: 5,
+    syncedEpoch: 1,
+  });
+
+  // when
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.image.failed',
+      data: { roomId: 7, mediaId: 11, clientMessageId: 'c1' },
+    }),
+  );
+
+  // then
+  const cached = client.getQueryData<RoomMessages>(dmKeys.messages(7));
+  expect(cached?.messages.map((m) => m.local)).toEqual([undefined, 'failed']);
 });
