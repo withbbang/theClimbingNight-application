@@ -54,7 +54,9 @@ class DmMessageQueryServiceTest {
 	@BeforeEach
 	void setUp() {
 		service = new DmMessageQueryService(messages, new DmAccess(rooms, members),
-				new DmMessageMapper(users, avatars));
+				new DmMessageMapper(users, avatars,
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class)));
 		lenient().when(members.findByRoomIdAndUserId(7L, 3L)).thenReturn(Optional.of(DmRoomMember.join(7, 3, 40, NOW)));
 		lenient().when(users.findAllById(anyCollection())).thenAnswer(inv -> {
 			Iterable<Long> ids = inv.getArgument(0);

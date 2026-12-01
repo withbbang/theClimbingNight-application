@@ -46,7 +46,9 @@ class DmReportContextTest {
 
 	@BeforeEach
 	void setUp() {
-		context = new DmReportContext(rooms, members, messages, new DmMessageMapper(users, mock(UserAvatars.class)),
+		context = new DmReportContext(rooms, members, messages, new DmMessageMapper(users, mock(UserAvatars.class),
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class)),
 				scopes);
 		sender = users.saveAndFlush(User.create("보낸이")).getId();
 		reporter = users.saveAndFlush(User.create("신고자")).getId();

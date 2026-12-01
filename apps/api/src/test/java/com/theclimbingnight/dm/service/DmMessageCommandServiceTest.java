@@ -66,7 +66,9 @@ class DmMessageCommandServiceTest {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		DmAccess access = new DmAccess(rooms, members);
 		DmMessageWriter writer = new DmMessageWriter(messages, members, events, clock);
-		DmMessageMapper mapper = new DmMessageMapper(users, avatars);
+		DmMessageMapper mapper = new DmMessageMapper(users, avatars,
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class));
 		service = new DmMessageCommandService(messages, members, rooms, access, writer, limiter, mapper, users, blocks,
 				events, clock);
 		room = DmRoom.group("방", 3);
@@ -275,7 +277,9 @@ class DmMessageCommandServiceTest {
 		assertThat(message.isDeleted()).isTrue();
 		assertThat(message.getBody()).isEqualTo("비밀");
 		verify(events).publishEvent(new DmMessageUpdatedEvent(7L, 55L));
-		DmMessageResponse mapped = new DmMessageMapper(users, avatars).toResponses(List.of(message), 3L).get(0);
+		DmMessageResponse mapped = new DmMessageMapper(users, avatars,
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class)).toResponses(List.of(message), 3L).get(0);
 		assertThat(mapped.status()).isEqualTo("DELETED");
 		assertThat(mapped.body()).isNull();
 	}

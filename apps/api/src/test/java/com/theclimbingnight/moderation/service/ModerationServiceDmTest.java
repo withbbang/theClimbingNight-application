@@ -172,7 +172,7 @@ class ModerationServiceDmTest {
 				List.of(MESSAGE_ID))).willReturn(List.of(report));
 		given(dmMessages.findAllById(List.of(MESSAGE_ID))).willReturn(List.of(message));
 		DmAdminMessageResponse shown = new DmAdminMessageResponse(MESSAGE_ID, "TEXT", null, "본문", null,
-				"HIDDEN_PENDING", false, last.atOffset(java.time.ZoneOffset.UTC));
+				"HIDDEN_PENDING", false, last.atOffset(java.time.ZoneOffset.UTC), null);
 		ReportDmMessageResponse dm = new ReportDmMessageResponse(ROOM, "GROUP", shown, List.of(), List.of());
 		given(context.of(message, REPORTER)).willReturn(dm);
 

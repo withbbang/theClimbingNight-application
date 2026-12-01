@@ -59,7 +59,9 @@ class DmEventPublisherTest {
 		ReflectionTestUtils.setField(sender, "id", SENDER);
 		given(users.findAllById(any())).willReturn(List.of(sender));
 		given(avatars.of(any())).willReturn(Map.of());
-		publisher = new DmEventPublisher(registry, messages, members, new DmMessageMapper(users, avatars), json,
+		publisher = new DmEventPublisher(registry, messages, members, new DmMessageMapper(users, avatars,
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
+				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class)), json,
 				mock(PlatformTransactionManager.class));
 	}
 
