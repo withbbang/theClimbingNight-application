@@ -165,7 +165,7 @@ A를 고른 이유: 1인 개발에서 관리할 경로를 하나로 유지하면
 | `dm.message.updated` | `{ roomId, message }` 삭제·숨김·복원(커밋 뒤 다시 읽은 메시지, created와 같은 모양) | 멤버 |
 | `dm.room.read` | `{ roomId, userId, lastReadMessageId }` | 멤버 |
 | `dm.room.updated` | `{ roomId }` 멤버·이름 변경 | 멤버(나간 사람 포함) |
-| `dm.image.failed` | `{ roomId, mediaId, clientMessageId }` | 보낸 사람 |
+| `dm.image.failed` | `{ roomId, mediaId, clientMessageId }` 처리 최종 실패, 또는 게시기가 버렸을 때(나감·1:1 차단·상대 탈퇴·보낸 사람 비활성) | 보낸 사람 |
 
 - 앱은 이벤트를 받아 React Query 캐시를 고친다. 메시지는 ID로 중복을 거른다. `dm.room.updated`는 방 정보를 다시 불러오라는 신호다.
 - 단체방에서 내가 차단한 사람의 메시지도 이벤트와 조회 응답에는 그대로 담고, 앱이 내 차단 목록으로 접는다(7장). 서버가 받는 사람마다 내용을 달리 만들지 않는다(예외: created의 `clientMessageId`는 보낸 사람에게만 담는다). 푸시만 서버에서 거른다(12장).
@@ -255,6 +255,7 @@ notification_settings  + dm BOOLEAN NOT NULL DEFAULT TRUE
 | `POST /api/v1/dm/rooms/{id}/messages` | 멤버 | `{ clientMessageId, body }` 글 보내기. 201 |
 | `POST /api/v1/dm/rooms/{id}/images` | 멤버 | 9장 1단계 |
 | `POST /api/v1/dm/images/{mediaId}/complete` | 올린 사람 | 9장 2단계 |
+| `GET /api/v1/dm/images/{mediaId}` | 올린 사람·멤버 | `{ mediaId, status, messageId, image }`. 올린 사람은 언제나 본다. 다른 멤버는 메시지가 있고 자기에게 보이며 VISIBLE일 때만, 아니면 404. `image`는 메시지 목록과 같은 조건일 때만. 앱이 `dm.image.failed`를 놓쳤을 때와 사진 주소가 만료됐을 때 쓴다 |
 | `DELETE /api/v1/dm/messages/{id}` | 보낸 사람 | 204 |
 | `GET /api/v1/dm/unread-count` | USER | `{ count }` |
 | `POST /api/v1/dm/ws-tickets` | USER | `{ ticket, expiresAt }` |

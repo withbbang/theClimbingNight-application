@@ -69,8 +69,8 @@ class DmMessageCommandServiceTest {
 		DmMessageMapper mapper = new DmMessageMapper(users, avatars,
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class));
-		service = new DmMessageCommandService(messages, members, rooms, access, writer, limiter, mapper, users, blocks,
-				events, clock);
+		DmSendGuard guard = new DmSendGuard(rooms, members, access, users, blocks);
+		service = new DmMessageCommandService(messages, access, guard, writer, limiter, mapper, events, clock);
 		room = DmRoom.group("방", 3);
 		ReflectionTestUtils.setField(room, "id", 7L);
 		lenient().when(rooms.findByIdForUpdate(7L)).thenReturn(Optional.of(room));

@@ -78,6 +78,7 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 | `DM_CANNOT_INVITE` | 403 | 초대할 수 없는 사용자가 있어요. |
 | `DM_NOT_GROUP` | 409 | 1:1 대화에서는 할 수 없어요. |
 | `DM_RATE_LIMITED` | 429 | 메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요. |
+| `DM_IMAGE_UPLOAD_INCOMPLETE` | 409 | 사진이 아직 올라가지 않았어요. 다시 올려 주세요. |
 
 - `REPORT_SELF`는 내 글뿐 아니라 나 자신(사용자 대상)을 신고해도 같은 코드다.
 - 401은 두 종류다. `AUTH_REQUIRED`는 세션이 없거나 만료된 것이라 로그인 화면으로 보내고, `AUTH_INVALID_SOCIAL_TOKEN`은 소셜 토큰 검증 실패라 세션 만료가 아니다.
@@ -92,6 +93,12 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 - DM `after` 조회: 오래된 → 최신 순으로 최대 100개. 더 있으면 `nextCursor`는 마지막 메시지 id의 10진 문자열이고 다시 `after`로 보낸다. `cursor`와 같이 쓰면 400.
 - DM 같은 `clientMessageId`를 다른 방에서 다시 보내면 400 `COMMON_VALIDATION_FAILED`(field `clientMessageId`).
 
+## DM 사진
+- `POST /api/v1/dm/rooms/{id}/images` `{ clientMessageId, contentType: "image/jpeg", byteSize(1~15,728,640) }` → 201 `data: { mediaId, status, url, headers, expiresAt }`. `url`·`headers`·`expiresAt`은 UPLOADING일 때만 있고 아니면 `null`. presigned PUT은 15분. 같은 `clientMessageId`로 다시 부르면 같은 방이면 같은 사진을 돌려주고(UPLOADING이면 새 PUT 주소), 다른 방이거나 같은 값의 글 메시지가 있으면 400 `COMMON_VALIDATION_FAILED`. 제한은 10초 30개와 24시간 200장(429 `DM_RATE_LIMITED`). 1:1 차단·상대 탈퇴는 403 `DM_CANNOT_SEND`.
+- `POST /api/v1/dm/images/{mediaId}/complete` → 200 `data: { mediaId, status, messageId, image }`. 올라간 크기가 다르거나 없으면 409 `DM_IMAGE_UPLOAD_INCOMPLETE`. UPLOADING이 아니면 상태만 준다.
+- `GET /api/v1/dm/images/{mediaId}` → 200 같은 모양. 올린 사람은 언제나, 다른 멤버는 메시지가 보일 때만. `image`(`DmImageResponse`)는 메시지가 VISIBLE·지우지 않음이고 사진이 READY일 때만 있다(presigned GET 1시간).
+- 세 경로 모두 방 활성 멤버·올린 사람이 아니면 404. R2가 꺼져 있으면 503 `MEDIA_UNAVAILABLE`.
+
 ## WebSocket (DM 실시간)
 - 주소 `wss://<도메인>/api/v1/dm/ws?ticket=<티켓>`. 서버 → 앱 한 방향이고, 앱이 보낸 글은 무시한다.
 - 티켓: `POST /api/v1/dm/ws-tickets`(로그인 필요) → 201 `data: { ticket, expiresAt }`. 30초 안에 한 번만 쓸 수 있다. 티켓이 없거나 쓴 것·만료된 것·탈퇴한 사용자면 핸드셰이크가 401이다.
@@ -105,6 +112,7 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 | `dm.message.updated` | `{ roomId, message }` 삭제·숨김·복원. 커밋 뒤 다시 읽은 최신 상태 | 위와 같은 멤버, 모두 같은 내용(`clientMessageId`는 `null`) |
 | `dm.room.read` | `{ roomId, userId, lastReadMessageId }` | 활성 멤버 |
 | `dm.room.updated` | `{ roomId }` 멤버·이름 변경. 방 정보를 다시 불러오라는 신호 | 활성 멤버 + 방금 나간 사람 |
+| `dm.image.failed` | `{ roomId, mediaId, clientMessageId }` 사진 처리 최종 실패, 또는 게시기가 버렸을 때(나감·1:1 차단·상대 탈퇴·보낸 사람 비활성) | 올린 사람 |
 
 - 닫는 코드: `4000` 연결 1시간 만료, `4001` 한 사용자 연결 5개 초과(가장 오래된 것), `4003` 탈퇴, `4500` 서버가 보내기 실패·버퍼 초과로 믿을 수 없는 연결을 끊음(Spring `CloseStatus.SESSION_NOT_RELIABLE`). 앱은 코드와 상관없이 다시 연결한다(1·2·4·8·16·30초, 열리면 1초로 초기화). 탈퇴했으면 티켓 발급이 401이라 기존 로그아웃 흐름을 탄다.
 
