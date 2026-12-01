@@ -29,6 +29,23 @@ public interface DmMediaRepository extends JpaRepository<DmMedia, Long> {
 		Long getUploaderId();
 	}
 
+	/** 잠그기 전에 완료 확인에 필요한 값만 읽는다. 엔티티를 올리지 않아 뒤의 잠금 읽기가 최신 값을 본다. */
+	@Query("select m.roomId as roomId, m.uploaderId as uploaderId, m.status as status, m.uploadKey as uploadKey, "
+			+ "m.byteSize as byteSize from DmMedia m where m.id = :id")
+	Optional<Upload> findUploadById(@Param("id") long id);
+
+	interface Upload {
+		Long getRoomId();
+
+		Long getUploaderId();
+
+		DmMediaStatus getStatus();
+
+		String getUploadKey();
+
+		Long getByteSize();
+	}
+
 	Optional<DmMedia> findByUploaderIdAndClientMessageId(long uploaderId, String clientMessageId);
 
 	/** 올린 사람이 since 이후에 만든 행 수(하루 한도 계산용). */

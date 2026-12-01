@@ -19,6 +19,7 @@ import com.theclimbingnight.dm.service.event.DmMessageCreatedEvent;
 import com.theclimbingnight.media.job.MediaJob;
 import com.theclimbingnight.media.job.MediaJobKind;
 import com.theclimbingnight.media.job.MediaJobRepository;
+import com.theclimbingnight.media.job.MediaJobScheduler;
 import com.theclimbingnight.moderation.entity.UserBlock;
 import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
@@ -47,6 +48,7 @@ class DmImagePosterTest {
 
 	@Autowired DmImagePoster poster;
 	@MockitoSpyBean DmMessageWriter writer;
+	@MockitoSpyBean MediaJobScheduler scheduler;
 	@Autowired DmRoomCommandService roomCommands;
 	@Autowired UserService userService;
 	@Autowired UserRepository users;
@@ -264,5 +266,67 @@ class DmImagePosterTest {
 		assertThat(fx.reload(broken).getStatus()).isEqualTo(DmMediaStatus.READY);
 		assertThat(fx.reload(fine).getMessageId()).isNotNull();
 		assertThat(fx.messagesOf(room)).hasSize(1);
+	}
+	private void failPosting(DmMedia broken) {
+		doThrow(new IllegalStateException("boom")).when(writer).append(any(),
+				argThat(m -> m != null && broken.getId().equals(m.getMediaId())));
+	}
+
+	@Test
+	void 게시가_네_번_연속_예외면_아직_READY로_둔다() {
+		// given
+		DmRoom room = fx.direct(alice, bob);
+		DmMedia broken = fx.ready(room, alice);
+		failPosting(broken);
+
+		// when
+		for (int i = 0; i < DmImagePoster.MAX_POST_FAILURES - 1; i++) {
+			poster.publishReady();
+		}
+
+		// then
+		assertThat(fx.reload(broken).getStatus()).isEqualTo(DmMediaStatus.READY);
+		assertThat(fx.jobsOf(broken)).isEmpty();
+		assertThat(failedEvents()).isEmpty();
+	}
+
+	@Test
+	void 게시가_다섯_번째_예외면_사진을_버리고_다른_사진은_게시한다() {
+		// given
+		DmRoom room = fx.direct(alice, bob);
+		DmRoom other = fx.group(alice, bob);
+		DmMedia broken = fx.ready(room, alice);
+		DmMedia fine = fx.ready(other, alice);
+		failPosting(broken);
+
+		// when
+		for (int i = 0; i < DmImagePoster.MAX_POST_FAILURES; i++) {
+			poster.publishReady();
+		}
+
+		// then
+		assertDropped(room, broken);
+		assertThat(fx.reload(fine).getMessageId()).isNotNull();
+	}
+
+	@Test
+	void 버리기가_예외면_다음_실행에서_다시_버린다() {
+		// given
+		DmRoom room = fx.direct(alice, bob);
+		DmMedia broken = fx.ready(room, alice);
+		failPosting(broken);
+		doThrow(new IllegalStateException("drop boom")).doCallRealMethod().when(scheduler)
+				.onDmMediaDropped(argThat(m -> m != null && broken.getId().equals(m.getId())));
+
+		// when
+		for (int i = 0; i < DmImagePoster.MAX_POST_FAILURES; i++) {
+			poster.publishReady();
+		}
+		DmMediaStatus afterFailedDrop = fx.reload(broken).getStatus();
+		poster.publishReady();
+
+		// then
+		assertThat(afterFailedDrop).isEqualTo(DmMediaStatus.READY);
+		assertDropped(room, broken);
 	}
 }

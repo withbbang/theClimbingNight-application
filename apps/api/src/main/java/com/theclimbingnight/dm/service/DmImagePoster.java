@@ -9,6 +9,8 @@ import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.service.event.DmImageFailedEvent;
 import com.theclimbingnight.media.job.MediaJobScheduler;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongPredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,12 +26,16 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>잠금 순서: 사용자(공유, 보낸 사람·1:1 상대 id 오름차순) → 방 → dm_media. 지금 보낼 수 없는 사진(올린 사람 비활성,
  * 활성 멤버 아님, 1:1 상대 없음·비활성·차단, 같은 clientMessageId 메시지가 이미 있음)은 REMOVED로 버리고 알린다.
  * 워커 프로필은 {@code app.scheduling.enabled=false}라 빈이 떠도 돌지 않는다.
+ * <p>게시가 계속 예외인 사진은 오래된 순 목록 앞에 남아 뒤 사진을 막는다. 사진별 연속 예외를 메모리에 세고
+ * {@value #MAX_POST_FAILURES}번째에 버린다. 서버를 다시 띄우면 처음부터 다시 센다.
  */
 @Component
 public class DmImagePoster {
 
 	private static final Logger log = LoggerFactory.getLogger(DmImagePoster.class);
 	static final int BATCH = 50;
+	/** 한 사진의 게시가 연속으로 이만큼 예외면 버린다. 계속 실패하는 사진이 뒤 사진을 막지 않게 한다. */
+	static final int MAX_POST_FAILURES = 5;
 
 	private final DmMediaRepository medias;
 	private final DmMessageRepository messages;
@@ -38,6 +44,7 @@ public class DmImagePoster {
 	private final MediaJobScheduler scheduler;
 	private final ApplicationEventPublisher events;
 	private final TransactionTemplate tx;
+	private final Map<Long, Integer> postFailures = new ConcurrentHashMap<>();
 
 	public DmImagePoster(DmMediaRepository medias, DmMessageRepository messages, DmSendGuard guard,
 			DmMessageWriter writer, MediaJobScheduler scheduler, ApplicationEventPublisher events,
@@ -59,7 +66,24 @@ public class DmImagePoster {
 
 	/** READY이고 메시지가 없는 사진을 오래된 순으로 50개까지 게시한다. 게시한 수를 돌려준다. */
 	public int publishReady() {
-		return forEach("게시", medias.findReadyUnpostedIds(PageRequest.of(0, BATCH)), this::post);
+		List<Long> ids = medias.findReadyUnpostedIds(PageRequest.of(0, BATCH));
+		// 목록에서 빠진 사진(게시됨·다른 경로로 정리됨)의 횟수는 버린다.
+		postFailures.keySet().retainAll(ids);
+		int done = 0;
+		for (long id : ids) {
+			try {
+				if (post(id)) {
+					done++;
+				}
+				postFailures.remove(id);
+			} catch (RuntimeException e) {
+				log.warn("DM 사진 게시 실패 mediaId={} failure={}", id, FailureSummary.of(e));
+				if (postFailures.merge(id, 1, Integer::sum) >= MAX_POST_FAILURES) {
+					dropAfterFailures(id);
+				}
+			}
+		}
+		return done;
 	}
 
 	public void publishOne(long mediaId) {
@@ -113,6 +137,25 @@ public class DmImagePoster {
 			return true;
 		});
 		return Boolean.TRUE.equals(posted);
+	}
+
+	/**
+	 * 게시가 계속 예외인 사진을 따로 한 트랜잭션에서 버린다. 사진 행만 잠근다(잠금 순서의 맨 끝이라 교착 없음).
+	 * 이것도 예외면 횟수를 남겨 두고 다음 실행에서 다시 시도한다.
+	 */
+	private void dropAfterFailures(long mediaId) {
+		try {
+			tx.executeWithoutResult(status -> {
+				DmMedia media = medias.findByIdForUpdate(mediaId).orElse(null);
+				if (media != null && media.getStatus() == DmMediaStatus.READY && media.getMessageId() == null) {
+					drop(media);
+				}
+			});
+			postFailures.remove(mediaId);
+			log.warn("DM 사진 게시가 {}번 연속 실패해 버림 mediaId={}", MAX_POST_FAILURES, mediaId);
+		} catch (RuntimeException e) {
+			log.warn("DM 사진 버리기 실패 mediaId={} failure={}", mediaId, FailureSummary.of(e));
+		}
 	}
 
 	private void drop(DmMedia media) {

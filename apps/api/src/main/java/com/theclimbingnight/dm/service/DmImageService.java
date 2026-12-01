@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * DM 사진 올리기: 시작(PUT 주소) → 완료(크기 확인 후 처리 작업) → 상태 조회.
- * 시작 잠금 순서: 사용자 행(공유) → 방 행 → 사진 행. 완료는 사진 행만 잠근다.
+ * 시작 잠금 순서: 사용자 행(공유) → 방 행 → 사진 행. 완료는 R2 크기 확인 뒤 사진 행만 잠근다.
  */
 @Service
 @Transactional(readOnly = true)
@@ -114,18 +114,25 @@ public class DmImageService {
 		return uploadResponse(media);
 	}
 
-	/** 올린 사람만, 지금도 방의 활성 멤버일 때만. 크기가 맞으면 PROCESSING으로 바꾸고 처리 작업을 넣는다. */
+	/**
+	 * 올린 사람만, 지금도 방의 활성 멤버일 때만. 크기가 맞으면 PROCESSING으로 바꾸고 처리 작업을 넣는다.
+	 * R2 크기 확인은 사진 행을 잠그기 전에 한다(잠금을 쥔 채 외부 호출을 기다리지 않게). 잠근 뒤 상태를 다시 본다.
+	 */
 	@Transactional
 	public DmImageStatusResponse complete(long me, long mediaId) {
-		DmMedia media = medias.findByIdForUpdate(mediaId).filter(m -> m.getUploaderId() == me)
+		DmMediaRepository.Upload upload = medias.findUploadById(mediaId).filter(u -> u.getUploaderId() == me)
 				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
-		access.activeMember(media.getRoomId(), me);
+		access.activeMember(upload.getRoomId(), me);
+		if (upload.getStatus() == DmMediaStatus.UPLOADING) {
+			OptionalLong uploaded = storage.uploadedSize(upload.getUploadKey());
+			if (uploaded.isEmpty() || uploaded.getAsLong() != upload.getByteSize()) {
+				throw new BusinessException(ErrorCode.DM_IMAGE_UPLOAD_INCOMPLETE);
+			}
+		}
+		DmMedia media = medias.findByIdForUpdate(mediaId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 		if (media.getStatus() != DmMediaStatus.UPLOADING) {
 			return toStatus(media);
-		}
-		OptionalLong uploaded = storage.uploadedSize(media.getUploadKey());
-		if (uploaded.isEmpty() || uploaded.getAsLong() != media.getByteSize()) {
-			throw new BusinessException(ErrorCode.DM_IMAGE_UPLOAD_INCOMPLETE);
 		}
 		media.markProcessing();
 		scheduler.enqueueDmProcess(media);
