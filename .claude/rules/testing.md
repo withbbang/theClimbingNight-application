@@ -17,6 +17,7 @@ paths:
 - mobile: jest-expo + React Native Testing Library. 사용자 관점(`getByRole`, `getByText`)으로 쿼리, `testID`는 최후 수단.
 - 앱 Jest에는 React Compiler가 적용되지 않는다. 메모 때문에 생기는 버그는 화면 테스트로 재현되지 않으니 단위 테스트로 잡는다.
 - 앱 화면 테스트에서 쿼리 상태 변화는 `flush()` 뒤에야 화면에 반영된다. `AppState.addEventListener`는 이미 mock이니 `mockRestore`하지 않는다.
+- 앱 Jest는 `jest.setup.ts`에서 `@/lib/dm-socket`을 전역 mock한다(가짜 소켓, 기본 'connecting'). 연결이 열린 상태가 필요하면 `FakeWebSocket.last().open()`을 부르고, 그 직후 목록·배지·방 정보를 한 번 더 받는 것을 감안한다. 열지 않으면 DM 대체 조회(방 10초, 목록·배지·방 정보 30초)가 돈다.
 - web: Vitest + Testing Library. `data-testid`는 최후 수단.
 - api: JUnit 5 + AssertJ. `assertThat(...)` 체인 사용, `assertEquals` 금지.
 - 테스트 하나에 검증 주제 하나. given / when / then 주석으로 구획.
