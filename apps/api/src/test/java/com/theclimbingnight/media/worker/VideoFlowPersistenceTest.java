@@ -97,6 +97,7 @@ class VideoFlowPersistenceTest {
 	@Autowired PostMediaRepository mediaRepository;
 	@Autowired PostLikeRepository likes;
 	@Autowired ProfileImageRepository profileImages;
+	@Autowired com.theclimbingnight.dm.repository.DmMediaRepository dmMedias;
 	@Autowired MediaJobRepository jobs;
 	@Autowired MediaJobScheduler scheduler;
 	@Autowired PlatformTransactionManager transactionManager;
@@ -135,7 +136,7 @@ class VideoFlowPersistenceTest {
 				new DeleteMediaJobHandler(storage, purger, urls, mediaRepository, tx),
 				new PurgeOriginalJobHandler(originals, mediaRepository, tx));
 		processor = new MediaJobProcessor(jobs, handlers, new RetryPolicy(), posts, mediaRepository, profileImages,
-				users, scheduler, tx, clock);
+				dmMedias, users, scheduler, tx, clock);
 		// 다른 테스트가 남긴 작업을 이 테스트의 runNext가 가져가지 않게, 시작할 때 줄이 비어 있어야 한다.
 		assertThat(claimable(MediaJobLane.MAIN)).as("MAIN 줄에 남은 작업").isEmpty();
 		assertThat(claimable(MediaJobLane.VIDEO)).as("VIDEO 줄에 남은 작업").isEmpty();

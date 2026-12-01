@@ -53,6 +53,8 @@ class MediaJobProcessorTest {
 	@Mock JobHandler quarantineHandler;
 	@Mock JobHandler profileProcessHandler;
 	@Mock ProfileImageRepository profileImages;
+	@Mock com.theclimbingnight.dm.repository.DmMediaRepository dmMedias;
+	@Mock JobHandler dmProcessHandler;
 	@Mock com.theclimbingnight.media.job.MediaJobScheduler scheduler;
 	@Mock com.theclimbingnight.user.repository.UserRepository users;
 
@@ -66,8 +68,11 @@ class MediaJobProcessorTest {
 		lenient().when(quarantineHandler.targetType()).thenReturn(MediaTargetType.POST_MEDIA);
 		lenient().when(profileProcessHandler.kind()).thenReturn(MediaJobKind.PROCESS);
 		lenient().when(profileProcessHandler.targetType()).thenReturn(MediaTargetType.PROFILE_IMAGE);
-		processor = new MediaJobProcessor(jobs, List.of(processHandler, quarantineHandler, profileProcessHandler),
-				new RetryPolicy(), posts, mediaRepository, profileImages, users, scheduler, WorkerFixtures.tx(),
+		lenient().when(dmProcessHandler.kind()).thenReturn(MediaJobKind.PROCESS);
+		lenient().when(dmProcessHandler.targetType()).thenReturn(MediaTargetType.DM_MEDIA);
+		processor = new MediaJobProcessor(jobs,
+				List.of(processHandler, quarantineHandler, profileProcessHandler, dmProcessHandler),
+				new RetryPolicy(), posts, mediaRepository, profileImages, dmMedias, users, scheduler, WorkerFixtures.tx(),
 				Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 
@@ -237,7 +242,7 @@ class MediaJobProcessorTest {
 		// when / then
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> new MediaJobProcessor(jobs,
 				List.of(processHandler, processHandler), new RetryPolicy(), posts, mediaRepository, profileImages,
-				users, scheduler, WorkerFixtures.tx(), Clock.fixed(NOW, ZoneOffset.UTC)))
+				dmMedias, users, scheduler, WorkerFixtures.tx(), Clock.fixed(NOW, ZoneOffset.UTC)))
 				.isInstanceOf(IllegalStateException.class);
 	}
 
@@ -282,6 +287,45 @@ class MediaJobProcessorTest {
 		// then
 		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
 		assertThat(image.getStatus()).isEqualTo(ProfileImageStatus.REMOVED);
+	}
+
+	@Test
+	void DM_처리가_최종_실패하면_사진만_FAILED이고_정리_작업을_만든다() throws Exception {
+		// given
+		MediaJob job = givenClaimed(WorkerFixtures.dmJob(MediaJobKind.PROCESS, 7L, 2));
+		willThrow(new IllegalStateException("변환 실패")).given(dmProcessHandler).handle(job);
+		com.theclimbingnight.dm.entity.DmMedia media = WorkerFixtures.dmMedia(7L,
+				com.theclimbingnight.dm.entity.DmMediaStatus.PROCESSING);
+		given(dmMedias.findByIdForUpdate(7L)).willReturn(Optional.of(media));
+
+		// when
+		processor.runNext(MediaJobLane.MAIN);
+
+		// then
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
+		assertThat(media.getStatus()).isEqualTo(com.theclimbingnight.dm.entity.DmMediaStatus.FAILED);
+		assertThat(media.isFailureNotified()).isFalse();
+		verify(scheduler).onDmMediaDropped(media);
+		verify(mediaRepository, never()).findById(anyLong());
+		verify(profileImages, never()).findByIdForUpdate(anyLong());
+	}
+
+	@Test
+	void DM_처리가_최종_실패해도_이미_REMOVED면_그대로다() throws Exception {
+		// given
+		MediaJob job = givenClaimed(WorkerFixtures.dmJob(MediaJobKind.PROCESS, 7L, 2));
+		willThrow(new IllegalStateException("업로드 없음")).given(dmProcessHandler).handle(job);
+		com.theclimbingnight.dm.entity.DmMedia media = WorkerFixtures.dmMedia(7L,
+				com.theclimbingnight.dm.entity.DmMediaStatus.REMOVED);
+		given(dmMedias.findByIdForUpdate(7L)).willReturn(Optional.of(media));
+
+		// when
+		processor.runNext(MediaJobLane.MAIN);
+
+		// then
+		assertThat(job.getStatus()).isEqualTo(MediaJobStatus.FAILED);
+		assertThat(media.getStatus()).isEqualTo(com.theclimbingnight.dm.entity.DmMediaStatus.REMOVED);
+		verify(scheduler, never()).onDmMediaDropped(any());
 	}
 
 	@Test

@@ -398,6 +398,8 @@ notification_settings  + dm
 5. 실패하면 1분 → 5분 뒤에 다시 하고 3번째 실패에서 FAILED. `RUNNING`으로 15분 넘은 작업은 다시 큐에 넣는다.
 6. 숨김(`HIDDEN_PENDING`·`HIDDEN`)이면 `QUARANTINE`이 공개본을 비공개 버킷의 `quarantine/`으로 옮기고 Cloudflare 캐시를 비운다. 운영진은 5분짜리 presigned GET으로 격리된 사진을 본다. 복원하면 `RELEASE`가 새 키로 다시 공개한다. 삭제는 `DELETE_MEDIA`가 공개본을 지우고, NAS 원본은 30일 뒤 `PURGE_ORIGINAL`이 지운다.
 
+DM 사진은 같은 방식으로 변환하되 결과물(WebP 두 크기)을 비공개 버킷 `media-incoming`의 `dm/` 아래에 두고, 보여줄 때마다 presigned GET 주소를 새로 서명해 내준다(사용자 1시간, 운영진 5분). NAS 원본은 `dm/yyyy/MM/{id}.jpg`.
+
 ### 굿즈 (1단계)
 
 웹뷰의 굿즈 페이지에서 상품 소개를 보여주고, 구매는 스마트스토어 링크로 넘긴다. 실물 상품이라 나중에 PG 결제를 붙여도 앱스토어 인앱결제 대상이 아니다. PG를 쓰려면 사업자등록과 통신판매업 신고가 필요하다 (3단계 전 준비).

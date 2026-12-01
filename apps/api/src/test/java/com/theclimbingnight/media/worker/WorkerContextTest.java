@@ -66,12 +66,17 @@ class WorkerContextTest {
 			assertThat(other).exists();
 			assertThat(context.getBeansOfType(com.theclimbingnight.media.job.MediaJobScheduler.class)).hasSize(1);
 			java.util.Collection<JobHandler> handlers = context.getBeansOfType(JobHandler.class).values();
-			assertThat(handlers).hasSize(9);
-			assertThat(handlers.stream().map(h -> h.kind() + "/" + h.targetType()).distinct()).hasSize(9);
+			assertThat(handlers).hasSize(12);
+			assertThat(handlers.stream().map(h -> h.kind() + "/" + h.targetType()).distinct()).hasSize(12);
 			assertThat(handlers.stream().filter(h -> h.targetType()
 					== com.theclimbingnight.media.job.MediaTargetType.PROFILE_IMAGE).map(JobHandler::kind))
 					.containsExactlyInAnyOrder(com.theclimbingnight.media.job.MediaJobKind.PROCESS,
 							com.theclimbingnight.media.job.MediaJobKind.QUARANTINE,
+							com.theclimbingnight.media.job.MediaJobKind.DELETE_MEDIA,
+							com.theclimbingnight.media.job.MediaJobKind.PURGE_ORIGINAL);
+			assertThat(handlers.stream().filter(h -> h.targetType()
+					== com.theclimbingnight.media.job.MediaTargetType.DM_MEDIA).map(JobHandler::kind))
+					.containsExactlyInAnyOrder(com.theclimbingnight.media.job.MediaJobKind.PROCESS,
 							com.theclimbingnight.media.job.MediaJobKind.DELETE_MEDIA,
 							com.theclimbingnight.media.job.MediaJobKind.PURGE_ORIGINAL);
 			// DM WebSocket 빈은 서블릿 웹 앱에서만 뜬다

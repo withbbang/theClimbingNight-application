@@ -255,7 +255,7 @@ cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄�
   - `EXPO_PUBLIC_API_URL=https://<PUBLIC_HOST>` (`EXPO_PUBLIC_WEB_URL`은 비움 — 같은 주소)
   - `EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY`, `EXPO_PUBLIC_NAVER_CLIENT_ID`, `EXPO_PUBLIC_NAVER_CLIENT_SECRET`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `EAS_PROJECT_ID`, `GOOGLE_SERVICES_JSON`
 - [ ] **사진 피드 (R2·NAS)**
-  - R2 버킷 두 개: `media-incoming`(비공개)과 `media-public`. `media-incoming`에는 수명 주기 규칙으로 `uploads/` 접두사 객체를 1일 뒤 삭제 (`quarantine/`에는 규칙을 걸지 않는다). 이름을 바꿨다면 `R2_MEDIA_INCOMING_BUCKET`, `R2_MEDIA_PUBLIC_BUCKET`에 그대로 넣는다.
+  - R2 버킷 두 개: `media-incoming`(비공개)과 `media-public`. `media-incoming`에는 수명 주기 규칙으로 `uploads/` 접두사 객체를 1일 뒤 삭제 (`quarantine/`에는 규칙을 걸지 않는다). `dm/` 접두사에는 수명 주기 규칙을 걸지 않는다(DM 사진 변환본). 이름을 바꿨다면 `R2_MEDIA_INCOMING_BUCKET`, `R2_MEDIA_PUBLIC_BUCKET`에 그대로 넣는다.
   - `media-public`에 커스텀 도메인 `media.<도메인>` 연결 (Settings → Custom Domains). `MEDIA_PUBLIC_BASE_URL=https://media.<도메인>`. `r2.dev` 공개 주소는 켜지 않는다.
   - R2 API 토큰: 위 두 버킷에만 Object Read & Write → `R2_MEDIA_ACCESS_KEY_ID`, `R2_MEDIA_SECRET_ACCESS_KEY`. 계정 ID는 기존 `R2_ACCOUNT_ID`.
   - Cloudflare API 토큰(My Profile → API Tokens): 해당 Zone의 Cache Purge 권한만 → `CLOUDFLARE_CACHE_PURGE_TOKEN`, Zone ID(도메인 Overview 오른쪽)는 `CLOUDFLARE_ZONE_ID`.
@@ -265,6 +265,7 @@ cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄�
   - 작업 폴더: `mkdir -p /volume1/docker/theclimbingnight/media/work` 후 `chown -R 10001:10001 /volume1/docker/theclimbingnight/media/work`. 경로를 `MEDIA_WORK_HOST_DIR`에 넣는다. 워커가 그 아래 `theclimbingnight-media`를 만들어 쓰니 하위 폴더는 직접 만들지 않아도 된다. 임시 파일뿐이라 백업하지 않는다.
   - render 그룹 gid: NAS에서 `ls -ln /dev/dri/renderD128`의 네 번째 칸 숫자를 `DRI_RENDER_GID`에 넣는다. 장치가 없으면 `/dev/dri`가 보이는지 먼저 확인한다 (Synology는 모듈이 안 올라와 있으면 root로 `modprobe i915`).
   - 배포 뒤 `sudo docker exec <worker 컨테이너> vainfo`에 `VAProfileH264Main : VAEntrypointEncSlice`가 보이는지 확인한다. 안 보이면 워커가 소프트웨어 인코딩으로 동작한다.
+  - 배포 뒤 DM에서 사진 한 장을 보내 `media-incoming`에 `dm/` 객체 두 개(`l.webp`·`s.webp`)가 생기고 NAS 원본 폴더에 `dm/yyyy/MM/{id}.jpg`가 생겼는지 확인한다.
   - Cloudflare R2 사용량 알림: Notifications → R2 저장 용량 50GB 도달 시 알림을 만든다.
 - [ ] **스토어 등록 주소**
   - 개인정보처리방침: `https://<PUBLIC_HOST>/app/privacy`

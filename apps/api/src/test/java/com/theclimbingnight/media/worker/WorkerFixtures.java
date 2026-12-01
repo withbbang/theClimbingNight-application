@@ -6,6 +6,8 @@ import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.feed.entity.PostMedia;
 import com.theclimbingnight.feed.entity.PostMediaStatus;
 import com.theclimbingnight.feed.entity.PostStatus;
+import com.theclimbingnight.dm.entity.DmMedia;
+import com.theclimbingnight.dm.entity.DmMediaStatus;
 import com.theclimbingnight.media.job.MediaJob;
 import com.theclimbingnight.media.job.MediaJobKind;
 import com.theclimbingnight.media.job.MediaJobLane;
@@ -91,6 +93,22 @@ final class WorkerFixtures {
 	static MediaJob profileJob(MediaJobKind kind, long targetId, int attempts) {
 		MediaJob job = MediaJob.queue(kind, MediaTargetType.PROFILE_IMAGE, targetId, NOW);
 		ReflectionTestUtils.setField(job, "id", 901L);
+		ReflectionTestUtils.setField(job, "attempts", attempts);
+		return job;
+	}
+
+	/** 업로드 키 uploads/u{id}.jpg, 결과 dm/k{id}/l.webp·s.webp. */
+	static DmMedia dmMedia(long id, DmMediaStatus status) {
+		DmMedia media = DmMedia.start(3L, USER_ID, "11111111-1111-1111-1111-111111111111", "uploads/u" + id + ".jpg",
+				"dm/k" + id + "/l.webp", "dm/k" + id + "/s.webp", 100);
+		ReflectionTestUtils.setField(media, "id", id);
+		ReflectionTestUtils.setField(media, "status", status);
+		return media;
+	}
+
+	static MediaJob dmJob(MediaJobKind kind, long targetId, int attempts) {
+		MediaJob job = MediaJob.queue(kind, MediaTargetType.DM_MEDIA, targetId, NOW);
+		ReflectionTestUtils.setField(job, "id", 902L);
 		ReflectionTestUtils.setField(job, "attempts", attempts);
 		return job;
 	}

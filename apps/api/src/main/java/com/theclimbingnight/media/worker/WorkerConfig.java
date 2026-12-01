@@ -1,5 +1,6 @@
 package com.theclimbingnight.media.worker;
 
+import com.theclimbingnight.dm.repository.DmMediaRepository;
 import com.theclimbingnight.feed.repository.PostMediaRepository;
 import com.theclimbingnight.feed.repository.PostRepository;
 import com.theclimbingnight.media.MediaProperties;
@@ -146,6 +147,26 @@ public class WorkerConfig {
 		return new ProfilePurgeOriginalJobHandler(originals, images, workerTransactionTemplate);
 	}
 
+	@Bean
+	DmProcessJobHandler dmProcessJobHandler(MediaStorage storage, OriginalStore originals, ImageTranscoder transcoder,
+			DmMediaRepository dmMedias, TransactionTemplate workerTransactionTemplate, Clock clock,
+			WorkerProperties properties) {
+		return new DmProcessJobHandler(storage, originals, transcoder, dmMedias, workerTransactionTemplate, clock,
+				properties.workDir());
+	}
+
+	@Bean
+	DmDeleteMediaJobHandler dmDeleteMediaJobHandler(MediaStorage storage, DmMediaRepository dmMedias,
+			TransactionTemplate workerTransactionTemplate) {
+		return new DmDeleteMediaJobHandler(storage, dmMedias, workerTransactionTemplate);
+	}
+
+	@Bean
+	DmPurgeOriginalJobHandler dmPurgeOriginalJobHandler(OriginalStore originals, DmMediaRepository dmMedias,
+			TransactionTemplate workerTransactionTemplate) {
+		return new DmPurgeOriginalJobHandler(originals, dmMedias, workerTransactionTemplate);
+	}
+
 	/**
 	 * 두 루프가 함께 쓰는 처리기. 만들 때(루프가 돌기 전) 작업 폴더를 (없으면) 만들고 남은 {@code media-*} 찌꺼기를 지운다. 루프는
 	 * 모든 빈이 만들어진 뒤에 시작하므로 지우는 동안 쓰는 폴더가 없다.
@@ -153,11 +174,11 @@ public class WorkerConfig {
 	@Bean
 	MediaJobProcessor mediaJobProcessor(MediaJobRepository jobs, List<JobHandler> handlers, RetryPolicy retryPolicy,
 			PostRepository posts, PostMediaRepository mediaRepository, ProfileImageRepository profileImages,
-			UserRepository users, MediaJobScheduler scheduler, TransactionTemplate workerTransactionTemplate,
+			DmMediaRepository dmMedias, UserRepository users, MediaJobScheduler scheduler, TransactionTemplate workerTransactionTemplate,
 			Clock clock, WorkerProperties properties) {
 		WorkDirCleaner.prepare(properties.workDir());
-		return new MediaJobProcessor(jobs, handlers, retryPolicy, posts, mediaRepository, profileImages, users,
-				scheduler, workerTransactionTemplate, clock);
+		return new MediaJobProcessor(jobs, handlers, retryPolicy, posts, mediaRepository, profileImages, dmMedias,
+				users, scheduler, workerTransactionTemplate, clock);
 	}
 
 	/** 영상 변환을 뺀 모든 작업. 멈출 때 하던 작업(수 초)을 마친다. 두 줄의 멈춘 작업 되돌리기도 이 루프만 한다. */

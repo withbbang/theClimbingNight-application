@@ -1,5 +1,7 @@
 package com.theclimbingnight.media.worker;
 
+import com.theclimbingnight.dm.entity.DmMediaStatus;
+import com.theclimbingnight.dm.repository.DmMediaRepository;
 import com.theclimbingnight.feed.entity.Post;
 import com.theclimbingnight.media.job.MediaJobLane;
 import com.theclimbingnight.feed.repository.PostMediaRepository;
@@ -29,7 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 실행할 작업 하나를 가져와(조건부 UPDATE로 claim) (종류, 대상 종류)별 처리기에 넘긴다. 성공하면 DONE, 예외면 재시도
  * 정책에 따라 다시 QUEUED 또는 FAILED. {@link UnprocessableMediaException}(검사 실패)은 재시도 없이 바로 FAILED. 게시물 사진을 공개하는 작업(PROCESS·RELEASE)이 FAILED로 끝나면 사진도 FAILED로,
  * 게시물이 아직 PENDING이면 게시물도 FAILED로 둔다. 숨긴 글의 상태는 바꾸지 않는다. 프로필 사진 PROCESS가 FAILED로
- * 끝나면 사진이 아직 PROCESSING일 때만 FAILED로 둔다(그새 내려진 사진은 REMOVED 그대로).
+ * 끝나면 사진이 아직 PROCESSING일 때만 FAILED로 둔다(그새 내려진 사진은 REMOVED 그대로). DM 사진 PROCESS도 같다.
  * 처리 중 스레드가 인터럽트되면(VIDEO 루프의 종료 신호) 실패로 세지 않고 시도 횟수 그대로 QUEUED로 되돌린다. 배포할
  * 때마다 재시도 횟수를 잃지 않게 한다. 되돌린 뒤 인터럽트 표시를 다시 켜 루프가 멈추게 한다.
  */
@@ -44,6 +46,7 @@ public class MediaJobProcessor {
 	private final PostRepository posts;
 	private final PostMediaRepository mediaRepository;
 	private final ProfileImageRepository profileImages;
+	private final DmMediaRepository dmMedias;
 	private final UserRepository users;
 	private final MediaJobScheduler scheduler;
 	private final TransactionTemplate tx;
@@ -51,7 +54,7 @@ public class MediaJobProcessor {
 
 	public MediaJobProcessor(MediaJobRepository jobs, List<JobHandler> handlers, RetryPolicy retryPolicy,
 			PostRepository posts, PostMediaRepository mediaRepository, ProfileImageRepository profileImages,
-			UserRepository users, MediaJobScheduler scheduler, TransactionTemplate tx, Clock clock) {
+			DmMediaRepository dmMedias, UserRepository users, MediaJobScheduler scheduler, TransactionTemplate tx, Clock clock) {
 		this.jobs = jobs;
 		for (JobHandler h : handlers) {
 			HandlerKey key = new HandlerKey(h.kind(), h.targetType());
@@ -63,6 +66,7 @@ public class MediaJobProcessor {
 		this.posts = posts;
 		this.mediaRepository = mediaRepository;
 		this.profileImages = profileImages;
+		this.dmMedias = dmMedias;
 		this.users = users;
 		this.scheduler = scheduler;
 		this.tx = tx;
@@ -181,6 +185,9 @@ public class MediaJobProcessor {
 			if (job.getTargetType() == MediaTargetType.PROFILE_IMAGE && job.getKind() == MediaJobKind.PROCESS) {
 				failProfileImage(job.getTargetId());
 			}
+			if (job.getTargetType() == MediaTargetType.DM_MEDIA && job.getKind() == MediaJobKind.PROCESS) {
+				failDmMedia(job.getTargetId());
+			}
 		});
 	}
 
@@ -198,6 +205,17 @@ public class MediaJobProcessor {
 						// 두 처리기는 사진 상태를 보지 않고 키·경로만 보므로 FAILED 행에도 안전하다.
 						scheduler.onProfileImageDropped(i);
 					});
+		});
+	}
+
+	/**
+	 * DM 사진 행만 잠가(워커는 이 행만 잠근다) 아직 PROCESSING일 때만 FAILED로 둔다. failure_notified는 false 그대로 두어
+	 * 게시기가 올린 사람에게 알린다. 결과물·원본은 내린 사진처럼 정리 작업에 맡긴다.
+	 */
+	private void failDmMedia(long mediaId) {
+		dmMedias.findByIdForUpdate(mediaId).filter(m -> m.getStatus() == DmMediaStatus.PROCESSING).ifPresent(m -> {
+			m.markFailed();
+			scheduler.onDmMediaDropped(m);
 		});
 	}
 
