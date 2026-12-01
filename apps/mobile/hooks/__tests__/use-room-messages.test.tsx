@@ -302,12 +302,37 @@ it('stops pulling in the background and catches up at once when the app returns'
   expect(dmApi.messagesAfter).not.toHaveBeenCalled();
 
   // when
+  // 돌아오면 다시 연결을 기다렸다가 열리면 한 번 받는다.
   await act(async () => appStateListeners.forEach((listener) => listener('active')));
+  await tick(10);
+  expect(dmApi.messagesAfter).not.toHaveBeenCalled();
+  await act(async () => FakeWebSocket.last().open());
   await tick(10);
 
   // then
   expect(dmApi.messagesAfter).toHaveBeenCalledTimes(1);
   expect(dmApi.messagesAfter).toHaveBeenCalledWith(ROOM_ID, 3);
+});
+
+it('catches up at once when reconnecting fails after the app returns', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  await setup();
+  await act(async () => appStateListeners.forEach((listener) => listener('background')));
+  await act(async () => appStateListeners.forEach((listener) => listener('active')));
+  await tick(10);
+  expect(dmApi.messagesAfter).not.toHaveBeenCalled();
+
+  // when
+  await act(async () => FakeWebSocket.last().close(1006));
+  await tick(10);
+
+  // then
+  expect(dmApi.messagesAfter).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(dmApi.messages).mock.calls).toEqual([
+    [ROOM_ID, null],
+    [ROOM_ID, null],
+  ]);
 });
 
 it('catches up at once when entering a room already in the cache', async () => {

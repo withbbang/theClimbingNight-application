@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 
@@ -745,4 +747,289 @@ it('opens the room info from the header', async () => {
 
   // then
   expect(mockPush).toHaveBeenCalledWith('/dm/1/info');
+});
+
+it('keeps a hide that arrived while the latest page was loading', async () => {
+  // given
+  await startAs('USER');
+  let release: (() => void) | null = null;
+  let pages = 0;
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: () => {
+      pages += 1;
+      const reply = latest(message(3, { body: '가려질 글' }));
+      // 다시 연결 때 받는 최신 페이지는 HIDDEN 이벤트보다 늦게 도착한다.
+      return pages === 1 ? reply : new Promise((resolve) => (release = () => resolve(reply)));
+    },
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  await act(async () => FakeWebSocket.last().close(1006));
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1000);
+  });
+  await openSocket();
+  expect(release).not.toBeNull();
+
+  // when
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.updated',
+      data: { roomId: 1, message: message(3, { status: 'HIDDEN', body: null }) },
+    }),
+  );
+  await flush();
+  expect(screen.getByText('운영진이 가린 메시지예요')).toBeOnTheScreen();
+  await act(async () => release?.());
+  await flush();
+
+  // then
+  expect(screen.getByText('운영진이 가린 메시지예요')).toBeOnTheScreen();
+  expect(screen.queryByText('가려질 글')).toBeNull();
+  const cached = queryClient.getQueryData<{ messages: DmMessageResponse[] }>(['dm', 'messages', 1]);
+  expect(cached?.messages.find((item) => item.id === 3)?.status).toBe('HIDDEN');
+});
+
+/** 앱을 뒤로 보냈다가 앞으로 가져온다. useDmRealtime이 연결을 닫았다가 새로 만든다. */
+async function backgroundAndReturn() {
+  const listen = jest.mocked(AppState.addEventListener);
+  const emit = (state: string) =>
+    listen.mock.calls.forEach(([type, on]) => type === 'change' && on(state as 'active'));
+  await act(async () => emit('background'));
+  await flush();
+  await act(async () => emit('active'));
+  await flush();
+}
+
+it('catches up once when the app returns to the foreground', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  const pulls = server.count(after(3));
+  const pages = server.count(MESSAGES);
+
+  // when
+  await backgroundAndReturn();
+  await openSocket();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+
+  // then
+  expect(server.count(after(3))).toBe(pulls + 1);
+  expect(server.count(MESSAGES)).toBe(pages + 1);
+});
+
+it('still catches up when the connection does not open after returning to the foreground', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  const pulls = server.count(after(3));
+  const pages = server.count(MESSAGES);
+
+  // when
+  await backgroundAndReturn();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(10_000);
+  });
+  await flush();
+
+  // then
+  expect(server.count(after(3))).toBe(pulls + 1);
+  expect(server.count(MESSAGES)).toBe(pages + 1);
+});
+
+it('refetches the badge once for a read while the connection is open', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    '/dm/unread-count': ok({ count: 0 }),
+    'PUT /dm/rooms/1/read': ok(null),
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  const badges = server.count('/dm/unread-count');
+
+  // when
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+  // 서버는 읽은 사람의 연결에도 dm.room.read를 보낸다.
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.room.read',
+      data: { roomId: 1, userId: 1, lastReadMessageId: 5 },
+    }),
+  );
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+
+  // then
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+  expect(server.count('/dm/unread-count')).toBe(badges + 1);
+});
+
+it('refetches the badge after a read while the connection is not open', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    '/dm/unread-count': ok({ count: 0 }),
+    'PUT /dm/rooms/1/read': ok(null),
+  });
+  await renderApp('/dm/1');
+  const badges = server.count('/dm/unread-count');
+
+  // when
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+
+  // then
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+  expect(server.count('/dm/unread-count')).toBe(badges + 1);
+});
+
+it('clears the send error when the failed message turns out to be saved', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+    [SEND]: fail(500, 'INTERNAL_ERROR', '잠시 후 다시 시도해 주세요.'),
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  await type('메시지 입력', '7시에 봐요');
+  await press('보내기');
+  await flush();
+  expect(screen.getByText('잠시 후 다시 시도해 주세요.')).toBeOnTheScreen();
+  const request = server.calls.find((call) => call.method === 'POST')?.body as {
+    clientMessageId: string;
+  };
+
+  // when
+  // 응답만 잃었고 서버는 저장했다. 같은 clientMessageId의 created가 온다.
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.created',
+      data: {
+        roomId: 1,
+        message: message(4, {
+          sender: me,
+          body: '7시에 봐요',
+          clientMessageId: request.clientMessageId,
+        }),
+      },
+    }),
+  );
+  await flush();
+
+  // then
+  expect(screen.getAllByText('7시에 봐요')).toHaveLength(1);
+  expect(screen.queryByText(/보내지 못했어요$/)).toBeNull();
+  expect(screen.queryByText('잠시 후 다시 시도해 주세요.')).toBeNull();
+});
+
+it('cancels read retries after leaving the room', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4), message(5)),
+    [after(5)]: none,
+    '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+    'PUT /dm/rooms/1/read': fail(500, 'INTERNAL_ERROR', '잠시 후 다시 시도해 주세요.'),
+  });
+  await renderApp('/dm/1');
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+
+  // when
+  await act(async () => router.replace('/dm'));
+  await flush();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(20_000);
+  });
+
+  // then
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+});
+
+it('retries a newer read after the first retry delay even if an older read failed meanwhile', async () => {
+  // given
+  await startAs('USER');
+  const refused = fail(500, 'INTERNAL_ERROR', '잠시 후 다시 시도해 주세요.');
+  let release: (() => void) | null = null;
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4)),
+    [after(4)]: none,
+    'PUT /dm/rooms/1/read': () =>
+      release === null
+        ? new Promise((resolve) => (release = () => resolve(refused)))
+        : refused,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.created',
+      data: { roomId: 1, message: message(5) },
+    }),
+  );
+  await flush();
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(300);
+  });
+
+  // when
+  // 4를 보낸 요청이 실패하는 사이 5를 보낼 예약이 이미 있다. 이 실패는 재시도 횟수를 쓰지 않는다.
+  await act(async () => release?.());
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1000);
+  });
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(2);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(2100);
+  });
+
+  // then
+  expect(server.calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+    { lastReadMessageId: 4 },
+    { lastReadMessageId: 5 },
+    { lastReadMessageId: 5 },
+  ]);
 });

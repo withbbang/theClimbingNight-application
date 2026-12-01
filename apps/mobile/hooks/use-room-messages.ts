@@ -63,6 +63,37 @@ function stillOpen(startEpoch: number) {
   return startEpoch !== 0 && openEpoch() === startEpoch;
 }
 
+/**
+ * 요청을 기다리는 사이 이 방에 온 `dm.message.updated`의 마지막 값을 모은다. 응답은 그 이벤트보다 옛 상태일 수 있어
+ * 응답을 캐시에 넣은 뒤 이 값을 다시 얹는다(이벤트가 더 늦게 보내졌으니 더 새 상태다).
+ */
+async function withRoomUpdates<T>(roomId: number, request: () => Promise<T>) {
+  const updates = new Map<number, DmMessageResponse>();
+  const off = dmSocket.onEvent((event) => {
+    if (event.type === 'dm.message.updated' && event.data.roomId === roomId) {
+      updates.set(event.data.message.id, event.data.message);
+    }
+  });
+  try {
+    const result = await request();
+    return { result, updates: [...updates.values()] };
+  } finally {
+    off();
+  }
+}
+
+/** 응답을 넣은 뒤 그 사이 온 바뀜을 다시 얹는다. 캐시에 없는 메시지는 끼워 넣지 않는다(이벤트와 같은 규칙). */
+function reapply(messages: LocalMessage[], updates: DmMessageResponse[]) {
+  if (updates.length === 0) {
+    return messages;
+  }
+  const known = new Set(messages.map((message) => message.id));
+  return mergeMessages(
+    messages,
+    updates.filter((message) => known.has(message.id)),
+  );
+}
+
 /** 내 메시지를 모두에게 지운다. 성공하면 캐시의 그 메시지를 삭제 상태로 바꾼다. */
 export function useDeleteDmMessage(roomId: number) {
   const client = useQueryClient();
@@ -165,12 +196,17 @@ export function useRoomMessages(roomId: number) {
    */
   const refreshLatest = useCallback(async () => {
     try {
-      const page = await dmApi.messages(roomId, null);
+      const { result: page, updates } = await withRoomUpdates(roomId, () =>
+        dmApi.messages(roomId, null),
+      );
       update((messages) => {
         const known = new Set(messages.map((message) => message.id));
-        return mergeMessages(
-          messages,
-          page.items.filter((item) => known.has(item.id)),
+        return reapply(
+          mergeMessages(
+            messages,
+            page.items.filter((item) => known.has(item.id)),
+          ),
+          updates,
         );
       });
     } catch {
@@ -188,11 +224,13 @@ export function useRoomMessages(roomId: number) {
     let received = start.syncedId;
     try {
       for (;;) {
-        const page = await dmApi.messagesAfter(roomId, after);
+        const { result: page, updates } = await withRoomUpdates(roomId, () =>
+          dmApi.messagesAfter(roomId, after),
+        );
         const newest = newestServerId(page.items);
         received = Math.max(received, newest);
         if (page.items.length > 0) {
-          update((messages) => mergeMessages(messages, page.items));
+          update((messages) => reapply(mergeMessages(messages, page.items), updates));
         }
         if (!page.nextCursor || page.items.length === 0) {
           break;
@@ -221,6 +259,8 @@ export function useRoomMessages(roomId: number) {
   const catching = useRef(false);
   const catchAgain = useRef(false);
   const latestAgain = useRef(false);
+  // 앞으로 돌아와 다시 연결을 기다리느라 미뤄 둔 최신 페이지. 열리면 onOpen이, 끝내 안 열리면 첫 주기가 받는다.
+  const latestOwed = useRef(false);
   const catchUp = useCallback(
     async (withLatest = false) => {
       latestAgain.current ||= withLatest;
@@ -236,6 +276,7 @@ export function useRoomMessages(roomId: number) {
           latestAgain.current = false;
           await catchUpOnce();
           if (latest) {
+            latestOwed.current = false;
             await refreshLatest();
           }
         } while (catchAgain.current);
@@ -254,11 +295,20 @@ export function useRoomMessages(roomId: number) {
     }, []),
   );
   const appActive = useAppActive();
-  const socketOpen = useDmSocketStatus() === 'open';
+  const socketStatus = useDmSocketStatus();
+  const socketOpen = socketStatus === 'open';
 
   const loaded = query.data !== undefined;
   const visible = focused && appActive;
   const receiving = loaded && visible;
+
+  // 앱이 뒤로 갔다 오면 useDmRealtime이 연결을 다시 연다(뒤로 갈 때 닫음). 아래 효과가 이 값을 보고 다시 연결을 기다린다.
+  const backgrounded = useRef(false);
+  useEffect(() => {
+    if (!appActive) {
+      backgrounded.current = true;
+    }
+  }, [appActive]);
 
   // 보고 있는 방의 새 메시지 푸시는 배너를 띄우지 않는다.
   useEffect(() => {
@@ -289,15 +339,29 @@ export function useRoomMessages(roomId: number) {
       void catchUp();
       return;
     }
+    const resumed = backgrounded.current;
+    backgrounded.current = false;
+    // 앞으로 돌아온 참이면 곧 연결이 열리고 onOpen이 같은 일을 한다. 여기서도 받으면 after·최신 페이지가 두 번 나간다.
+    if (resumed && dmSocket.status() !== 'open') {
+      latestOwed.current = true;
+      return;
+    }
     void catchUp(true);
   }, [catchUp, client, key, receiving]);
+
+  // 앞으로 돌아와 다시 연결을 기다렸는데 연결이 실패했으면(다음 시도까지 기다림) 주기를 기다리지 않고 바로 받는다.
+  useEffect(() => {
+    if (receiving && socketStatus === 'waiting' && latestOwed.current) {
+      void catchUp(true);
+    }
+  }, [catchUp, receiving, socketStatus]);
 
   // 연결이 없는 동안만 주기로 받는다. 열려 있으면 이벤트로 온다.
   useEffect(() => {
     if (!receiving || socketOpen) {
       return;
     }
-    const timer = setInterval(() => void catchUp(), DM_FALLBACK_PULL_MS);
+    const timer = setInterval(() => void catchUp(latestOwed.current), DM_FALLBACK_PULL_MS);
     return () => clearInterval(timer);
   }, [catchUp, receiving, socketOpen]);
 
@@ -420,9 +484,19 @@ export function useRoomMessages(roomId: number) {
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 네트워크·서버 오류로 잇달아 실패한 수. 더 큰 id를 보거나 다시 연결되면 0으로.
   const readFailures = useRef(0);
+  // 지금 readTimer가 실패 뒤 다시 보내기 예약인지. 방을 떠날 때 이 예약은 보내지 않고 버린다.
+  const readRetrying = useRef(false);
+  const left = useRef(false);
+  useEffect(
+    () => () => {
+      left.current = true;
+    },
+    [],
+  );
 
   const flushRead = useCallback(() => {
     readTimer.current = null;
+    readRetrying.current = false;
     const target = pendingRead.current;
     // 나가거나 차단해 캐시에서 지운 방에는 보내지 않는다.
     if (target <= lastRead.current || client.getQueryData(key) === undefined) {
@@ -433,8 +507,12 @@ export function useRoomMessages(roomId: number) {
     dmApi.read(roomId, target).then(
       () => {
         readFailures.current = 0;
-        void client.invalidateQueries({ queryKey: dmKeys.rooms });
-        void client.invalidateQueries({ queryKey: dmKeys.unreadCount });
+        // 연결이 열려 있으면 서버가 내 기기에도 dm.room.read를 보내고 useDmRealtime이 같은 키를 무효화한다.
+        // 여기서도 하면 목록·배지를 두 번 받는다. 그 이벤트가 빠져도 다시 연결될 때 목록·배지를 다시 받는다.
+        if (dmSocket.status() !== 'open') {
+          void client.invalidateQueries({ queryKey: dmKeys.rooms });
+          void client.invalidateQueries({ queryKey: dmKeys.unreadCount });
+        }
       },
       (error: unknown) => {
         // 서버가 받지 않는 값(4xx)은 보낸 것으로 치고 버린다. 더 큰 id를 보면 그 값을 보낸다.
@@ -445,12 +523,17 @@ export function useRoomMessages(roomId: number) {
         if (lastRead.current === target) {
           lastRead.current = before;
         }
+        // 방을 떠났으면 다시 보내지 않는다. 이미 예약된 보내기가 있으면 그게 이 값까지 보내니 횟수를 쓰지 않는다.
+        if (left.current || readTimer.current) {
+          return;
+        }
         const delay = READ_RETRY_MS[readFailures.current];
         if (delay === undefined) {
           return;
         }
         readFailures.current += 1;
-        readTimer.current ??= setTimeout(flushRead, delay);
+        readRetrying.current = true;
+        readTimer.current = setTimeout(flushRead, delay);
       },
     );
   }, [client, key, roomId]);
@@ -491,11 +574,16 @@ export function useRoomMessages(roomId: number) {
     });
   }, [catchUp, flushRead, receiving]);
 
-  // 방을 떠날 때 묶어 둔 읽음이 있으면 바로 보낸다.
+  // 방을 떠날 때 묶어 둔 읽음이 있으면 바로 보낸다. 실패 뒤 다시 보내기 예약은 취소만 한다.
   useEffect(
     () => () => {
       if (readTimer.current) {
         clearTimeout(readTimer.current);
+        if (readRetrying.current) {
+          readTimer.current = null;
+          readRetrying.current = false;
+          return;
+        }
         // forgetDmRoom으로 캐시가 지워졌으면 flushRead가 보내지 않는다.
         flushRead();
       }
@@ -503,9 +591,14 @@ export function useRoomMessages(roomId: number) {
     [flushRead],
   );
 
+  const messages = query.data?.messages ?? [];
+  // 실패 문구는 보내지 못한 말풍선이 있는 동안만 보인다. 다시 보내기·삭제뿐 아니라 그 메시지가 이벤트·빈 곳 채우기로
+  // 서버에 있던 것으로 확인돼 말풍선이 사라져도 함께 지운다.
+  const hasFailed = messages.some((message) => message.local === 'failed');
+
   return {
     query,
-    messages: query.data?.messages ?? [],
+    messages,
     loadOlder,
     hasOlder: !!query.data?.cursor,
     isLoading: query.isPending,
@@ -513,7 +606,7 @@ export function useRoomMessages(roomId: number) {
     send,
     retry,
     discard,
-    sendError,
+    sendError: hasFailed ? sendError : null,
     markSeen,
   };
 }
