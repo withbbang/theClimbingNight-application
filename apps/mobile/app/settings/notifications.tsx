@@ -97,6 +97,15 @@ function Settings() {
                 />
               </FadeInItem>
               <FadeInItem index={3}>
+                <Toggle
+                  label="메시지"
+                  description="새 메시지가 오면 알려 드려요. 대화방마다 따로 끌 수도 있어요."
+                  value={shown.dm}
+                  disabled={update.isPending}
+                  onChange={(dm) => void update.submit({ ...saved, dm })}
+                />
+              </FadeInItem>
+              <FadeInItem index={4}>
                 <AppText variant="caption" tone="muted">
                   신청한 벙의 확정, 취소, 일정과 문의 답변, 인증 결과는 항상 알려 드려요.
                 </AppText>

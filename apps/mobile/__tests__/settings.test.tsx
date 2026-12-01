@@ -44,7 +44,7 @@ const allow = (granted: boolean) =>
 const SETTINGS = '/notification-settings/me';
 const PUT = 'PUT ' + SETTINGS;
 const ME = '/users/me';
-const bothOn = ok({ newMeetup: true, newNotice: true });
+const bothOn = ok({ newMeetup: true, newNotice: true, dm: true });
 const toggle = (name: string) => screen.getByRole('switch', { name });
 
 async function flip(name: string) {
@@ -57,19 +57,46 @@ beforeEach(async () => {
   await startAs('MEMBER');
 });
 
-it('toggles one setting and sends both values', async () => {
+it('toggles one setting and sends all values', async () => {
   const server = mockServer({
     [SETTINGS]: bothOn,
-    [PUT]: ok({ newMeetup: false, newNotice: true }),
+    [PUT]: ok({ newMeetup: false, newNotice: true, dm: true }),
   });
   await renderApp('/settings/notifications');
   await flip('새 벙');
   expect(server.calls.find((c) => c.method === 'PUT')?.body).toEqual({
     newMeetup: false,
     newNotice: true,
+    dm: true,
   });
   expect(toggle('새 벙')).not.toBeChecked();
   expect(toggle('새 공지')).toBeChecked();
+  expect(toggle('메시지')).toBeChecked();
+});
+
+it('turns off message notifications and keeps the other two', async () => {
+  const server = mockServer({
+    [SETTINGS]: bothOn,
+    [PUT]: ok({ newMeetup: true, newNotice: true, dm: false }),
+  });
+  await renderApp('/settings/notifications');
+  expect(toggle('메시지')).toHaveAccessibleName('메시지');
+  await flip('메시지');
+  expect(server.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+    newMeetup: true,
+    newNotice: true,
+    dm: false,
+  });
+  expect(toggle('메시지')).not.toBeChecked();
+  expect(toggle('새 벙')).toBeChecked();
+});
+
+it('explains the message setting', async () => {
+  mockServer({ [SETTINGS]: bothOn });
+  await renderApp('/settings/notifications');
+  expect(
+    screen.getByText('새 메시지가 오면 알려 드려요. 대화방마다 따로 끌 수도 있어요.'),
+  ).toBeOnTheScreen();
 });
 
 it('restores the switch and shows the error when saving fails', async () => {
@@ -94,7 +121,7 @@ it('ignores presses while saving', async () => {
   expect(toggle('새 벙')).not.toBeChecked();
   await flip('새 공지');
   expect(server.count(PUT)).toBe(1);
-  await act(async () => finish(ok({ newMeetup: false, newNotice: true })));
+  await act(async () => finish(ok({ newMeetup: false, newNotice: true, dm: true })));
 });
 
 it('offers the system settings when notifications are denied', async () => {

@@ -5,10 +5,12 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 
 import { apiFetch } from '@/lib/api';
+import { setVisibleDmRoom } from '@/lib/dm-visible-room';
 import {
   clearRegisteredPushToken,
   getRegisteredPushToken,
   registerPushToken,
+  shouldPresentPush,
   waitForPushRegistration,
 } from '@/lib/push';
 import { sessionStore } from '@/lib/session-store';
@@ -39,6 +41,8 @@ jest.mock('expo-notifications', () => ({
 }));
 jest.mock('@/lib/api', () => ({ apiFetch: jest.fn() }));
 
+// 모듈을 불러올 때 한 번 등록한다. beforeEach의 clearAllMocks보다 먼저 꺼내 둔다.
+const handler = jest.mocked(Notifications.setNotificationHandler).mock.calls[0]?.[0];
 const put = jest.mocked(apiFetch);
 const getPermissions = jest.mocked(Notifications.getPermissionsAsync);
 const requestPermissions = jest.mocked(Notifications.requestPermissionsAsync);
@@ -60,7 +64,62 @@ beforeEach(async () => {
   await sessionStore.signIn(tokens('1'));
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  setVisibleDmRoom(null);
+  jest.restoreAllMocks();
+});
+
+function received(data: Record<string, unknown>) {
+  return { date: 0, request: { content: { data } } } as unknown as Notifications.Notification;
+}
+
+it('hides a message push for the room being viewed', () => {
+  setVisibleDmRoom(7);
+  expect(shouldPresentPush({ type: 'DM_MESSAGE', roomId: 7 })).toBe(false);
+  expect(shouldPresentPush({ type: 'DM_MESSAGE', roomId: '7' })).toBe(false);
+});
+
+it('shows a message push for another room', () => {
+  setVisibleDmRoom(7);
+  expect(shouldPresentPush({ type: 'DM_MESSAGE', roomId: 8 })).toBe(true);
+});
+
+it('shows a message push when no room is being viewed', () => {
+  expect(shouldPresentPush({ type: 'DM_MESSAGE', roomId: 7 })).toBe(true);
+  expect(shouldPresentPush({ type: 'DM_MESSAGE' })).toBe(true);
+});
+
+it.each([{ type: 'NOTICE_PUBLISHED', roomId: 7 }, { roomId: 7 }, null, undefined, 'x'])(
+  'shows %p even while a room is being viewed',
+  (data) => {
+    setVisibleDmRoom(7);
+    expect(shouldPresentPush(data)).toBe(true);
+  },
+);
+
+it('turns off banner, list and sound for the room being viewed', async () => {
+  setVisibleDmRoom(7);
+  await expect(
+    handler?.handleNotification(received({ type: 'DM_MESSAGE', roomId: 7 })),
+  ).resolves.toEqual({
+    shouldShowBanner: false,
+    shouldShowList: false,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  });
+});
+
+it('presents other pushes with banner, list and sound', async () => {
+  setVisibleDmRoom(7);
+  await expect(
+    handler?.handleNotification(received({ type: 'DM_MESSAGE', roomId: 8 })),
+  ).resolves.toEqual({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  });
+});
 
 it('creates the default Android channel before asking permission', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

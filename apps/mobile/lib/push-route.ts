@@ -1,6 +1,7 @@
 import type { QueryKey } from '@tanstack/react-query';
 import type { Href } from 'expo-router';
 
+import { dmKeys } from '@/hooks/use-dm';
 import { parseId } from '@/lib/parse-id';
 
 interface PushRule {
@@ -39,6 +40,17 @@ const RULES = new Map<unknown, PushRule>([
         return id === null ? '/inquiries' : `/inquiries/${id}`;
       },
       keys: [['inquiries']],
+    },
+  ],
+  [
+    'DM_MESSAGE',
+    {
+      route: (data) => {
+        const id = idOf(data, 'roomId');
+        return id === null ? '/dm' : `/dm/${id}`;
+      },
+      // 열린 방의 메시지는 실시간 이벤트와 빈 곳 채우기가 맞춘다.
+      keys: [dmKeys.rooms, dmKeys.unreadCount],
     },
   ],
   ['REPORT_SUBMITTED', { route: () => '/admin/reports', keys: [['report-targets']] }],

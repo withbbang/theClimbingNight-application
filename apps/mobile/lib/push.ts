@@ -6,19 +6,36 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 
 import { apiFetch } from '@/lib/api';
+import { visibleDmRoom } from '@/lib/dm-visible-room';
+import { parseId } from '@/lib/parse-id';
 import { sessionStore } from '@/lib/session-store';
 
 const KEY = 'expoPushToken';
 
 let inFlight: Promise<unknown> = Promise.resolve();
 
+/** 지금 보고 있는 방의 새 메시지 푸시면 띄우지 않는다. 메시지는 이미 화면에 들어와 있다. */
+export function shouldPresentPush(data: unknown): boolean {
+  if (typeof data !== 'object' || data === null || !('type' in data)) {
+    return true;
+  }
+  if (data.type !== 'DM_MESSAGE' || !('roomId' in data)) {
+    return true;
+  }
+  const roomId = parseId(data.roomId);
+  return roomId === null || roomId !== visibleDmRoom();
+}
+
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const present = shouldPresentPush(notification.request.content.data);
+    return {
+      shouldShowBanner: present,
+      shouldShowList: present,
+      shouldPlaySound: present,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 export function getRegisteredPushToken(): Promise<string | null> {

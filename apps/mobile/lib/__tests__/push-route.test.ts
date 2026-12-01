@@ -15,6 +15,11 @@ it.each([
   [{ type: 'NOTICE_PUBLISHED', noticeId: '../my' }, '/notices'],
   [{ type: 'NOTICE_PUBLISHED' }, '/notices'],
   [{ type: 'REPORT_SUBMITTED' }, '/admin/reports'],
+  [{ type: 'DM_MESSAGE', roomId: 7 }, '/dm/7'],
+  [{ type: 'DM_MESSAGE', roomId: '7' }, '/dm/7'],
+  [{ type: 'DM_MESSAGE', roomId: '../my' }, '/dm'],
+  [{ type: 'DM_MESSAGE', roomId: 0 }, '/dm'],
+  [{ type: 'DM_MESSAGE' }, '/dm'],
 ])('routes %p to %s', (data, route) => {
   expect(routeForPush(data)).toBe(route);
 });
@@ -26,6 +31,13 @@ it.each([
   ['INQUIRY_ANSWERED', [['inquiries']]],
   ['NOTICE_PUBLISHED', [['notices']]],
   ['REPORT_SUBMITTED', [['report-targets']]],
+  [
+    'DM_MESSAGE',
+    [
+      ['dm', 'rooms'],
+      ['dm', 'unread-count'],
+    ],
+  ],
 ])('refetches for %s', (type, keys) => {
   expect(queryKeysForPush({ type })).toEqual(keys);
 });
