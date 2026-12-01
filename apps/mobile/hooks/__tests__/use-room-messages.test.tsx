@@ -5,10 +5,13 @@ import { act, renderHook } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { dmKeys } from '@/hooks/use-dm';
-import { useRoomMessages } from '@/hooks/use-room-messages';
+import { useDmRealtime } from '@/hooks/use-dm-realtime';
+import { DM_FALLBACK_PULL_MS, useRoomMessages } from '@/hooks/use-room-messages';
 import { ApiError } from '@/lib/api-error';
 import { dmApi } from '@/lib/dm-api';
+import { dmSocket } from '@/lib/dm-socket';
 import { sessionStore } from '@/lib/session-store';
+import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { tokens } from '@/test-utils/tokens';
 import type { CursorResponse } from '@/types/api/common';
 import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
@@ -96,10 +99,45 @@ async function setup() {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
-  const hook = await renderHook(() => useRoomMessages(ROOM_ID), { wrapper });
+  // 루트 레이아웃처럼 연결과 이벤트 반영을 같이 둔다.
+  const hook = await renderHook(
+    () => {
+      useDmRealtime();
+      return useRoomMessages(ROOM_ID);
+    },
+    { wrapper },
+  );
   await tick(10);
   return hook;
 }
+
+/** 훅을 그리기 전에 연결을 열어 둔다. 첫 페이지를 열린 연결에서 받는다. */
+async function openBeforeRender() {
+  await act(async () => dmSocket.start());
+  await tick(10);
+  await act(async () => FakeWebSocket.last().open());
+}
+
+async function openSocket() {
+  await act(async () => FakeWebSocket.last().open());
+  await tick(10);
+}
+
+/** 서버가 연결을 끊는다. 연결 관리자는 1초 뒤 새 연결을 만든다. */
+async function dropSocket() {
+  await act(async () => FakeWebSocket.last().close(1006));
+  await tick(1000);
+}
+
+async function emit(type: 'dm.message.created' | 'dm.message.updated', msg: DmMessageResponse) {
+  await act(async () =>
+    FakeWebSocket.last().message({ type, data: { roomId: ROOM_ID, message: msg } }),
+  );
+  await tick(10);
+}
+
+const mine = (id: number, clientMessageId: string, body = '안녕') =>
+  message(id, { sender: { id: 1, nickname: '별이', avatarUrl: null }, body, clientMessageId });
 
 const ids = (messages: { id: number }[]) => messages.map((m) => m.id);
 
@@ -128,25 +166,62 @@ it('loads the latest page oldest first and prepends older pages', async () => {
   expect(result.current.hasOlder).toBe(false);
 });
 
-it('pulls messages after the newest id every 3 seconds and merges them', async () => {
+it('does not pull after while the connection is open', async () => {
   // given
   jest.mocked(dmApi.messages).mockResolvedValue(page([message(3), message(2)]));
-  jest.mocked(dmApi.messagesAfter).mockResolvedValueOnce(page([message(4)]));
-  const { result } = await setup();
+  await openBeforeRender();
+
+  // when
+  await setup();
+  await tick(3000);
+  await tick(DM_FALLBACK_PULL_MS);
+
+  // then
   expect(dmApi.messagesAfter).not.toHaveBeenCalled();
+});
+
+it('shows a message from a created event', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  await openBeforeRender();
+  const { result } = await setup();
 
   // when
-  await tick(3000);
+  await emit('dm.message.created', message(4));
 
   // then
-  expect(dmApi.messagesAfter).toHaveBeenCalledWith(ROOM_ID, 3);
-  expect(ids(result.current.messages)).toEqual([2, 3, 4]);
+  expect(ids(result.current.messages)).toEqual([3, 4]);
+  expect(dmApi.messagesAfter).not.toHaveBeenCalled();
+});
+
+it('fills the gap after syncedId when the connection opens again', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  jest
+    .mocked(dmApi.send)
+    .mockImplementation(async (_room, request) => mine(9, request.clientMessageId));
+  await openBeforeRender();
+  const { result } = await setup();
+  // 같은 연결에서 온 이벤트는 빈틈이 없으니 syncedId를 올린다.
+  await emit('dm.message.created', message(4));
+  await dropSocket();
+  // 끊긴 사이 보낸 응답으로 더 큰 id가 캐시에 들어온다. 5~8은 아직 못 받았다.
+  await act(async () => result.current.send('안녕'));
+  await tick(10);
+  expect(ids(result.current.messages)).toEqual([3, 4, 9]);
+  jest.mocked(dmApi.messagesAfter).mockResolvedValueOnce(page([message(5), message(9)]));
 
   // when
-  await tick(3000);
+  await openSocket();
 
   // then
-  expect(dmApi.messagesAfter).toHaveBeenLastCalledWith(ROOM_ID, 4);
+  expect(jest.mocked(dmApi.messagesAfter).mock.calls).toEqual([[ROOM_ID, 4]]);
+  expect(ids(result.current.messages)).toEqual([3, 4, 5, 9]);
+  // 다시 열린 연결에서 맞췄으니 이 뒤 이벤트는 syncedId를 올린다.
+  expect(client.getQueryData(dmKeys.messages(ROOM_ID))).toMatchObject({
+    syncedId: 9,
+    syncedEpoch: dmSocket.epoch(),
+  });
 });
 
 it('keeps pulling right away while nextCursor is present', async () => {
@@ -159,7 +234,7 @@ it('keeps pulling right away while nextCursor is present', async () => {
   const { result } = await setup();
 
   // when
-  await tick(3000);
+  await openSocket();
 
   // then
   expect(jest.mocked(dmApi.messagesAfter).mock.calls).toEqual([
@@ -169,6 +244,33 @@ it('keeps pulling right away while nextCursor is present', async () => {
   expect(ids(result.current.messages)).toEqual([3, 4, 5, 6]);
 });
 
+it('pulls after syncedId every 10 seconds while the connection is not open', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3), message(2)]));
+  jest.mocked(dmApi.messagesAfter).mockResolvedValueOnce(page([message(4)]));
+  const { result } = await setup();
+
+  // when
+  await tick(DM_FALLBACK_PULL_MS - 100);
+
+  // then
+  expect(dmApi.messagesAfter).not.toHaveBeenCalled();
+
+  // when
+  await tick(100);
+
+  // then
+  expect(dmApi.messagesAfter).toHaveBeenCalledWith(ROOM_ID, 3);
+  expect(ids(result.current.messages)).toEqual([2, 3, 4]);
+
+  // when
+  await tick(DM_FALLBACK_PULL_MS);
+
+  // then
+  expect(dmApi.messagesAfter).toHaveBeenLastCalledWith(ROOM_ID, 4);
+  expect(dmApi.messagesAfter).toHaveBeenCalledTimes(2);
+});
+
 it('stops pulling in the background and catches up at once when the app returns', async () => {
   // given
   jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
@@ -176,7 +278,7 @@ it('stops pulling in the background and catches up at once when the app returns'
   await act(async () => appStateListeners.forEach((listener) => listener('background')));
 
   // when
-  await tick(9000);
+  await tick(DM_FALLBACK_PULL_MS * 2);
 
   // then
   expect(dmApi.messagesAfter).not.toHaveBeenCalled();
@@ -190,6 +292,25 @@ it('stops pulling in the background and catches up at once when the app returns'
   expect(dmApi.messagesAfter).toHaveBeenCalledWith(ROOM_ID, 3);
 });
 
+it('catches up at once when entering a room already in the cache', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  const first = await setup();
+  await first.unmount();
+
+  // when
+  const hook = await renderHook(() => useRoomMessages(ROOM_ID), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children),
+  });
+  await tick(10);
+
+  // then
+  expect(dmApi.messages).toHaveBeenCalledTimes(1);
+  expect(dmApi.messagesAfter).toHaveBeenCalledWith(ROOM_ID, 3);
+  await hook.unmount();
+});
+
 it('clears its timers when unmounted', async () => {
   // given
   jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
@@ -197,17 +318,18 @@ it('clears its timers when unmounted', async () => {
 
   // when
   await unmount();
-  await tick(9000);
+  await tick(DM_FALLBACK_PULL_MS * 2);
 
   // then
   expect(dmApi.messagesAfter).not.toHaveBeenCalled();
 });
 
-it('shows a sent message only once when a poll brings it before the response', async () => {
+it('shows a sent message only once when its created event comes before the response', async () => {
   // given
   jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
   let respond: (saved: DmMessageResponse) => void = () => {};
   jest.mocked(dmApi.send).mockReturnValue(new Promise((resolve) => (respond = resolve)));
+  await openBeforeRender();
   const { result } = await setup();
 
   // when
@@ -221,13 +343,8 @@ it('shows a sent message only once when a poll brings it before the response', a
   expect(result.current.messages.at(-1)?.id).toBeLessThan(0);
 
   // when
-  const saved = message(4, {
-    sender: { id: 1, nickname: '별이', avatarUrl: null },
-    body: '안녕',
-    clientMessageId: request.clientMessageId,
-  });
-  jest.mocked(dmApi.messagesAfter).mockResolvedValueOnce(page([saved]));
-  await tick(3000);
+  const saved = mine(4, request.clientMessageId);
+  await emit('dm.message.created', saved);
 
   // then
   expect(ids(result.current.messages)).toEqual([3, 4]);
@@ -239,6 +356,101 @@ it('shows a sent message only once when a poll brings it before the response', a
   // then
   expect(ids(result.current.messages)).toEqual([3, 4]);
   expect(result.current.messages.at(-1)?.local).toBeUndefined();
+});
+
+it('shows a message as sent when its created event comes after the response was lost', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  jest.mocked(dmApi.send).mockRejectedValueOnce(new ApiError('CLIENT_NETWORK', '끊김', 0));
+  await openBeforeRender();
+  const { result } = await setup();
+  await act(async () => result.current.send('안녕'));
+  await tick(10);
+  expect(result.current.messages.at(-1)).toMatchObject({ local: 'failed' });
+  const [, request] = jest.mocked(dmApi.send).mock.calls[0];
+
+  // when
+  await emit('dm.message.created', mine(4, request.clientMessageId));
+
+  // then
+  expect(ids(result.current.messages)).toEqual([3, 4]);
+  expect(result.current.messages.at(-1)?.local).toBeUndefined();
+});
+
+it('keeps the sending bubble when the dm queries are invalidated', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  jest.mocked(dmApi.send).mockReturnValue(new Promise(() => {}));
+  const { result } = await setup();
+  await act(async () => result.current.send('안녕'));
+
+  // when
+  await act(async () => client.invalidateQueries({ queryKey: dmKeys.all }));
+  await tick(10);
+
+  // then
+  expect(dmApi.messages).toHaveBeenCalledTimes(1);
+  expect(result.current.messages.at(-1)).toMatchObject({ body: '안녕', local: 'sending' });
+});
+
+it('does not resend a read the server refused with 400', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(6), message(5), message(4)]));
+  jest.mocked(dmApi.read).mockRejectedValueOnce(new ApiError('INVALID_INPUT', '잘못됨', 400));
+  const { result } = await setup();
+
+  // when
+  await act(async () => result.current.markSeen(5));
+  await tick(1000);
+  await tick(30_000);
+
+  // then
+  expect(dmApi.read).toHaveBeenCalledTimes(1);
+
+  // when
+  await act(async () => result.current.markSeen(6));
+  await tick(1000);
+
+  // then
+  expect(jest.mocked(dmApi.read).mock.calls).toEqual([
+    [ROOM_ID, 5],
+    [ROOM_ID, 6],
+  ]);
+});
+
+it('retries a read that failed with 500 after 2, 4 and 8 seconds and then stops', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(5), message(4)]));
+  jest.mocked(dmApi.read).mockRejectedValue(new ApiError('INTERNAL_ERROR', '오류', 500));
+  const { result } = await setup();
+  await act(async () => result.current.markSeen(5));
+  await tick(1000);
+  expect(dmApi.read).toHaveBeenCalledTimes(1);
+
+  // when
+  await tick(1999);
+
+  // then
+  expect(dmApi.read).toHaveBeenCalledTimes(1);
+
+  // when
+  await tick(1);
+
+  // then
+  expect(dmApi.read).toHaveBeenCalledTimes(2);
+
+  // when
+  await tick(4000);
+  await tick(8000);
+
+  // then
+  expect(dmApi.read).toHaveBeenCalledTimes(4);
+
+  // when
+  await tick(60_000);
+
+  // then
+  expect(dmApi.read).toHaveBeenCalledTimes(4);
 });
 
 it('marks a failed send and retries with the same clientMessageId', async () => {

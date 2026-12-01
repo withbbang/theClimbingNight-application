@@ -11,7 +11,7 @@ import { ConfirmAction, ConfirmPanel } from '@/components/ui/ConfirmAction';
 import { forgetDmRoom } from '@/hooks/use-dm';
 import { useLeaveRoomScreens } from '@/hooks/use-leave-room-screens';
 import { useBlocks, useBlockUser } from '@/hooks/use-moderation';
-import { refreshLatestMessages, useDeleteDmMessage } from '@/hooks/use-room-messages';
+import { useDeleteDmMessage } from '@/hooks/use-room-messages';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/error-message';
 import type { LocalMessage } from '@/lib/dm-messages';
@@ -71,9 +71,8 @@ export function MessageMenu({ message, room, myId, onClose }: MessageMenuProps) 
       <ReportSheet
         targetType="DM_MESSAGE"
         targetId={message.id}
+        // 신고가 쌓여 바로 가려지면 dm.message.updated 이벤트가 말풍선을 바꾼다.
         onClose={onClose}
-        // 신고가 쌓여 바로 가려졌을 수 있다. 03에서 상태 이벤트로 바뀌는 임시 처리.
-        onSent={() => void refreshLatestMessages(client, room.id)}
         onReceived={canBlock ? () => setStep('block') : undefined}
       />
     );

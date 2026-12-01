@@ -2,23 +2,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useFocusEffect } from 'expo-router';
 
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAppActive } from '@/hooks/use-app-active';
 import { dmKeys, useDmRoom } from '@/hooks/use-dm';
-import { DM_POLL_MS } from '@/hooks/use-dm-polling';
+import { useDmSocketStatus } from '@/hooks/use-dm-socket-status';
 import { useRole } from '@/hooks/use-role';
 import { useSession } from '@/hooks/use-session';
 import { useSubmit } from '@/hooks/use-submit';
+import { ApiError } from '@/lib/api-error';
 import { newClientMessageId } from '@/lib/client-message-id';
 import { dmApi } from '@/lib/dm-api';
 import { canSendBody, mergeMessages, type LocalMessage } from '@/lib/dm-messages';
+import { dmSocket } from '@/lib/dm-socket';
+import { setVisibleDmRoom, visibleDmRoom } from '@/lib/dm-visible-room';
 import { notifyError, notifySuccess } from '@/lib/haptics';
+import type { DmMessageResponse } from '@/types/api/dm';
 
-/** 새 메시지를 받는 임시 주기. 03에서 WebSocket 이벤트로 바뀐다. */
-export const DM_PULL_MS = 3_000;
+/** 실시간 연결이 열려 있지 않은 동안 빈 곳을 채우는 주기. 열려 있으면 이벤트로 받는다. */
+export const DM_FALLBACK_PULL_MS = 10_000;
 /** 읽음 표시를 이 간격 안에서 하나로 묶는다. */
 export const DM_READ_BATCH_MS = 1_000;
+/** 읽음 보내기가 네트워크·서버 오류로 실패하면 이만큼 뒤에 다시 보낸다. 다 쓰면 멈춘다. */
+const READ_RETRY_MS = [2_000, 4_000, 8_000];
 
 /** 캐시에 두는 방 메시지. 오래된 순이고, 보내는 중·실패한 로컬 메시지가 맨 뒤에 붙는다. */
 export interface RoomMessages {
@@ -44,40 +50,14 @@ function newestServerId(messages: LocalMessage[]) {
   return max;
 }
 
-function oldestId(items: { id: number }[]) {
-  let min = Infinity;
-  for (const item of items) {
-    min = Math.min(min, item.id);
-  }
-  return min;
+/** 열린 연결의 epoch. 열려 있지 않으면 0. */
+function openEpoch() {
+  return dmSocket.status() === 'open' ? dmSocket.epoch() : 0;
 }
 
-/**
- * 이미 받은 메시지의 상태(보낸 사람의 삭제, 신고로 자동 가림, 운영진 숨김)를 고치려고 최신 페이지를 다시 받는다.
- * 캐시에 있는 메시지만 바꾼다. 새 메시지는 받기(after)가 빈틈없이 이어 받는다.
- * 03에서 메시지 상태 이벤트로 바뀌는 임시 처리다.
- */
-export async function refreshLatestMessages(client: QueryClient, roomId: number) {
-  try {
-    const page = await dmApi.messages(roomId, null);
-    const incoming = new Map(page.items.map((item) => [item.id, item]));
-    client.setQueryData<RoomMessages>(dmKeys.messages(roomId), (prev) =>
-      prev
-        ? {
-            ...prev,
-            messages: mergeMessages(
-              prev.messages,
-              prev.messages.flatMap((message) => {
-                const fresh = incoming.get(message.id);
-                return fresh ? [fresh] : [];
-              }),
-            ),
-          }
-        : prev,
-    );
-  } catch {
-    // 다음 주기에 다시 받는다.
-  }
+/** 요청을 시작할 때 열려 있던 연결이 지금도 그대로인지. 그래야 그 사이 이벤트를 놓치지 않았다. */
+function stillOpen(startEpoch: number) {
+  return startEpoch !== 0 && openEpoch() === startEpoch;
 }
 
 /** 내 메시지를 모두에게 지운다. 성공하면 캐시의 그 메시지를 삭제 상태로 바꾼다. */
@@ -105,8 +85,9 @@ export function useDeleteDmMessage(roomId: number) {
 }
 
 /**
- * 방 하나의 메시지. 처음엔 최신 20개, 위로 가면 이전 쪽을 붙이고, 포커스·앱 활성 중에는
- * 3초마다 받은 최대 id 뒤를 받는다. 받기는 이 훅 안에만 있어 03에서 이 안만 바꾼다.
+ * 방 하나의 메시지. 처음엔 최신 20개를 받고, 그 뒤 모든 변경은 캐시를 함수형으로 고친다
+ * (실시간 이벤트는 `useDmRealtime`이, 빈 곳 채우기·이전 쪽·보내기는 이 훅이).
+ * 빈 곳은 `syncedId` 뒤를 `after`로 받는다: 방에 들어올 때, 연결이 열릴 때, 연결이 없는 동안 10초마다.
  */
 export function useRoomMessages(roomId: number) {
   const client = useQueryClient();
@@ -116,38 +97,55 @@ export function useRoomMessages(roomId: number) {
   const key = useMemo(() => dmKeys.messages(roomId), [roomId]);
   const [sendError, setSendError] = useState<Error | null>(null);
 
-  // 이미 받아 둔 방에 다시 들어오면 비어 있던 사이를 바로 받는다.
-  const pulledOnce = useRef(client.getQueryData(key) !== undefined);
+  // 캐시가 없어 이 훅이 첫 페이지를 받는다. 받자마자 또 빈 곳을 채우지 않는 데 쓴다.
+  const fresh = useRef(client.getQueryData(key) === undefined);
 
   const query = useQuery({
     queryKey: key,
     queryFn: async (): Promise<RoomMessages> => {
-      const page = await dmApi.messages(roomId, null);
-      // 이름 바꾸기·초대 등으로 다시 받으면 이미 받은 것·로컬 메시지·커서를 지킨다.
-      const existing = client.getQueryData<RoomMessages>(key);
-      // 첫 페이지가 꽉 찼는데 모두 가진 것보다 새로우면 사이가 비었을 수 있다(id는 방마다 이어지지 않아 알 수 없다).
-      // 빈틈을 건너 이어 붙이지 않고 첫 페이지부터 새로 시작한다. 이전 쪽은 커서로 다시 받는다.
-      const gap =
-        existing !== undefined &&
-        page.nextCursor !== null &&
-        oldestId(page.items) > newestServerId(existing.messages);
-      return existing && !gap
-        ? {
-            ...existing,
-            messages: mergeMessages(existing.messages, page.items),
+      const startEpoch = openEpoch();
+      // 응답을 기다리는 사이 온 이 방 이벤트. 캐시가 아직 없어 useDmRealtime이 버리니 여기서 모아 붙인다.
+      const early: { created: boolean; message: DmMessageResponse }[] = [];
+      const off = dmSocket.onEvent((event) => {
+        if (
+          (event.type === 'dm.message.created' || event.type === 'dm.message.updated') &&
+          event.data.roomId === roomId
+        ) {
+          early.push({ created: event.type === 'dm.message.created', message: event.data.message });
+        }
+      });
+      let page;
+      try {
+        page = await dmApi.messages(roomId, null);
+      } finally {
+        off();
+      }
+      const synced = stillOpen(startEpoch);
+      // 보내는 중·실패 말풍선은 지킨다.
+      let messages = mergeMessages(
+        client.getQueryData<RoomMessages>(key)?.messages.filter((message) => message.id < 0) ?? [],
+        page.items,
+      );
+      let syncedId = newestServerId(page.items);
+      for (const { created, message } of early) {
+        if (created) {
+          messages = mergeMessages(messages, [message]);
+          if (synced) {
+            syncedId = Math.max(syncedId, message.id);
           }
-        : {
-            messages: mergeMessages(
-              existing?.messages.filter((message) => message.id < 0) ?? [],
-              page.items,
-            ),
-            cursor: page.nextCursor,
-            syncedId: newestServerId(page.items),
-            syncedEpoch: 0,
-          };
+        } else if (messages.some((item) => item.id === message.id)) {
+          messages = mergeMessages(messages, [message]);
+        }
+      }
+      return {
+        messages,
+        cursor: page.nextCursor,
+        syncedId,
+        syncedEpoch: synced ? startEpoch : 0,
+      };
     },
-    enabled: role !== null,
-    // 새 메시지는 조회로 받는다. 첫 페이지를 다시 받는 건 무효화될 때뿐이다.
+    // 캐시가 생긴 뒤에는 다시 받지 않는다. ['dm'] 무효화가 와도 첫 페이지로 덮어쓰지 않는다.
+    enabled: (q) => role !== null && q.state.data === undefined,
     staleTime: Infinity,
   });
 
@@ -159,33 +157,63 @@ export function useRoomMessages(roomId: number) {
     [client, key],
   );
 
-  // --- 받기 ---
-  const pulling = useRef(false);
-  const pull = useCallback(async () => {
-    if (pulling.current) {
+  // --- 빈 곳 채우기 ---
+  const catchUpOnce = useCallback(async () => {
+    const start = client.getQueryData<RoomMessages>(key);
+    if (!start) {
       return;
     }
-    pulling.current = true;
+    const startEpoch = openEpoch();
+    let after = start.syncedId;
+    let received = start.syncedId;
     try {
       for (;;) {
-        const current = client.getQueryData<RoomMessages>(key);
-        if (!current) {
-          return;
-        }
-        const page = await dmApi.messagesAfter(roomId, newestServerId(current.messages));
+        const page = await dmApi.messagesAfter(roomId, after);
+        const newest = newestServerId(page.items);
+        received = Math.max(received, newest);
         if (page.items.length > 0) {
           update((messages) => mergeMessages(messages, page.items));
         }
         if (!page.nextCursor || page.items.length === 0) {
-          return;
+          break;
         }
+        after = newest;
       }
     } catch {
-      // 다음 주기에 같은 자리부터 다시 받는다.
-    } finally {
-      pulling.current = false;
+      // 다음 연결·주기에 같은 자리부터 다시 받는다.
+      return;
     }
+    const synced = stillOpen(startEpoch);
+    client.setQueryData<RoomMessages>(key, (prev) =>
+      prev
+        ? {
+            ...prev,
+            syncedId: Math.max(prev.syncedId, received),
+            // 시작 때부터 같은 연결이 열려 있었으면 이 뒤는 이벤트로 빈틈없이 온다.
+            syncedEpoch: synced ? startEpoch : prev.syncedEpoch,
+          }
+        : prev,
+    );
   }, [client, key, roomId, update]);
+
+  // 한 번에 하나만 돈다. 도는 중에 또 부르면(예: 받는 중에 연결이 열림) 끝난 뒤 한 번 더 돈다.
+  const catching = useRef(false);
+  const catchAgain = useRef(false);
+  const catchUp = useCallback(async () => {
+    if (catching.current) {
+      catchAgain.current = true;
+      return;
+    }
+    catching.current = true;
+    try {
+      do {
+        catchAgain.current = false;
+        await catchUpOnce();
+      } while (catchAgain.current);
+    } finally {
+      catching.current = false;
+    }
+  }, [catchUpOnce]);
 
   const [focused, setFocused] = useState(false);
   useFocusEffect(
@@ -195,32 +223,50 @@ export function useRoomMessages(roomId: number) {
     }, []),
   );
   const appActive = useAppActive();
+  const socketOpen = useDmSocketStatus() === 'open';
 
   const loaded = query.data !== undefined;
-  const receiving = loaded && focused && appActive;
+  const visible = focused && appActive;
+  const receiving = loaded && visible;
 
+  // 보고 있는 방의 새 메시지 푸시는 배너를 띄우지 않는다.
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    setVisibleDmRoom(roomId);
+    return () => {
+      // 다른 방 화면이 먼저 자기 id로 바꿨으면 그대로 둔다.
+      if (visibleDmRoom() === roomId) {
+        setVisibleDmRoom(null);
+      }
+    };
+  }, [roomId, visible]);
+
+  // 방에 들어오거나 포커스·앱이 돌아오면 비어 있던 사이를 바로 받는다.
   useEffect(() => {
     if (!receiving) {
       return;
     }
-    // 방금 첫 페이지를 받았으면 바로 또 받지 않는다. 포커스·앱이 돌아온 때는 바로 한 번 받는다.
-    if (pulledOnce.current) {
-      void pull();
+    if (fresh.current) {
+      fresh.current = false;
+      // 방금 첫 페이지를 받았다. 열린 연결에서 맞췄거나 연결이 없으면(아래 주기가 받는다) 또 받지 않는다.
+      const synced = client.getQueryData<RoomMessages>(key)?.syncedEpoch === dmSocket.epoch();
+      if (dmSocket.status() !== 'open' || synced) {
+        return;
+      }
     }
-    pulledOnce.current = true;
-    const timer = setInterval(() => void pull(), DM_PULL_MS);
-    return () => clearInterval(timer);
-  }, [pull, receiving]);
+    void catchUp();
+  }, [catchUp, client, key, receiving]);
 
-  // 방 정보와 같은 15초 주기로 받은 메시지의 상태를 고친다(임시, 03에서 상태 이벤트로 바뀐다).
-  // 쿼리 무효화로 하지 않는다. 함수형 갱신으로 받는 중인 메시지·로컬 메시지를 지킨다.
+  // 연결이 없는 동안만 주기로 받는다. 열려 있으면 이벤트로 온다.
   useEffect(() => {
-    if (!receiving) {
+    if (!receiving || socketOpen) {
       return;
     }
-    const timer = setInterval(() => void refreshLatestMessages(client, roomId), DM_POLL_MS);
+    const timer = setInterval(() => void catchUp(), DM_FALLBACK_PULL_MS);
     return () => clearInterval(timer);
-  }, [client, receiving, roomId]);
+  }, [catchUp, receiving, socketOpen]);
 
   // --- 이전 메시지 ---
   const loadingOlder = useRef(false);
@@ -339,6 +385,8 @@ export function useRoomMessages(roomId: number) {
   }, [myLastRead]);
   const pendingRead = useRef(0);
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 네트워크·서버 오류로 잇달아 실패한 수. 더 큰 id를 보거나 다시 연결되면 0으로.
+  const readFailures = useRef(0);
 
   const flushRead = useCallback(() => {
     readTimer.current = null;
@@ -351,14 +399,25 @@ export function useRoomMessages(roomId: number) {
     lastRead.current = target;
     dmApi.read(roomId, target).then(
       () => {
+        readFailures.current = 0;
         void client.invalidateQueries({ queryKey: dmKeys.rooms });
         void client.invalidateQueries({ queryKey: dmKeys.unreadCount });
       },
-      () => {
-        // 보낼 값은 남겨 두고, 받기 주기마다 다시 보낸다(아래 효과). 그 사이 더 새 값이 나갔으면 되돌리지 않는다.
+      (error: unknown) => {
+        // 서버가 받지 않는 값(4xx)은 보낸 것으로 치고 버린다. 더 큰 id를 보면 그 값을 보낸다.
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+          return;
+        }
+        // 그 사이 더 새 값이 나갔으면 되돌리지 않는다.
         if (lastRead.current === target) {
           lastRead.current = before;
         }
+        const delay = READ_RETRY_MS[readFailures.current];
+        if (delay === undefined) {
+          return;
+        }
+        readFailures.current += 1;
+        readTimer.current ??= setTimeout(flushRead, delay);
       },
     );
   }, [client, key, roomId]);
@@ -369,6 +428,7 @@ export function useRoomMessages(roomId: number) {
         return;
       }
       pendingRead.current = id;
+      readFailures.current = 0;
       // 화면이 가려졌거나 앱이 비활성이면 본 게 아니니 값만 기억하고, 돌아오면 보낸다.
       if (receiving) {
         readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);
@@ -384,18 +444,19 @@ export function useRoomMessages(roomId: number) {
     }
   }, [flushRead, receiving]);
 
-  // 읽음 보내기가 실패했으면 새 메시지가 없어도 3초 주기마다 다시 묶어 보낸다.
+  // 연결이 (다시) 열리면 끊긴 사이를 받고, 못 보낸 읽음을 다시 보낸다(앱이 앞으로 돌아올 때도 열린다).
   useEffect(() => {
     if (!receiving) {
       return;
     }
-    const timer = setInterval(() => {
-      if (!readTimer.current && pendingRead.current > lastRead.current) {
-        readTimer.current = setTimeout(flushRead, DM_READ_BATCH_MS);
+    return dmSocket.onOpen(() => {
+      void catchUp();
+      readFailures.current = 0;
+      if (pendingRead.current > lastRead.current) {
+        readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);
       }
-    }, DM_PULL_MS);
-    return () => clearInterval(timer);
-  }, [flushRead, receiving]);
+    });
+  }, [catchUp, flushRead, receiving]);
 
   // 방을 떠날 때 묶어 둔 읽음이 있으면 바로 보낸다.
   useEffect(

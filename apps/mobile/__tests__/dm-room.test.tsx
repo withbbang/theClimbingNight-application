@@ -2,8 +2,10 @@ import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 
 import { forgetDmRoom } from '@/hooks/use-dm';
+import { visibleDmRoom } from '@/lib/dm-visible-room';
 import { clearSessionCache, queryClient } from '@/lib/query-client';
 import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
+import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { press, type } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
 import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
@@ -78,6 +80,12 @@ const latest = (...items: DmMessageResponse[]) =>
   ok({ items: [...items].sort((a, b) => b.id - a.id), nextCursor: null });
 const after = (id: number) => `/dm/rooms/1/messages?after=${id}`;
 const none = ok({ items: [], nextCursor: null });
+
+/** 루트의 useDmRealtime이 만든 연결을 연다. */
+async function openSocket() {
+  await act(async () => FakeWebSocket.last().open());
+  await flush();
+}
 
 beforeEach(async () => {
   mockPush.mockClear();
@@ -291,7 +299,7 @@ it('shows a notice when the room is not found', async () => {
   expect(screen.getByText('대화방을 찾을 수 없어요')).toBeOnTheScreen();
 });
 
-it('receives new messages every 3 seconds', async () => {
+it('receives new messages every 10 seconds while the connection is not open', async () => {
   // given
   await startAs('USER');
   const server = mockServer({
@@ -301,11 +309,14 @@ it('receives new messages every 3 seconds', async () => {
     [after(4)]: none,
   });
   await renderApp('/dm/1');
-  expect(screen.queryByText('저 도착했어요')).toBeNull();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(9000);
+  });
+  expect(server.count(after(3))).toBe(0);
 
   // when
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(3000);
+    await jest.advanceTimersByTimeAsync(1000);
   });
   await flush();
 
@@ -314,29 +325,137 @@ it('receives new messages every 3 seconds', async () => {
   expect(server.count(after(3))).toBe(1);
 });
 
-it('shows a message the sender deleted after the 15-second refresh', async () => {
+it('shows a new message from a created event without polling', async () => {
   // given
   await startAs('USER');
-  let deleted = false;
-  mockServer({
+  const server = mockServer({
     [ROOM]: ok(group),
-    [MESSAGES]: () =>
-      latest(message(3, deleted ? { status: 'DELETED', body: null } : { body: '곧 지울 글' })),
+    [MESSAGES]: latest(message(3)),
     [after(3)]: none,
   });
   await renderApp('/dm/1');
+  await openSocket();
+  const pulls = server.count(after(3));
+
+  // when
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.created',
+      data: { roomId: 1, message: message(4, { body: '저 도착했어요' }) },
+    }),
+  );
+  await flush();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(30_000);
+  });
+
+  // then
+  expect(screen.getByText('저 도착했어요')).toBeOnTheScreen();
+  expect(server.count(after(3))).toBe(pulls);
+  expect(server.count(after(4))).toBe(0);
+});
+
+it('shows a message the sender deleted from an updated event', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3, { body: '곧 지울 글' })),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
   expect(screen.getByText('곧 지울 글')).toBeOnTheScreen();
 
   // when
-  deleted = true;
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(15_000);
-  });
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.updated',
+      data: { roomId: 1, message: message(3, { status: 'DELETED', body: null }) },
+    }),
+  );
   await flush();
 
   // then
   expect(screen.getByText('삭제된 메시지예요')).toBeOnTheScreen();
   expect(screen.queryByText('곧 지울 글')).toBeNull();
+});
+
+it('does not refetch the room info every 15 seconds', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  expect(server.count(ROOM)).toBe(1);
+
+  // when
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(30_000);
+  });
+
+  // then
+  expect(server.count(ROOM)).toBe(1);
+});
+
+it('lowers the unread reader count when a member reads my message', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3), message(5, { sender: me, body: '7시요' })),
+    [after(5)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  expect(screen.getByText('2')).toBeOnTheScreen();
+
+  // when
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.room.read',
+      data: { roomId: 1, userId: 2, lastReadMessageId: 5 },
+    }),
+  );
+  await flush();
+
+  // then
+  expect(screen.queryByText('2')).toBeNull();
+  expect(screen.getByText('1')).toBeOnTheScreen();
+});
+
+it('marks the room as visible only while it is focused', async () => {
+  // given
+  await startAs('USER');
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+    '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+  });
+
+  // when
+  await renderApp('/dm/1');
+
+  // then
+  expect(visibleDmRoom()).toBe(1);
+
+  // when
+  await act(async () => router.push('/dm'));
+  await flush();
+
+  // then
+  expect(visibleDmRoom()).toBeNull();
+
+  // when
+  await act(async () => router.back());
+  await flush();
+
+  // then
+  expect(visibleDmRoom()).toBe(1);
 });
 
 it('retries a failed read without new messages', async () => {

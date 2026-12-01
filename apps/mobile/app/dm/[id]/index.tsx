@@ -21,8 +21,7 @@ import { Notice } from '@/components/ui/Notice';
 import { QueryState } from '@/components/ui/QueryState';
 import { Screen } from '@/components/ui/Screen';
 import { useAfterKeyboardShow } from '@/hooks/use-after-keyboard-show';
-import { dmKeys, useDmRoom } from '@/hooks/use-dm';
-import { useDmPolling } from '@/hooks/use-dm-polling';
+import { useDmRoom } from '@/hooks/use-dm';
 import { usePressScale } from '@/hooks/use-press-scale';
 import { useBlocks } from '@/hooks/use-moderation';
 import { useRoomMessages } from '@/hooks/use-room-messages';
@@ -282,10 +281,8 @@ function Messages({
 }
 
 function Room({ room, myId }: { room: DmRoomResponse; myId: number }) {
+  // 안 읽은 사람 수는 dm.room.read 이벤트가 방 정보 캐시를 고친다.
   const chat = useRoomMessages(room.id);
-  const roomKeys = useMemo(() => [dmKeys.room(room.id)], [room.id]);
-  // 안 읽은 사람 수를 고치려고 방 정보를 15초마다 다시 받는다(03에서 읽음 이벤트로 바뀐다).
-  useDmPolling(roomKeys);
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
 

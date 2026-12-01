@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { clearSessionCache } from '@/lib/query-client';
 import { flush, mockServer, ok, renderApp } from '@/test-utils/app';
+import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { startAs } from '@/test-utils/session';
 import type { DmMessageResponse, DmRoomSummaryResponse } from '@/types/api/dm';
 
@@ -139,7 +140,7 @@ it('opens the room when a row is pressed', async () => {
   expect(mockPush).toHaveBeenCalledWith('/dm/1');
 });
 
-it('refreshes every 15 seconds while focused', async () => {
+it('refreshes every 30 seconds while the connection is not open', async () => {
   // given
   await startAs('USER');
   const server = mockServer({ [ROOMS]: ok({ items: [room({})], nextCursor: null }) });
@@ -149,6 +150,37 @@ it('refreshes every 15 seconds while focused', async () => {
   // when
   await act(async () => {
     await jest.advanceTimersByTimeAsync(15_000);
+  });
+
+  // then
+  expect(server.count(ROOMS)).toBe(1);
+
+  // when
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(15_000);
+  });
+
+  // then
+  expect(server.count(ROOMS)).toBe(2);
+});
+
+it('does not poll while the connection is open', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({ [ROOMS]: ok({ items: [room({})], nextCursor: null }) });
+  await renderApp('/dm');
+
+  // when
+  await act(async () => FakeWebSocket.last().open());
+  await flush();
+
+  // then
+  // 연결이 열리면 끊긴 사이를 맞추려고 한 번 다시 받는다.
+  expect(server.count(ROOMS)).toBe(2);
+
+  // when
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(60_000);
   });
 
   // then

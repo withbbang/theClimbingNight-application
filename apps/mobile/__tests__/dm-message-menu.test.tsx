@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { clearSessionCache } from '@/lib/query-client';
 import { flush, mockServer, ok, renderApp, stackNames } from '@/test-utils/app';
+import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { press } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
 import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
@@ -202,31 +203,36 @@ it('blocks from a 1:1 opened on the profile and takes the room and profile off t
   expect(stackNames(app)).toEqual(['(tabs)', 'dm/index']);
 });
 
-it('shows a reported message as pending review when the refresh says it was hidden', async () => {
+it('shows a reported message as pending review when an updated event says it was hidden', async () => {
   await startAs('USER');
-  let hidden = false;
-  mockServer({
+  const server = mockServer({
     [ROOM]: ok(group),
-    [MESSAGES]: () =>
-      latest(message(7, hidden ? { status: 'HIDDEN_PENDING', body: null } : { body: '못된 말' })),
+    [MESSAGES]: latest(message(7, { body: '못된 말' })),
     [AFTER(7)]: none,
     '/blocks': ok([]),
-    'POST /reports': () => {
-      // 신고가 쌓여 서버가 바로 가렸다.
-      hidden = true;
-      return ok({ id: 1 });
-    },
+    'POST /reports': ok({ id: 1 }),
   });
   await renderApp('/dm/1');
+  await act(async () => FakeWebSocket.last().open());
+  await flush();
 
   await longPress(/^클라이밍왕, 못된 말/);
   await press('신고');
   await fireEvent.press(screen.getByRole('radio', { name: '스팸·광고' }));
   await press('신고 보내기');
   await flush();
+  // 신고가 쌓여 서버가 바로 가렸다. 최신 페이지를 다시 받지 않고 이벤트로 안다.
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.updated',
+      data: { roomId: 1, message: message(7, { status: 'HIDDEN_PENDING', body: null }) },
+    }),
+  );
+  await flush();
 
   expect(screen.getByText('운영진 확인 중인 메시지예요')).toBeOnTheScreen();
   expect(screen.queryByText('못된 말')).toBeNull();
+  expect(server.count(MESSAGES)).toBe(1);
 });
 
 it('has no menu for deleted messages', async () => {
