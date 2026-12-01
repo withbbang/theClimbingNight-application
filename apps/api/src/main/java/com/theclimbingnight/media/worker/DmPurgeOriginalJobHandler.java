@@ -33,11 +33,13 @@ public class DmPurgeOriginalJobHandler implements JobHandler {
 
 	@Override
 	public void handle(MediaJob job) throws IOException {
-		DmMedia media = tx.execute(s -> medias.findById(job.getTargetId()).orElse(null));
-		if (media == null || media.getOriginalPath() == null) {
+		long id = job.getTargetId();
+		String path = tx.execute(s -> medias.findByIdForUpdate(id).map(DmMedia::getOriginalPath).orElse(null));
+		if (path == null) {
 			return;
 		}
-		originals.delete(media.getOriginalPath());
-		tx.executeWithoutResult(s -> medias.findById(media.getId()).ifPresent(DmMedia::clearOriginal));
+		originals.delete(path);
+		// 잠금 읽기로 최신 행을 받아 비운다. 잠금 없이 읽으면 그 사이 커밋된 값(failure_notified 등)을 전체 열 UPDATE가 덮는다.
+		tx.executeWithoutResult(s -> medias.findByIdForUpdate(id).ifPresent(DmMedia::clearOriginal));
 	}
 }

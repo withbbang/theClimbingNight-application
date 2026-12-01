@@ -65,6 +65,23 @@ class DmMediaRepositoryTest {
 	}
 
 	@Test
+	void 한_메시지에_사진_두_장을_붙이면_제약_위반이다() {
+		// given
+		long a = user("가");
+		long room = room(a, user("나"));
+		DmMedia first = save(room, a);
+		first.attachMessage(88L);
+		em.flush();
+		DmMedia second = save(room, a);
+
+		// when
+		second.attachMessage(88L);
+
+		// then
+		assertThatThrownBy(() -> medias.flush()).isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
 	void ready_unposted_only() {
 		long a = user("가");
 		long room = room(a, user("나"));

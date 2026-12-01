@@ -17,6 +17,7 @@ CREATE TABLE dm_media (
     updated_at        DATETIME(6)  NOT NULL,
     PRIMARY KEY (id),
     CONSTRAINT uk_dm_media_uploader_client UNIQUE (uploader_id, client_message_id),
+    CONSTRAINT uk_dm_media_message UNIQUE (message_id),
     CONSTRAINT fk_dm_media_room FOREIGN KEY (room_id) REFERENCES dm_rooms (id),
     CONSTRAINT fk_dm_media_uploader FOREIGN KEY (uploader_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
