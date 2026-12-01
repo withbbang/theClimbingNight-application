@@ -1,16 +1,19 @@
 import { AppState } from 'react-native';
 
+import { launchImageLibraryAsync, type ImagePickerAsset } from 'expo-image-picker';
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 
 import { forgetDmRoom } from '@/hooks/use-dm';
+import { putFile } from '@/lib/upload-media';
+import { prepareDmPhoto } from '@/lib/upload-photos';
 import { visibleDmRoom } from '@/lib/dm-visible-room';
 import { clearSessionCache, queryClient } from '@/lib/query-client';
 import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { press, type } from '@/test-utils/screen';
 import { startAs } from '@/test-utils/session';
-import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
+import type { DmImageResponse, DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
 
 jest.mock('expo-secure-store', () =>
   jest.requireActual('@/test-utils/native-mocks').secureStoreMock(),
@@ -18,6 +21,19 @@ jest.mock('expo-secure-store', () =>
 jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mocks').splashMock());
 jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
 jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
+// 사진은 화면에 그리는 값(source·placeholder·blurRadius)만 본다.
+jest.mock('expo-image', () => ({
+  Image: (props: object) =>
+    jest.requireActual('react').createElement('Image', { ...props, testID: 'expo-image' }),
+}));
+jest.mock('@/lib/apply-filter', () => ({ writeSrgbJpeg: jest.fn() }));
+jest.mock('@/lib/upload-photos', () => ({
+  ...jest.requireActual('@/lib/upload-photos'),
+  prepareDmPhoto: jest.fn(),
+  deleteQuietly: jest.fn(),
+}));
+jest.mock('@/lib/upload-media', () => ({ putFile: jest.fn() }));
 
 // 방 정보 화면은 뒤 태스크에서 만든다. 라우트가 생길 때까지 이동 호출만 확인한다.
 const mockPush = jest.fn();
@@ -1080,4 +1096,282 @@ it('retries a newer read after the first retry delay even if an older read faile
     { lastReadMessageId: 5 },
     { lastReadMessageId: 5 },
   ]);
+});
+
+describe('photos', () => {
+  const PHOTO_ROOM = '/dm/rooms/7';
+  const PHOTO_MESSAGES = '/dm/rooms/7/messages?size=20';
+  const START = 'POST /dm/rooms/7/images';
+  const HIDDEN = { includeHiddenElements: true };
+  const pick = launchImageLibraryAsync as jest.Mock;
+  const prepare = prepareDmPhoto as jest.Mock;
+  const put = putFile as jest.Mock;
+
+  const photoRoom: DmRoomResponse = { ...group, id: 7 };
+  const img = (mediaId: number): DmImageResponse => ({
+    mediaId,
+    width: 1080,
+    height: 810,
+    largeUrl: `https://r2.test/dm/${mediaId}/l.webp?X-Amz-Signature=s`,
+    smallUrl: `https://r2.test/dm/${mediaId}/s.webp?X-Amz-Signature=s`,
+    urlExpiresAt: '2026-12-01T04:00:00Z',
+  });
+  const photoMessage = (id: number, over: Partial<DmMessageResponse> = {}) =>
+    message(id, { roomId: 7, type: 'IMAGE', body: null, image: img(31), ...over });
+  const asset = (n: number): ImagePickerAsset => ({
+    uri: `file:///picked/${n}.jpg`,
+    width: 4000,
+    height: 3000,
+  });
+
+  /** 시작 요청마다 mediaId 31, 32, …를 내준다. */
+  function startReplies() {
+    let next = 31;
+    return () => {
+      const mediaId = next;
+      next += 1;
+      return ok({
+        mediaId,
+        status: 'UPLOADING',
+        url: `https://r2.test/uploads/${mediaId}.jpg`,
+        headers: { 'Content-Type': 'image/jpeg' },
+        expiresAt: '2026-12-01T03:15:00Z',
+      });
+    };
+  }
+  const processing = (mediaId: number) =>
+    ok({ mediaId, status: 'PROCESSING', messageId: null, image: null });
+
+  /** 사진 큐가 끝까지 돌게 한다. */
+  async function settle() {
+    for (let i = 0; i < 20; i += 1) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5);
+      });
+    }
+    await flush();
+  }
+
+  const photos = () => screen.queryAllByTestId('expo-image', HIDDEN);
+
+  beforeEach(() => {
+    pick.mockReset();
+    prepare.mockReset().mockImplementation(async (picked: { uri: string }) => ({
+      kind: 'photo',
+      uri: picked.uri.replace('picked', 'cache'),
+      width: 2048,
+      height: 1536,
+      byteSize: 1000,
+      contentType: 'image/jpeg',
+    }));
+    put.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('sends picked photos one by one with a pending bubble each', async () => {
+    // given
+    await startAs('USER');
+    const server = mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(message(3, { roomId: 7 })),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+      [START]: startReplies(),
+      'POST /dm/images/31/complete': processing(31),
+      'POST /dm/images/32/complete': processing(32),
+    });
+    pick.mockResolvedValue({ canceled: false, assets: [asset(1), asset(2)] });
+    await renderApp('/dm/7');
+
+    // when
+    await press('사진 보내기');
+
+    // then
+    expect(pick).toHaveBeenCalledWith({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: 10,
+      orderedSelection: true,
+      quality: 1,
+    });
+    expect(screen.getAllByLabelText(/^별이, 사진 보내는 중, /)).toHaveLength(2);
+    expect(photos().map((photo) => photo.props.blurRadius)).toEqual([
+      expect.any(Number),
+      expect.any(Number),
+    ]);
+
+    // when
+    await settle();
+
+    // then
+    const posts = server.calls.filter((call) => call.method === 'POST').map((call) => call.path);
+    expect(posts).toEqual([
+      '/dm/rooms/7/images',
+      '/dm/images/31/complete',
+      '/dm/rooms/7/images',
+      '/dm/images/32/complete',
+    ]);
+    expect(screen.getAllByLabelText(/^별이, 사진 보내는 중, /)).toHaveLength(2);
+  });
+
+  it('turns the pending bubble into the photo when the server message arrives', async () => {
+    // given
+    await startAs('USER');
+    const server = mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(message(3, { roomId: 7 })),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+      [START]: startReplies(),
+      'POST /dm/images/31/complete': processing(31),
+    });
+    pick.mockResolvedValue({ canceled: false, assets: [asset(1)] });
+    await renderApp('/dm/7');
+    await openSocket();
+    await press('사진 보내기');
+    await settle();
+    const start = server.calls.find((call) => call.path === '/dm/rooms/7/images');
+    const { clientMessageId } = start?.body as { clientMessageId: string };
+
+    // when
+    await act(async () =>
+      FakeWebSocket.last().message({
+        type: 'dm.message.created',
+        data: { roomId: 7, message: photoMessage(6, { sender: me, clientMessageId }) },
+      }),
+    );
+    await flush();
+
+    // then
+    expect(screen.queryByLabelText(/사진 보내는 중/)).toBeNull();
+    expect(screen.getByLabelText(/^별이, 사진을 보냈어요, /)).toBeOnTheScreen();
+    expect(photos()).toHaveLength(1);
+    expect(photos()[0].props.source).toEqual({
+      uri: 'https://r2.test/dm/31/l.webp?X-Amz-Signature=s',
+      cacheKey: 'dm-31-large',
+    });
+  });
+
+  it('retries or deletes a failed photo from its menu', async () => {
+    // given
+    await startAs('USER');
+    const server = mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(message(3, { roomId: 7 })),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+      [START]: fail(403, 'DM_CANNOT_SEND', '메시지를 보낼 수 없는 대화방입니다.'),
+    });
+    pick.mockResolvedValue({ canceled: false, assets: [asset(1)] });
+    await renderApp('/dm/7');
+    await press('사진 보내기');
+    await settle();
+    const failed = screen.getByRole('button', { name: /^별이, 사진을 보내지 못했어요, / });
+    expect(screen.getByText('메시지를 보낼 수 없는 대화방입니다.')).toBeOnTheScreen();
+
+    // when
+    await fireEvent(failed, 'longPress');
+    await flush();
+
+    // then
+    expect(screen.getByRole('button', { name: '다시 보내기' })).toBeOnTheScreen();
+
+    // when
+    await press('다시 보내기');
+    await settle();
+
+    // then
+    expect(server.count(START)).toBe(2);
+    await fireEvent(
+      screen.getByRole('button', { name: /^별이, 사진을 보내지 못했어요, / }),
+      'longPress',
+    );
+    await flush();
+
+    // when
+    await press('삭제');
+
+    // then
+    expect(screen.queryByLabelText(/사진을 보내지 못했어요/)).toBeNull();
+    expect(photos()).toHaveLength(0);
+  });
+
+  it('opens a photo full screen and closes it', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(photoMessage(3)),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+    });
+    await renderApp('/dm/7');
+
+    // when
+    await fireEvent.press(screen.getByRole('button', { name: /^클라이밍왕, 사진을 보냈어요, / }));
+    await flush();
+
+    // then
+    expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+    expect(photos()).toHaveLength(2);
+
+    // when
+    await press('닫기');
+
+    // then
+    expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+    expect(photos()).toHaveLength(1);
+  });
+
+  it('shows the status text instead of a photo under review', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(photoMessage(3, { status: 'HIDDEN_PENDING', image: null })),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+    });
+
+    // when
+    await renderApp('/dm/7');
+
+    // then
+    expect(screen.getByText('운영진 확인 중인 메시지예요')).toBeOnTheScreen();
+    expect(photos()).toHaveLength(0);
+  });
+
+  it('sends nothing when picking is canceled', async () => {
+    // given
+    await startAs('USER');
+    const server = mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(message(3, { roomId: 7 })),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+    });
+    pick.mockResolvedValue({ canceled: true, assets: null });
+    await renderApp('/dm/7');
+
+    // when
+    await press('사진 보내기');
+    await settle();
+
+    // then
+    expect(server.calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+    expect(screen.queryByLabelText(/사진 보내는 중/)).toBeNull();
+  });
+
+  it('shows an error when the photos cannot be picked', async () => {
+    // given
+    await startAs('USER');
+    mockServer({
+      [PHOTO_ROOM]: ok(photoRoom),
+      [PHOTO_MESSAGES]: latest(message(3, { roomId: 7 })),
+      [after(3).replace('rooms/1', 'rooms/7')]: none,
+    });
+    pick.mockRejectedValue(new Error('no access'));
+    await renderApp('/dm/7');
+
+    // when
+    await press('사진 보내기');
+
+    // then
+    expect(
+      screen.getByText('사진을 불러오지 못했어요. 다른 사진을 골라 주세요.'),
+    ).toBeOnTheScreen();
+  });
 });

@@ -324,3 +324,44 @@ it('offers 복원 and 기각 for a hidden DM and only 기각 for a deleted one',
   expect(screen.getAllByRole('button', { name: '달이의 메시지 복원' })).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '달이의 메시지 숨기기' })).toBeNull();
 });
+
+it('shows a reported DM photo as a thumbnail and opens it full screen', async () => {
+  // given
+  mockServer({
+    [LIST]: list([
+      dmTarget({
+        dmMessage: {
+          roomId: 4,
+          roomType: 'DIRECT',
+          message: adminMsg(77, '달이', '', {
+            type: 'IMAGE',
+            body: null,
+            image: {
+              mediaId: 31,
+              width: 1080,
+              height: 810,
+              largeUrl: 'https://r2.test/dm/31/l.webp?X-Amz-Signature=a',
+              smallUrl: 'https://r2.test/dm/31/s.webp?X-Amz-Signature=a',
+              urlExpiresAt: '2026-11-24T02:05:00Z',
+            },
+          }),
+          before: [],
+          after: [],
+        },
+      }),
+    ]),
+  });
+  await renderApp('/admin/reports');
+
+  // when
+  await press('달이의 사진 크게 보기');
+
+  // then
+  expect(screen.getByRole('button', { name: '닫기' })).toBeOnTheScreen();
+
+  // when
+  await press('닫기');
+
+  // then
+  expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
+});

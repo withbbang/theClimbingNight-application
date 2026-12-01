@@ -3,31 +3,44 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
+import { DmPhoto } from '@/components/dm/DmPhoto';
+import { PhotoViewer } from '@/components/dm/PhotoViewer';
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/hooks/use-theme';
 import { senderName, statusText, systemText } from '@/lib/dm-messages';
 import { formatRelative } from '@/lib/kst';
-import type { DmAdminMessageResponse, ReportDmMessageResponse } from '@/types/api/dm';
+import type {
+  DmAdminMessageResponse,
+  DmImageResponse,
+  ReportDmMessageResponse,
+} from '@/types/api/dm';
+
+const THUMB = 64;
 
 /** 운영진 응답은 지웠거나 가려도 본문이 있다. 상태 문구와 본문을 함께 보인다. */
 function MessageLine({
   message,
   reported,
+  onOpenImage,
 }: {
   message: DmAdminMessageResponse;
   reported: boolean;
+  onOpenImage: (image: DmImageResponse) => void;
 }) {
   const { colors, radius, space } = useTheme();
   const status = statusText(message.deleted ? 'DELETED' : message.status);
   const text =
     message.type === 'SYSTEM' && message.system
       ? systemText(message.system)
-      : (message.body ?? (message.type === 'IMAGE' ? '사진' : ''));
+      : (message.body ?? (message.type === 'IMAGE' && !message.image ? '사진을 보냈어요' : ''));
+  const image = message.type === 'IMAGE' ? message.image : null;
   const variant = reported ? 'body' : 'caption';
+  const label = [senderName(message.sender), status, text].filter(Boolean).join(', ');
   return (
     <View
-      accessible
-      accessibilityLabel={[senderName(message.sender), status, text].filter(Boolean).join(', ')}
+      // 사진이 있으면 썸네일 버튼을 낭독기가 따로 찾아야 해서 줄 전체를 한 덩어리로 묶지 않는다.
+      accessible={!image}
+      accessibilityLabel={image ? undefined : label}
       style={[
         styles.line,
         reported
@@ -53,6 +66,20 @@ function MessageLine({
         </AppText>
       ) : null}
       {text ? <AppText variant={variant}>{text}</AppText> : null}
+      {image ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${senderName(message.sender)}의 사진 크게 보기`}
+          onPress={() => onOpenImage(image)}
+          style={{ marginTop: space(1) }}
+        >
+          <DmPhoto
+            image={image}
+            size="small"
+            style={{ width: THUMB, height: THUMB, borderRadius: radius.input }}
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -62,6 +89,7 @@ export function DmReportContext({ dm }: { dm: ReportDmMessageResponse }) {
   const { colors, space } = useTheme();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const [viewing, setViewing] = useState<DmImageResponse | null>(null);
   const hasContext = dm.before.length + dm.after.length > 0;
 
   return (
@@ -69,9 +97,17 @@ export function DmReportContext({ dm }: { dm: ReportDmMessageResponse }) {
       <AppText variant="caption" tone="muted">
         {dm.roomType === 'DIRECT' ? '1:1' : '단체방'}
       </AppText>
-      {open ? dm.before.map((m) => <MessageLine key={m.id} message={m} reported={false} />) : null}
-      <MessageLine message={dm.message} reported />
-      {open ? dm.after.map((m) => <MessageLine key={m.id} message={m} reported={false} />) : null}
+      {open
+        ? dm.before.map((m) => (
+            <MessageLine key={m.id} message={m} reported={false} onOpenImage={setViewing} />
+          ))
+        : null}
+      <MessageLine message={dm.message} reported onOpenImage={setViewing} />
+      {open
+        ? dm.after.map((m) => (
+            <MessageLine key={m.id} message={m} reported={false} onOpenImage={setViewing} />
+          ))
+        : null}
       {hasContext ? (
         <Animated.View entering={reduced ? undefined : FadeIn.duration(240)}>
           <Pressable
@@ -88,6 +124,7 @@ export function DmReportContext({ dm }: { dm: ReportDmMessageResponse }) {
           </Pressable>
         </Animated.View>
       ) : null}
+      <PhotoViewer image={viewing} onClose={() => setViewing(null)} />
     </View>
   );
 }

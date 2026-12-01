@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 
+import { ImageSquareIcon } from 'phosphor-react-native/src/icons/ImageSquare';
 import { PaperPlaneRightIcon } from 'phosphor-react-native/src/icons/PaperPlaneRight';
 import Animated, {
   useAnimatedStyle,
@@ -29,6 +30,8 @@ const MAX_INPUT_HEIGHT = 23 * 5 + 22;
 
 interface MessageInputProps {
   onSend: (body: string) => void;
+  /** 왼쪽 사진 버튼. 고르기는 방 화면이 한다. */
+  onPickImages: () => void;
   /** 입력창 위에 띄울 보내기 오류. */
   error: string | null;
   /** 입력창을 담은 화면 영역이 창 위에서 내려온 거리. 키보드와 겹침을 재는 데 쓴다. */
@@ -84,8 +87,33 @@ function SendButton({ ready, onPress }: { ready: boolean; onPress: () => void })
   );
 }
 
+/** 입력칸 왼쪽의 사진 버튼. 보내기 버튼과 같은 크기지만 홀드 모양은 쓰지 않는다. */
+function PhotoButton({ onPress }: { onPress: () => void }) {
+  const { colors, radius } = useTheme();
+  const press = usePressScale(0.9);
+  return (
+    <Animated.View style={press.style}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="사진 보내기"
+        hitSlop={4}
+        onPress={onPress}
+        {...press.handlers}
+        style={[styles.photo, { backgroundColor: colors.surface, borderRadius: radius.input }]}
+      >
+        <ImageSquareIcon size={22} color={colors.text} weight="bold" />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 /** 방 바닥에 붙는 입력 줄. 키보드 처리는 댓글 입력과 같다. */
-export function MessageInput({ onSend, error, keyboardOffset = 0 }: MessageInputProps) {
+export function MessageInput({
+  onSend,
+  onPickImages,
+  error,
+  keyboardOffset = 0,
+}: MessageInputProps) {
   const { colors, radius, space } = useTheme();
   const [text, setText] = useState('');
   const ready = canSendBody(text);
@@ -110,6 +138,7 @@ export function MessageInput({ onSend, error, keyboardOffset = 0 }: MessageInput
     >
       {error ? <ErrorBanner message={error} /> : null}
       <View style={[styles.row, { gap: space(2) }]}>
+        <PhotoButton onPress={onPickImages} />
         <TextInput
           accessibilityLabel="메시지 입력"
           placeholder="메시지 입력"
@@ -149,6 +178,7 @@ const styles = StyleSheet.create({
     paddingTop: 11,
     paddingBottom: 11,
   },
+  photo: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   send: {
     width: 44,
     height: 44,

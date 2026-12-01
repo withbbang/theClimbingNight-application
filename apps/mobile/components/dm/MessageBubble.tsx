@@ -16,6 +16,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { ImageBubble } from '@/components/dm/ImageBubble';
 import { AppText } from '@/components/ui/AppText';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
@@ -23,6 +24,7 @@ import { usePressScale } from '@/hooks/use-press-scale';
 import { useTheme } from '@/hooks/use-theme';
 import { senderName, statusText, type LocalMessage } from '@/lib/dm-messages';
 import { formatClock } from '@/lib/kst';
+import type { DmImageResponse } from '@/types/api/dm';
 
 const AVATAR_SIZE = 32;
 /** 같은 사람 말풍선끼리 붙은 쪽 모서리. 꼬리 대신 쓴다. */
@@ -50,20 +52,35 @@ interface MessageBubbleProps {
   onLongPress?: () => void;
   /** 말풍선 아래에 펼칠 메뉴. */
   menu?: ReactNode;
+  /** 게시된 사진을 눌렀을 때. */
+  onOpenImage?: (image: DmImageResponse) => void;
+}
+
+/** 사진 메시지의 본문 자리 문구. 상태 문구가 있으면 그것을 쓴다. */
+function imageText(message: LocalMessage) {
+  if (message.local === 'uploading' || message.local === 'processing') {
+    return '사진 보내는 중';
+  }
+  if (message.local === 'failed') {
+    return '사진을 보내지 못했어요';
+  }
+  return '사진을 보냈어요';
 }
 
 function bubbleLabel(message: LocalMessage, unread: number) {
+  const image = message.type === 'IMAGE';
   const parts = [
     senderName(message.sender),
-    statusText(message.status) ?? message.body ?? '사진',
+    statusText(message.status) ?? (image ? imageText(message) : (message.body ?? '')),
     formatClock(message.createdAt),
   ];
   if (unread > 0) {
     parts.push(`안 읽은 ${unread}명`);
   }
+  // 사진은 상태가 본문 자리 문구에 이미 들어 있다.
   if (message.local === 'sending') {
     parts.push('보내는 중');
-  } else if (message.local === 'failed') {
+  } else if (message.local === 'failed' && !image) {
     parts.push('보내지 못했어요');
   }
   return parts.join(', ');
@@ -157,14 +174,18 @@ export function MessageBubble({
   onDiscard,
   onLongPress,
   menu,
+  onOpenImage,
 }: MessageBubbleProps) {
   const { colors, radius, space } = useTheme();
   const press = usePressScale();
   const status = statusText(message.status);
   const failed = message.local === 'failed';
   const sending = message.local === 'sending';
-  // 상태 문구(삭제·가림)는 내 것이어도 켜지지 않는다.
-  const glows = mine && !status;
+  // 상태 문구(삭제·확인 중·가림)면 사진 대신 상태 말풍선을 그린다.
+  const photo = message.type === 'IMAGE' && !status;
+  const posted = photo && !message.local ? message.image : null;
+  // 상태 문구(삭제·가림)는 내 것이어도 켜지지 않는다. 사진은 ImageBubble이 따로 켠다.
+  const glows = mine && !status && !photo;
   const { litStyle, bubbleStyle } = useLightUp(glows && !message.local, sending);
   const showSender = !mine && !joinPrev;
 
@@ -196,10 +217,14 @@ export function MessageBubble({
         <AppText tone="muted">{status}</AppText>
       </View>
     ) : (
-      <AppText tone={tone}>{message.body ?? '사진'}</AppText>
+      <AppText tone={tone}>{message.body ?? ''}</AppText>
     );
 
-  const bubble = (
+  const bubble = photo ? (
+    <Animated.View style={press.style}>
+      <ImageBubble message={message} corners={corners} />
+    </Animated.View>
+  ) : (
     <Animated.View style={press.style}>
       <Animated.View style={bubbleStyle}>
         <View
@@ -292,22 +317,32 @@ export function MessageBubble({
                 accessibilityLabel={label}
                 accessibilityState={{ expanded: open }}
                 onPress={onToggle}
+                onLongPress={onToggle}
                 {...press.handlers}
                 style={styles.shrink}
               >
                 {bubble}
               </Pressable>
-            ) : onLongPress ? (
+            ) : onLongPress || (posted && onOpenImage) ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={label}
-                accessibilityHint="꾹 누르면 메뉴가 열려요"
-                accessibilityState={{ expanded: open }}
+                accessibilityHint={
+                  posted && onLongPress
+                    ? '누르면 크게 보고 꾹 누르면 메뉴가 열려요'
+                    : posted
+                      ? '누르면 크게 봐요'
+                      : '꾹 누르면 메뉴가 열려요'
+                }
+                accessibilityState={onLongPress ? { expanded: open } : undefined}
+                onPress={posted && onOpenImage ? () => onOpenImage(posted) : undefined}
                 onLongPress={onLongPress}
-                accessibilityActions={[{ name: 'longpress', label: '메시지 메뉴 열기' }]}
+                accessibilityActions={
+                  onLongPress ? [{ name: 'longpress', label: '메시지 메뉴 열기' }] : undefined
+                }
                 onAccessibilityAction={(event) => {
                   if (event.nativeEvent.actionName === 'longpress') {
-                    onLongPress();
+                    onLongPress?.();
                   }
                 }}
                 {...press.handlers}
@@ -321,6 +356,11 @@ export function MessageBubble({
               </View>
             )}
           </View>
+          {failed && message.localImage?.errorText ? (
+            <AppText variant="caption" tone="danger" style={styles.error}>
+              {message.localImage.errorText}
+            </AppText>
+          ) : null}
           {meta}
           {!failed && open ? menu : null}
           {failed && open ? (
@@ -361,5 +401,6 @@ const styles = StyleSheet.create({
   meta: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
   metaMine: { justifyContent: 'flex-end' },
   unread: { fontFamily: 'Pretendard-SemiBold' },
+  error: { marginTop: 2, textAlign: 'right' },
   menu: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' },
 });

@@ -1,9 +1,11 @@
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { launchImageLibraryAsync } from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChatCircleIcon } from 'phosphor-react-native/src/icons/ChatCircle';
 import { DotsThreeIcon } from 'phosphor-react-native/src/icons/DotsThree';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
@@ -13,6 +15,7 @@ import { BlockedFold } from '@/components/dm/BlockedFold';
 import { MessageBubble } from '@/components/dm/MessageBubble';
 import { hasMessageMenu, MessageMenu } from '@/components/dm/MessageMenu';
 import { MessageInput } from '@/components/dm/MessageInput';
+import { PhotoViewer } from '@/components/dm/PhotoViewer';
 import { SystemLine } from '@/components/dm/SystemLine';
 import { AppText } from '@/components/ui/AppText';
 import { BackButton } from '@/components/ui/BackButton';
@@ -23,6 +26,7 @@ import { Screen } from '@/components/ui/Screen';
 import { useAfterKeyboardShow } from '@/hooks/use-after-keyboard-show';
 import { dmKeys, useDmRoom } from '@/hooks/use-dm';
 import { useDmPolling } from '@/hooks/use-dm-polling';
+import { PICK_FAILED } from '@/hooks/use-post-draft';
 import { usePressScale } from '@/hooks/use-press-scale';
 import { useBlocks } from '@/hooks/use-moderation';
 import { useRoomMessages } from '@/hooks/use-room-messages';
@@ -30,12 +34,18 @@ import { useSession } from '@/hooks/use-session';
 import { AUTOSCROLL_TO_BOTTOM_THRESHOLD, useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api-error';
+import {
+  discardDmImage,
+  DM_IMAGE_PICK_LIMIT,
+  retryDmImage,
+  sendDmImages,
+} from '@/lib/dm-image-sender';
 import { impactLight } from '@/lib/haptics';
 import { roomTitle } from '@/lib/dm-messages';
 import { roomRows, type RoomRow } from '@/lib/dm-room-rows';
 import { errorMessage } from '@/lib/error-message';
 import { parseId } from '@/lib/parse-id';
-import type { DmRoomResponse } from '@/types/api/dm';
+import type { DmImageResponse, DmRoomResponse } from '@/types/api/dm';
 
 /** 맨 아래에서 이만큼 안쪽이면 맨 아래에 있는 것으로 본다. */
 const NEAR_BOTTOM = 80;
@@ -108,7 +118,9 @@ function Messages({
   chat: ReturnType<typeof useRoomMessages>;
 }) {
   const { space } = useTheme();
+  const client = useQueryClient();
   const reduced = useReducedMotion();
+  const [viewing, setViewing] = useState<DmImageResponse | null>(null);
   const listRef = useRef<FlashListRef<RoomRow>>(null);
   // 맨 아래 근처에서 차단 메시지를 펼치거나 메뉴를 열면 늘어난 만큼 맨 아래로 붙인다(훅 설명 참고).
   const stick = useStickToBottom(() => listRef.current?.scrollToEnd({ animated: !reduced }));
@@ -143,7 +155,11 @@ function Messages({
 
   // 내가 보낸 말풍선은 위를 보던 중이어도 맨 아래로 내려가 보여 준다.
   const last = rows.at(-1);
-  const sentKey = last?.kind === 'message' && last.message.local === 'sending' ? last.key : null;
+  const sentKey =
+    last?.kind === 'message' &&
+    (last.message.local === 'sending' || last.message.local === 'uploading')
+      ? last.key
+      : null;
   useEffect(() => {
     if (!sentKey) {
       return;
@@ -177,107 +193,120 @@ function Messages({
   );
 
   return (
-    <FlashList
-      ref={listRef}
-      accessibilityLabel="메시지"
-      data={rows}
-      keyExtractor={(row) => row.key}
-      getItemType={(row) => (row.kind === 'message' ? (row.mine ? 'mine' : 'theirs') : row.kind)}
-      extraData={extraData}
-      renderItem={({ item }) => {
-        if (item.kind === 'day') {
-          return <SystemLine key={item.key} text={item.label} tone="default" />;
-        }
-        if (item.kind === 'system') {
-          return <SystemLine key={item.key} text={item.text} />;
-        }
-        const { message } = item;
-        const clientMessageId = message.clientMessageId ?? '';
-        const menuable = hasMessageMenu(message) && (!item.mine || message.sender !== null);
-        const bubble = (
-          <MessageBubble
-            key={item.key}
-            message={message}
-            mine={item.mine}
-            joinPrev={item.joinPrev}
-            joinNext={item.joinNext}
-            showTime={item.showTime}
-            unread={item.unread}
-            rise={!shown.has(item.key) && (message.id < 0 || message.id > openedAt)}
-            open={openKey === item.key}
-            onToggle={() => setOpenKey((key) => (key === item.key ? null : item.key))}
-            onRetry={() => {
-              setOpenKey(null);
-              chat.retry(clientMessageId);
-            }}
-            onDiscard={() => {
-              setOpenKey(null);
-              chat.discard(clientMessageId);
-            }}
-            onLongPress={
-              menuable
-                ? () => {
-                    impactLight();
-                    stick.arm();
-                    setOpenKey(item.key);
-                  }
-                : undefined
-            }
-            menu={
-              openKey === item.key ? (
-                <MessageMenu
-                  message={message}
-                  room={room}
-                  myId={myId}
-                  onClose={() => setOpenKey(null)}
-                />
-              ) : null
-            }
-          />
-        );
-        const folded =
-          room.type === 'GROUP' &&
-          !item.mine &&
-          message.sender !== null &&
-          blockedIds.has(message.sender.id);
-        return folded ? (
-          <BlockedFold
-            key={item.key}
-            open={unfolded.has(item.key)}
-            onOpen={() => {
-              stick.arm();
-              setUnfolded((set) => new Set(set).add(item.key));
-            }}
-          >
-            {bubble}
-          </BlockedFold>
-        ) : (
-          bubble
-        );
-      }}
-      maintainVisibleContentPosition={{
-        startRenderingFromBottom: true,
-        autoscrollToBottomThreshold: AUTOSCROLL_TO_BOTTOM_THRESHOLD,
-      }}
-      onStartReached={chat.loadOlder}
-      onViewableItemsChanged={onViewable}
-      onScroll={({ nativeEvent }) => {
-        stick.onScroll(nativeEvent);
-        const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-        nearBottom.current =
-          contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_BOTTOM;
-      }}
-      onContentSizeChange={stick.onContentSizeChange}
-      onScrollBeginDrag={stick.onScrollBeginDrag}
-      onScrollEndDrag={stick.onScrollEndDrag}
-      onMomentumScrollBegin={stick.onMomentumScrollBegin}
-      onMomentumScrollEnd={stick.onMomentumScrollEnd}
-      scrollEventThrottle={100}
-      contentContainerStyle={{ paddingBottom: space(2) }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-    />
+    <>
+      <FlashList
+        ref={listRef}
+        accessibilityLabel="메시지"
+        data={rows}
+        keyExtractor={(row) => row.key}
+        getItemType={(row) => (row.kind === 'message' ? (row.mine ? 'mine' : 'theirs') : row.kind)}
+        extraData={extraData}
+        renderItem={({ item }) => {
+          if (item.kind === 'day') {
+            return <SystemLine key={item.key} text={item.label} tone="default" />;
+          }
+          if (item.kind === 'system') {
+            return <SystemLine key={item.key} text={item.text} />;
+          }
+          const { message } = item;
+          const clientMessageId = message.clientMessageId ?? '';
+          const menuable = hasMessageMenu(message) && (!item.mine || message.sender !== null);
+          const bubble = (
+            <MessageBubble
+              key={item.key}
+              message={message}
+              mine={item.mine}
+              joinPrev={item.joinPrev}
+              joinNext={item.joinNext}
+              showTime={item.showTime}
+              unread={item.unread}
+              rise={!shown.has(item.key) && (message.id < 0 || message.id > openedAt)}
+              open={openKey === item.key}
+              onToggle={() => setOpenKey((key) => (key === item.key ? null : item.key))}
+              // 사진은 사진 큐로 다시 보내고, 지울 때 준비한 파일도 지운다.
+              onRetry={() => {
+                setOpenKey(null);
+                if (message.localImage) {
+                  retryDmImage(client, room.id, clientMessageId);
+                } else {
+                  chat.retry(clientMessageId);
+                }
+              }}
+              onDiscard={() => {
+                setOpenKey(null);
+                if (message.localImage) {
+                  discardDmImage(client, room.id, clientMessageId);
+                } else {
+                  chat.discard(clientMessageId);
+                }
+              }}
+              onOpenImage={setViewing}
+              onLongPress={
+                menuable
+                  ? () => {
+                      impactLight();
+                      stick.arm();
+                      setOpenKey(item.key);
+                    }
+                  : undefined
+              }
+              menu={
+                openKey === item.key ? (
+                  <MessageMenu
+                    message={message}
+                    room={room}
+                    myId={myId}
+                    onClose={() => setOpenKey(null)}
+                  />
+                ) : null
+              }
+            />
+          );
+          const folded =
+            room.type === 'GROUP' &&
+            !item.mine &&
+            message.sender !== null &&
+            blockedIds.has(message.sender.id);
+          return folded ? (
+            <BlockedFold
+              key={item.key}
+              open={unfolded.has(item.key)}
+              onOpen={() => {
+                stick.arm();
+                setUnfolded((set) => new Set(set).add(item.key));
+              }}
+            >
+              {bubble}
+            </BlockedFold>
+          ) : (
+            bubble
+          );
+        }}
+        maintainVisibleContentPosition={{
+          startRenderingFromBottom: true,
+          autoscrollToBottomThreshold: AUTOSCROLL_TO_BOTTOM_THRESHOLD,
+        }}
+        onStartReached={chat.loadOlder}
+        onViewableItemsChanged={onViewable}
+        onScroll={({ nativeEvent }) => {
+          stick.onScroll(nativeEvent);
+          const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+          nearBottom.current =
+            contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_BOTTOM;
+        }}
+        onContentSizeChange={stick.onContentSizeChange}
+        onScrollBeginDrag={stick.onScrollBeginDrag}
+        onScrollEndDrag={stick.onScrollEndDrag}
+        onMomentumScrollBegin={stick.onMomentumScrollBegin}
+        onMomentumScrollEnd={stick.onMomentumScrollEnd}
+        scrollEventThrottle={100}
+        contentContainerStyle={{ paddingBottom: space(2) }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+      />
+      <PhotoViewer image={viewing} onClose={() => setViewing(null)} />
+    </>
   );
 }
 
@@ -289,6 +318,39 @@ function Room({ room, myId }: { room: DmRoomResponse; myId: number }) {
   useDmPolling(roomKeys);
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const client = useQueryClient();
+  const [pickError, setPickError] = useState<string | null>(null);
+  const meMember = room.members.find((member) => member.id === myId);
+
+  async function pickImages() {
+    setPickError(null);
+    const result = await launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: DM_IMAGE_PICK_LIMIT,
+      orderedSelection: true,
+      // 보내기 전에 다시 줄여 저장하므로 고를 때는 압축하지 않는다.
+      quality: 1,
+    }).catch(() => null);
+    if (!result) {
+      setPickError(PICK_FAILED);
+      return;
+    }
+    if (result.canceled || result.assets.length === 0) {
+      return;
+    }
+    // 보낼 수 없는 방이어도 서버 오류로 실패 말풍선이 된다(글과 같은 규칙).
+    sendDmImages(
+      client,
+      room.id,
+      {
+        id: myId,
+        nickname: meMember?.nickname ?? '',
+        avatarUrl: meMember?.avatarUrl ?? null,
+      },
+      result.assets.slice(0, DM_IMAGE_PICK_LIMIT),
+    );
+  }
 
   return (
     <View
@@ -302,9 +364,14 @@ function Room({ room, myId }: { room: DmRoomResponse; myId: number }) {
         </QueryState>
       </View>
       {chat.query.data ? (
+        // 첫 페이지가 와야 사진 큐가 말풍선을 넣을 수 있다. 그래서 입력창(사진 버튼)도 그 뒤에 보인다.
         <MessageInput
-          onSend={chat.send}
-          error={chat.sendError ? errorMessage(chat.sendError) : null}
+          onSend={(body) => {
+            setPickError(null);
+            chat.send(body);
+          }}
+          onPickImages={() => void pickImages()}
+          error={pickError ?? (chat.sendError ? errorMessage(chat.sendError) : null)}
           keyboardOffset={keyboardOffset}
         />
       ) : null}

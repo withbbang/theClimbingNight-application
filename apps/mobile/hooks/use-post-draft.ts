@@ -43,7 +43,7 @@ export const MAX_MEDIA = 10;
 
 export const TOO_MANY_VIDEOS = '영상은 한 게시물에 3개까지 올릴 수 있어요.';
 export const INTERRUPTED = '올리기가 중단됐어요. 다시 올려 주세요.';
-const PICK_FAILED = '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.';
+export const PICK_FAILED = '사진을 불러오지 못했어요. 다른 사진을 골라 주세요.';
 
 /** 고른 것을 준비하거나(미리보기·영상 압축) 사진을 처리하는 동안의 진행. 영상만 비율이 움직인다. */
 export interface WorkProgress {
