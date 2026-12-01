@@ -16,6 +16,7 @@ paths:
 - 트랜잭션: Service 클래스에 `@Transactional(readOnly = true)`, 쓰기 메서드만 `@Transactional`.
 - 동시성: 벙 정원처럼 동시에 몰리는 쓰기는 DB 유니크 제약·락으로 막는다. 애플리케이션에서 "조회 후 비교"만으로 막지 않는다.
 - 잠금 순서는 users → 부모 행(방·게시물) → 자식 행이다. users를 외래키로 참조하는 행을 넣거나 바꾸는 쓰기는 부모를 잠그기 전에 관련 users 행을 `UserRepository.findAllByIdForShare`(id 오름차순)로 먼저 잠근다. InnoDB 외래키 검사가 users에 S 잠금을 걸어서, 탈퇴(users X 잠금 → 리스너)와 교착이 생긴다. 활성 여부는 이 잠금으로 읽은 행으로 판정한다.
+- 잠글 행은 잠그기 전에 같은 트랜잭션에서 엔티티로 읽지 않는다. id나 프로젝션만 읽는다. 엔티티를 먼저 읽어 두면 `findByIdForUpdate`가 그 낡은 인스턴스를 돌려주고, 전체 열 UPDATE가 그 사이 다른 트랜잭션이 커밋한 값을 덮는다. 경합 테스트는 한쪽이 잠금을 쥔 채 latch로 멈추게 하고, `assertBlocked`로 다른 쪽이 막히는지 확인해 실제로 겹치게 만든다.
 - 테스트: Service는 Mockito 단위 테스트, Controller는 `@WebMvcTest`, Repository는 `@DataJpaTest`. `@SpringBootTest`는 꼭 필요할 때만.
 - 잠금·상태 전이가 여러 서비스에 걸친 흐름(교체·되돌리기·탈퇴 등)은 Mockito와 별도로 실제 DB 테스트를 하나 둔다: `@Transactional(propagation = NOT_SUPPORTED)` + `TransactionTemplate`으로 커밋한 뒤 새로 읽어 확인한다.
 - 벌크 `@Modifying` 쿼리는 `flushAutomatically = true`만 쓰고 `clearAutomatically`는 쓰지 않는다 (영속성 컨텍스트가 비워지면 그 뒤에 바꾼 엔티티 값이 저장되지 않는다).
