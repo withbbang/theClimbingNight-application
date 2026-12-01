@@ -95,6 +95,9 @@ public class DmImageService {
 		if (existing.isPresent()) {
 			return replay(existing.get(), me, roomId);
 		}
+		if (messages.findBySenderIdAndClientMessageId(me, clientMessageId).isPresent()) {
+			throw DmSendGuard.clientIdReused();
+		}
 		guard.requireReachable(me, locked);
 		String hex = randomHex();
 		DmMedia media;

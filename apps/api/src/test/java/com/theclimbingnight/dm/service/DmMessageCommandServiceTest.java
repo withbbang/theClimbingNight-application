@@ -54,6 +54,7 @@ class DmMessageCommandServiceTest {
 	@Mock DmRoomRepository rooms;
 	@Mock DmRoomMemberRepository members;
 	@Mock DmMessageRepository messages;
+	@Mock com.theclimbingnight.dm.repository.DmMediaRepository medias;
 	@Mock DmRateLimiter limiter;
 	@Mock UserAvatars avatars;
 	@Mock ApplicationEventPublisher events;
@@ -70,7 +71,8 @@ class DmMessageCommandServiceTest {
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class));
 		DmSendGuard guard = new DmSendGuard(rooms, members, access, users, blocks);
-		service = new DmMessageCommandService(messages, access, guard, writer, limiter, mapper, events, clock);
+		service = new DmMessageCommandService(messages, medias, access, guard, writer, limiter, mapper, events,
+				clock);
 		room = DmRoom.group("방", 3);
 		ReflectionTestUtils.setField(room, "id", 7L);
 		lenient().when(rooms.findByIdForUpdate(7L)).thenReturn(Optional.of(room));
@@ -265,6 +267,34 @@ class DmMessageCommandServiceTest {
 		assertCode(() -> service.send(4, 7, new DmTextSendRequest(CID, "hi")), ErrorCode.COMMON_NOT_FOUND);
 		assertCode(() -> service.send(5, 7, new DmTextSendRequest(CID, "hi")), ErrorCode.COMMON_NOT_FOUND);
 		verify(messages, never()).save(any());
+	}
+
+	private static com.theclimbingnight.dm.entity.DmMedia photo() {
+		return com.theclimbingnight.dm.entity.DmMedia.start(7, 3, CID, "uploads/x.jpg", "dm/x/l.webp", "dm/x/s.webp",
+				10L);
+	}
+
+	@Test
+	void 사진을_시작한_clientMessageId로_글을_보내면_400이고_저장하지_않는다() {
+		// given
+		given(medias.findByUploaderIdAndClientMessageId(3L, CID)).willReturn(Optional.of(photo()));
+
+		// when / then
+		assertCode(() -> service.send(3, 7, new DmTextSendRequest(CID, "hi")), ErrorCode.COMMON_VALIDATION_FAILED);
+		verify(limiter, never()).acquire(anyLong());
+		verify(messages, never()).save(any(DmMessage.class));
+	}
+
+	@Test
+	void 잠그는_사이_같은_값으로_사진이_시작됐으면_글은_400이고_저장하지_않는다() {
+		// given
+		given(medias.findByUploaderIdAndClientMessageId(3L, CID)).willReturn(Optional.empty(),
+				Optional.of(photo()));
+
+		// when / then
+		assertCode(() -> service.send(3, 7, new DmTextSendRequest(CID, "hi")), ErrorCode.COMMON_VALIDATION_FAILED);
+		verify(rooms).findByIdForUpdate(7L);
+		verify(messages, never()).save(any(DmMessage.class));
 	}
 
 	@Test

@@ -72,10 +72,10 @@ public class DmSendGuard {
 		}
 	}
 
-	/** 같은 clientMessageId를 다른 대화방(또는 다른 종류의 메시지)에 이미 썼다. */
+	/** 같은 clientMessageId를 다른 대화방이나 다른 종류(글·사진)의 메시지에 이미 썼다. */
 	public static BusinessException clientIdReused() {
 		return new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED,
-				List.of(new ApiResponse.FieldReason("clientMessageId", "이미 다른 대화방에 보낸 메시지입니다.")));
+				List.of(new ApiResponse.FieldReason("clientMessageId", "이미 다른 메시지에 쓴 값입니다.")));
 	}
 
 	/** 1:1이면 상대 id, 아니면 null. 잠그지 않고 읽는다(1:1의 멤버 쌍은 바뀌지 않는다). */

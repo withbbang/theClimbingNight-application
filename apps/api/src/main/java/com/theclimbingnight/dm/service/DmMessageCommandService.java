@@ -8,6 +8,7 @@ import com.theclimbingnight.dm.dto.DmTextSendRequest;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmMessageType;
 import com.theclimbingnight.dm.entity.DmRoom;
+import com.theclimbingnight.dm.repository.DmMediaRepository;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import java.time.Clock;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DmMessageCommandService {
 
 	private final DmMessageRepository messages;
+	private final DmMediaRepository medias;
 	private final DmAccess access;
 	private final DmSendGuard guard;
 	private final DmMessageWriter writer;
@@ -31,10 +33,11 @@ public class DmMessageCommandService {
 	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
-	public DmMessageCommandService(DmMessageRepository messages, DmAccess access, DmSendGuard guard,
-			DmMessageWriter writer, DmRateLimiter rateLimiter, DmMessageMapper mapper, ApplicationEventPublisher events,
-			Clock clock) {
+	public DmMessageCommandService(DmMessageRepository messages, DmMediaRepository medias, DmAccess access,
+			DmSendGuard guard, DmMessageWriter writer, DmRateLimiter rateLimiter, DmMessageMapper mapper,
+			ApplicationEventPublisher events, Clock clock) {
 		this.messages = messages;
+		this.medias = medias;
 		this.access = access;
 		this.guard = guard;
 		this.writer = writer;
@@ -54,6 +57,7 @@ public class DmMessageCommandService {
 		if (existing.isPresent()) {
 			return replay(existing.get(), me, roomId);
 		}
+		requireNotPhotoId(me, request.clientMessageId());
 		rateLimiter.acquire(me);
 		DmSendGuard.Locked locked = guard.lock(me, roomId);
 		DmRoom room = locked.room();
@@ -61,6 +65,7 @@ public class DmMessageCommandService {
 		if (existing.isPresent()) {
 			return replay(existing.get(), me, roomId);
 		}
+		requireNotPhotoId(me, request.clientMessageId());
 		guard.requireReachable(me, locked);
 		DmMessage saved;
 		try {
@@ -74,6 +79,13 @@ public class DmMessageCommandService {
 			throw e;
 		}
 		return respond(saved, me);
+	}
+
+	/** 같은 값으로 시작한 사진이 있으면 400. 게시기가 넣을 IMAGE 메시지가 UNIQUE에 걸리지 않게 한다. */
+	private void requireNotPhotoId(long me, String clientMessageId) {
+		if (medias.findByUploaderIdAndClientMessageId(me, clientMessageId).isPresent()) {
+			throw DmSendGuard.clientIdReused();
+		}
 	}
 
 	/** 이미 보낸 메시지를 돌려준다. 같은 방이고 지금도 활성 멤버일 때만. */
