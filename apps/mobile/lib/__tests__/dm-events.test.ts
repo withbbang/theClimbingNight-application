@@ -54,9 +54,8 @@ const read = (userId: number, lastReadMessageId: number): DmEvent => ({
 let client: QueryClient;
 let invalidated: QueryKey[];
 
-const ctx = (epoch = 1) => ({
+const ctx = () => ({
   myId: MY_ID,
-  epoch,
   invalidate: (key: QueryKey) => invalidated.push(key),
 });
 
@@ -108,40 +107,18 @@ describe('dm.message.created', () => {
     expect(cached()?.messages[1].local).toBeUndefined();
   });
 
-  it('raises syncedId when the cache was synced in the same connection', () => {
+  it('merges the message but leaves syncedId to REST catch-up', () => {
     // given
     seed([message(5)], 5, 2);
 
     // when
-    applyDmEvent(client, created(message(9)), ctx(2));
+    applyDmEvent(client, created(message(9)), ctx());
 
     // then
-    expect(cached()?.syncedId).toBe(9);
-    expect(cached()?.syncedEpoch).toBe(2);
-  });
-
-  it('keeps syncedId when the cache was synced in another connection', () => {
-    // given
-    seed([message(5)], 5, 1);
-
-    // when
-    applyDmEvent(client, created(message(9)), ctx(2));
-
-    // then
+    // 앞 메시지의 이벤트가 늦거나 빠질 수 있어 이벤트로는 빈틈없음을 알 수 없다.
     expect(cached()?.messages.map((m) => m.id)).toEqual([5, 9]);
     expect(cached()?.syncedId).toBe(5);
-    expect(cached()?.syncedEpoch).toBe(1);
-  });
-
-  it('does not lower syncedId for an older message', () => {
-    // given
-    seed([message(5), message(9)], 9, 1);
-
-    // when
-    applyDmEvent(client, created(message(7)), ctx(1));
-
-    // then
-    expect(cached()?.syncedId).toBe(9);
+    expect(cached()?.syncedEpoch).toBe(2);
   });
 });
 

@@ -51,7 +51,7 @@ export function useDmRealtime() {
       timer ??= setTimeout(flush, DM_INVALIDATE_BATCH_MS);
     };
     const offEvent = dmSocket.onEvent((event) =>
-      applyDmEvent(client, event, { myId, epoch: dmSocket.epoch(), invalidate }),
+      applyDmEvent(client, event, { myId, invalidate }),
     );
     // 연결이 없던 사이의 새 메시지·읽음·방 변경을 목록·배지·방 정보에 맞춘다.
     // 방 정보는 접두사로 무효화해 화면에 떠 있는 방만 다시 받는다(안 읽은 사람 수·이름·멤버).

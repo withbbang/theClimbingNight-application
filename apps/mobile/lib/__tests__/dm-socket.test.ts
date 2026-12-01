@@ -226,12 +226,51 @@ describe('dm-socket', () => {
     socket.onEvent(onEvent);
     await startAndOpen();
     const old = FakeWebSocket.last();
-    old.close(4001);
+    old.close(1006);
     await advance(1000);
     await flush();
     FakeWebSocket.last().open();
     old.message({ type: 'dm.room.updated', data: { roomId: 1 } });
     expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it('stays idle after being evicted for too many connections until the next start', async () => {
+    // given
+    await startAndOpen();
+
+    // when
+    // 서버가 연결 수 초과로 가장 오래된 이 연결을 닫았다. 곧바로 다시 붙으면 다른 기기를 밀어내며 돈다.
+    FakeWebSocket.last().close(4001);
+    await advance(120_000);
+    await flush();
+
+    // then
+    expect(socket.status()).toBe('idle');
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    // when
+    // 앱이 앞으로 돌아오거나 다시 로그인하면 다시 연결한다.
+    socket.start();
+    await flush();
+
+    // then
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    FakeWebSocket.last().open();
+    expect(socket.status()).toBe('open');
+  });
+
+  it('can start again after an eviction even when stop is called first', async () => {
+    // given
+    await startAndOpen();
+    FakeWebSocket.last().close(4001);
+
+    // when
+    socket.stop();
+    socket.start();
+    await flush();
+
+    // then
+    expect(FakeWebSocket.instances).toHaveLength(2);
   });
 
   it('closes a socket that was still connecting at stop as soon as it opens', async () => {

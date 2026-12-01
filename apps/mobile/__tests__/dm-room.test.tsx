@@ -444,7 +444,7 @@ it('lowers the unread reader count missed while disconnected when the connection
   expect(screen.getByText('1')).toBeOnTheScreen();
 });
 
-it('does not refetch the room info every 15 seconds', async () => {
+it('refetches the room info every 30 seconds while the connection is not open', async () => {
   // given
   await startAs('USER');
   const server = mockServer({
@@ -456,12 +456,36 @@ it('does not refetch the room info every 15 seconds', async () => {
   expect(server.count(ROOM)).toBe(1);
 
   // when
+  // 연결이 막혀 읽음 이벤트가 오지 않으니 안 읽은 사람 수를 주기로 맞춘다.
   await act(async () => {
     await jest.advanceTimersByTimeAsync(30_000);
   });
+  await flush();
 
   // then
-  expect(server.count(ROOM)).toBe(1);
+  expect(server.count(ROOM)).toBe(2);
+});
+
+it('does not refetch the room info while the connection is open', async () => {
+  // given
+  await startAs('USER');
+  const server = mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: latest(message(3)),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  const fetched = server.count(ROOM);
+
+  // when
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(30_000);
+  });
+  await flush();
+
+  // then
+  expect(server.count(ROOM)).toBe(fetched);
 });
 
 it('lowers the unread reader count when a member reads my message', async () => {

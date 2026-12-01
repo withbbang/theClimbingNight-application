@@ -202,7 +202,7 @@ it('fills the gap after syncedId when the connection opens again', async () => {
     .mockImplementation(async (_room, request) => mine(9, request.clientMessageId));
   await openBeforeRender();
   const { result } = await setup();
-  // 같은 연결에서 온 이벤트는 빈틈이 없으니 syncedId를 올린다.
+  // 이벤트는 syncedId를 올리지 않는다. 앞 메시지의 이벤트가 늦거나 빠질 수 있다.
   await emit('dm.message.created', message(4));
   await dropSocket();
   // 끊긴 사이 보낸 응답으로 더 큰 id가 캐시에 들어온다. 5~8은 아직 못 받았다.
@@ -215,13 +215,31 @@ it('fills the gap after syncedId when the connection opens again', async () => {
   await openSocket();
 
   // then
-  expect(jest.mocked(dmApi.messagesAfter).mock.calls).toEqual([[ROOM_ID, 4]]);
+  expect(jest.mocked(dmApi.messagesAfter).mock.calls).toEqual([[ROOM_ID, 3]]);
   expect(ids(result.current.messages)).toEqual([3, 4, 5, 9]);
-  // 다시 열린 연결에서 맞췄으니 이 뒤 이벤트는 syncedId를 올린다.
+  // REST로 받은 데까지만 syncedId로 삼는다.
   expect(client.getQueryData(dmKeys.messages(ROOM_ID))).toMatchObject({
     syncedId: 9,
     syncedEpoch: dmSocket.epoch(),
   });
+});
+
+it('refetches a message whose event was skipped after a later event arrived', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValue(page([message(9)]));
+  await openBeforeRender();
+  const { result } = await setup();
+  // 10의 이벤트는 오지 않고(서버 큐 넘침·순서 뒤바뀜) 11만 왔다.
+  await emit('dm.message.created', message(11));
+  await dropSocket();
+  jest.mocked(dmApi.messagesAfter).mockResolvedValueOnce(page([message(10), message(11)]));
+
+  // when
+  await openSocket();
+
+  // then
+  expect(jest.mocked(dmApi.messagesAfter).mock.calls).toEqual([[ROOM_ID, 9]]);
+  expect(ids(result.current.messages)).toEqual([9, 10, 11]);
 });
 
 it('keeps pulling right away while nextCursor is present', async () => {

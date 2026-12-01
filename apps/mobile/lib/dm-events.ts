@@ -8,8 +8,6 @@ import type { DmEvent } from '@/types/api/dm-events';
 
 export interface DmEventContext {
   myId: number;
-  /** 이 이벤트를 받은 연결의 epoch. */
-  epoch: number;
   /** 다시 받을 쿼리 키. 부르는 쪽이 묶어서 한 번씩 무효화한다. */
   invalidate: (key: QueryKey) => void;
 }
@@ -24,15 +22,9 @@ export function applyDmEvent(client: QueryClient, event: DmEvent, ctx: DmEventCo
       const { roomId, message } = event.data;
       client.setQueryData<RoomMessages>(dmKeys.messages(roomId), (prev) =>
         prev
-          ? {
-              ...prev,
-              messages: mergeMessages(prev.messages, [message]),
-              // 같은 연결 안에서 맞춘 뒤 이어 온 이벤트만 빈틈이 없다고 본다.
-              syncedId:
-                prev.syncedEpoch === ctx.epoch
-                  ? Math.max(prev.syncedId, message.id)
-                  : prev.syncedId,
-            }
+          ? // syncedId는 올리지 않는다. 앞 메시지의 이벤트가 늦게 오거나(커밋 뒤 보내는 순서가 뒤바뀜)
+            // 빠질 수 있어(큐 넘침·보내기 실패), 다시 연결될 때 그 뒤를 `after`로 받아야 한다.
+            { ...prev, messages: mergeMessages(prev.messages, [message]) }
           : prev,
       );
       ctx.invalidate(dmKeys.rooms);

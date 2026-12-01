@@ -22,6 +22,11 @@ interface Deps {
 }
 
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 30000];
+/**
+ * 서버가 연결 수 초과로 가장 오래된 연결을 닫을 때 쓰는 코드. 바로 다시 붙으면 다른 기기의 연결을 밀어내며
+ * 끝없이 돌므로 다음 `start()`(앱이 앞으로 돌아옴·다시 로그인)까지 다시 연결하지 않는다.
+ */
+const EVICTED_CLOSE_CODE = 4001;
 /** 서버는 25초마다 ping을 보낸다. 이만큼 아무것도 못 받으면 끊긴 것으로 본다. */
 const SILENCE_LIMIT_MS = 60_000;
 
@@ -150,10 +155,18 @@ export function createDmSocket(deps: Deps): DmSocket {
       return;
     }
     current = ws;
-    const down = () => {
+    const down = (e?: { code?: number }) => {
       if (current !== ws) return;
       detach(ws);
       current = null;
+      if (e?.code === EVICTED_CLOSE_CODE) {
+        // stop()처럼 멈춘다. running을 내려야 다음 start()가 다시 연결한다.
+        running = false;
+        generation += 1;
+        clearTimers();
+        setStatus('idle');
+        return;
+      }
       scheduleRetry(gen);
     };
     ws.onopen = () => {
@@ -170,8 +183,8 @@ export function createDmSocket(deps: Deps): DmSocket {
       const event = parseEvent(e.data);
       if (event) safeEach(eventCbs, (cb) => cb(event));
     };
-    ws.onclose = down;
-    ws.onerror = down;
+    ws.onclose = (e) => down(e);
+    ws.onerror = () => down();
   };
 
   const add = <T>(set: Set<T>, item: T) => {
