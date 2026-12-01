@@ -198,3 +198,63 @@ describe('dm.room.updated', () => {
     expect(invalidated).toEqual([dmKeys.room(ROOM_ID), dmKeys.rooms, dmKeys.unreadCount]);
   });
 });
+
+describe('dm.image.failed', () => {
+  const failed = (roomId: number, clientMessageId: string): DmEvent => ({
+    type: 'dm.image.failed',
+    data: { roomId, mediaId: 11, clientMessageId },
+  });
+  const processing = (id: number, clientMessageId: string): LocalMessage =>
+    message(id, {
+      type: 'IMAGE',
+      sender: { id: MY_ID, nickname: '별이', avatarUrl: null },
+      clientMessageId,
+      local: 'processing',
+      localImage: {
+        uri: 'file:///a.jpg',
+        width: 10,
+        height: 10,
+        progress: 1,
+        mediaId: 11,
+        assetUri: 'file:///a.heic',
+      },
+    });
+
+  it('marks only the local bubble with the same clientMessageId as failed', () => {
+    // given
+    seed([message(5), processing(-1, 'c1'), processing(-2, 'c2')], 5, 1);
+
+    // when
+    applyDmEvent(client, failed(ROOM_ID, 'c1'), ctx());
+
+    // then
+    expect(cached()?.messages.map((m) => m.local)).toEqual([undefined, 'failed', 'processing']);
+    expect(invalidated).toEqual([]);
+  });
+
+  it('leaves a room without cached messages alone', () => {
+    // when
+    applyDmEvent(client, failed(ROOM_ID, 'c1'), ctx());
+
+    // then
+    expect(cached()).toBeUndefined();
+    expect(invalidated).toEqual([]);
+  });
+
+  it('replaces a processing bubble with the created image message only once', () => {
+    // given
+    seed([message(5), processing(-1, 'c1')], 5, 1);
+    const image = message(6, {
+      type: 'IMAGE',
+      sender: { id: MY_ID, nickname: '별이', avatarUrl: null },
+      clientMessageId: 'c1',
+    });
+
+    // when
+    applyDmEvent(client, created(image), ctx());
+    applyDmEvent(client, created(image), ctx());
+
+    // then
+    expect(cached()?.messages.map((m) => m.id)).toEqual([5, 6]);
+  });
+});

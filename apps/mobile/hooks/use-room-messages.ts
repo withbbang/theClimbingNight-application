@@ -13,6 +13,7 @@ import { useSubmit } from '@/hooks/use-submit';
 import { ApiError } from '@/lib/api-error';
 import { newClientMessageId } from '@/lib/client-message-id';
 import { dmApi } from '@/lib/dm-api';
+import { checkPendingDmImages } from '@/lib/dm-image-sender';
 import {
   canSendBody,
   mergeMessages,
@@ -277,6 +278,9 @@ export function useRoomMessages(roomId: number) {
           const latest = latestAgain.current;
           latestAgain.current = false;
           await catchUpOnce();
+          // 올라간 사진은 위에서 서버 메시지로 로컬을 대신했으니, 남은 처리 중 사진만 묻는다(실패 이벤트를 놓쳤을 수 있다).
+          // catchUp이 한 번에 하나만 돌아 같은 사진을 겹쳐 묻지 않는다.
+          await checkPendingDmImages(client, roomId);
           if (latest) {
             latestOwed.current = false;
             await refreshLatest();
@@ -286,7 +290,7 @@ export function useRoomMessages(roomId: number) {
         catching.current = false;
       }
     },
-    [catchUpOnce, refreshLatest],
+    [catchUpOnce, client, refreshLatest, roomId],
   );
 
   const [focused, setFocused] = useState(false);
@@ -380,7 +384,11 @@ export function useRoomMessages(roomId: number) {
       .then((page) =>
         client.setQueryData<RoomMessages>(key, (prev) =>
           prev
-            ? { ...prev, messages: mergeMessages(prev.messages, page.items), cursor: page.nextCursor }
+            ? {
+                ...prev,
+                messages: mergeMessages(prev.messages, page.items),
+                cursor: page.nextCursor,
+              }
             : prev,
         ),
       )

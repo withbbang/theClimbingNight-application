@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 import { dmKeys } from '@/hooks/use-dm';
 import type { RoomMessages } from '@/hooks/use-room-messages';
+import { markDmImageFailed } from '@/lib/dm-image-sender';
 import { mergeMessages } from '@/lib/dm-messages';
 import type { DmRoomResponse } from '@/types/api/dm';
 import type { DmEvent } from '@/types/api/dm-events';
@@ -64,6 +65,14 @@ export function applyDmEvent(client: QueryClient, event: DmEvent, ctx: DmEventCo
       if (mine) {
         ctx.invalidate(dmKeys.rooms);
         ctx.invalidate(dmKeys.unreadCount);
+      }
+      return;
+    }
+    case 'dm.image.failed': {
+      const { roomId, clientMessageId } = event.data;
+      // 캐시가 없는 방은 들어갈 때 받고, 목록·배지는 바뀌지 않는다.
+      if (client.getQueryData(dmKeys.messages(roomId)) !== undefined) {
+        markDmImageFailed(client, roomId, clientMessageId);
       }
       return;
     }

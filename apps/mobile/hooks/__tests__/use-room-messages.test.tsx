@@ -14,6 +14,7 @@ import { sessionStore } from '@/lib/session-store';
 import { FakeWebSocket } from '@/test-utils/fake-websocket';
 import { tokens } from '@/test-utils/tokens';
 import type { CursorResponse } from '@/types/api/common';
+import type { LocalMessage } from '@/lib/dm-messages';
 import type { DmMessageResponse, DmRoomResponse } from '@/types/api/dm';
 
 jest.mock('expo-secure-store', () =>
@@ -28,6 +29,7 @@ jest.mock('@/lib/dm-api', () => ({
     messagesAfter: jest.fn(),
     send: jest.fn(),
     read: jest.fn(),
+    image: jest.fn(),
   },
 }));
 // 훅만 렌더하니 내비게이션이 없다. 마운트된 동안 포커스를 가진 것으로 본다.
@@ -96,8 +98,10 @@ async function tick(ms: number) {
   });
 }
 
-async function setup() {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function setup(reuseClient = false) {
+  if (!reuseClient) {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  }
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
   // 루트 레이아웃처럼 연결과 이벤트 반영을 같이 둔다.
@@ -374,9 +378,7 @@ it('fixes a message deleted while disconnected when the connection opens again',
   // 끊긴 사이 상대가 4를 모두에게 지웠다. 그 updated 이벤트는 오지 않는다.
   jest
     .mocked(dmApi.messages)
-    .mockResolvedValueOnce(
-      page([message(4, { status: 'DELETED', body: null }), message(3)]),
-    );
+    .mockResolvedValueOnce(page([message(4, { status: 'DELETED', body: null }), message(3)]));
 
   // when
   await openSocket();
@@ -661,4 +663,89 @@ it('does not send read for messages already read', async () => {
 
   // then
   expect(dmApi.read).not.toHaveBeenCalled();
+});
+
+describe('pending photos', () => {
+  const pendingPhoto = (id: number, mediaId: number, clientMessageId: string): LocalMessage => ({
+    ...mine(0, clientMessageId),
+    id,
+    type: 'IMAGE',
+    body: null,
+    local: 'processing',
+    localImage: {
+      uri: 'file:///a.jpg',
+      width: 10,
+      height: 10,
+      progress: 1,
+      mediaId,
+      assetUri: 'file:///a.heic',
+    },
+  });
+  const status = (mediaId: number, state: 'FAILED' | 'READY') =>
+    ({ mediaId, status: state, messageId: null, image: null }) as Awaited<
+      ReturnType<typeof dmApi.image>
+    >;
+  const addLocal = (local: LocalMessage) =>
+    act(async () => {
+      client.setQueryData(dmKeys.messages(ROOM_ID), (prev: { messages: LocalMessage[] }) => ({
+        ...prev,
+        messages: [...prev.messages, local],
+      }));
+    });
+  const locals = () =>
+    (client.getQueryData(dmKeys.messages(ROOM_ID)) as { messages: LocalMessage[] }).messages.filter(
+      (m) => m.id < 0,
+    );
+
+  it('marks a photo failed after reconnecting when the failure event was missed', async () => {
+    // given
+    jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+    jest.mocked(dmApi.image).mockResolvedValue(status(11, 'FAILED'));
+    await openBeforeRender();
+    await setup();
+    await addLocal(pendingPhoto(-1, 11, 'p1'));
+    await dropSocket();
+
+    // when
+    await openSocket();
+
+    // then
+    expect(jest.mocked(dmApi.image).mock.calls).toEqual([[11]]);
+    expect(locals().map((m) => m.local)).toEqual(['failed']);
+  });
+
+  it('drops the local bubble when the photo was posted while disconnected', async () => {
+    // given
+    jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+    await openBeforeRender();
+    await setup();
+    await addLocal(pendingPhoto(-1, 11, 'p1'));
+    await dropSocket();
+    jest.mocked(dmApi.messagesAfter).mockResolvedValueOnce(page([mine(4, 'p1')]));
+    jest.mocked(dmApi.image).mockResolvedValue(status(11, 'READY'));
+
+    // when
+    await openSocket();
+
+    // then
+    expect(locals()).toEqual([]);
+    // 게시돼 로컬이 사라진 뒤에 확인하니 상태를 다시 묻지 않는다.
+    expect(dmApi.image).not.toHaveBeenCalled();
+  });
+
+  it('checks pending photos when entering a room with a cache', async () => {
+    // given
+    jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+    jest.mocked(dmApi.image).mockResolvedValue(status(11, 'FAILED'));
+    const first = await setup();
+    await addLocal(pendingPhoto(-1, 11, 'p1'));
+    first.unmount();
+
+    // when
+    await setup(true);
+
+    // then
+    expect(jest.mocked(dmApi.image).mock.calls).toEqual([[11]]);
+    expect(locals().map((m) => m.local)).toEqual(['failed']);
+  });
 });
