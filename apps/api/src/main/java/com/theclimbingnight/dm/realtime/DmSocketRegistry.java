@@ -47,7 +47,11 @@ public class DmSocketRegistry {
 	private static final int BUFFER_SIZE_LIMIT = 512 * 1024;
 	/** Tomcat {@code Constants.BLOCKING_SEND_TIMEOUT_PROPERTY}. 값은 Long이어야 읽힌다(기본 20초). */
 	static final String BLOCKING_SEND_TIMEOUT = "org.apache.tomcat.websocket.BLOCKING_SEND_TIMEOUT";
-	private static final long BLOCKING_SEND_TIMEOUT_MILLIS = 5000L;
+	/**
+	 * 보내기는 이벤트 실행기 스레드 하나가 연결마다 차례로 한다. 받는 쪽이 막힌 연결 하나가 이만큼 그 뒤 연결의 전송을 늦춘다.
+	 * 버퍼가 1초 넘게 비지 않는 연결은 어차피 믿을 수 없어 4500으로 닫고, 앱은 다시 연결해 REST로 빈 곳을 채운다.
+	 */
+	private static final long BLOCKING_SEND_TIMEOUT_MILLIS = 1000L;
 
 	private static final Logger log = LoggerFactory.getLogger(DmSocketRegistry.class);
 
@@ -165,11 +169,11 @@ public class DmSocketRegistry {
 		}
 	}
 
-	private void sweepSafely() {
+	void sweepSafely() {
 		try {
 			sweep();
-		} catch (RuntimeException e) {
-			// 예외가 새면 예약이 조용히 멈춘다.
+		} catch (RuntimeException | Error e) {
+			// 예외가 새면 예약이 조용히 멈춘다. Error도 잡는다(메모리 부족은 ExitOnOutOfMemoryError로 프로세스가 끝난다).
 			log.error("DM 연결 정리 실패 type={}", FailureSummary.of(e));
 		}
 	}

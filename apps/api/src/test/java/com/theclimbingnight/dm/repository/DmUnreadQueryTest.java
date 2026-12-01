@@ -82,7 +82,34 @@ class DmUnreadQueryTest {
 
 		assertThat(result).containsOnlyKeys(room, third);
 		assertThat(result.get(room)).isEqualTo(2);
-		assertThat(result.get(third)).isEqualTo(150); // 100 상한은 서비스에서 건다
+		assertThat(result.get(third)).isEqualTo(100);
+	}
+
+	@Test
+	void caps_each_room_at_100_in_the_query() {
+		seed();
+		long ninetyNine = newRoom();
+		long hundred = newRoom();
+		long hundredOne = newRoom();
+		join(ninetyNine, me, 0);
+		join(hundred, me, 0);
+		join(hundredOne, me, 0);
+		int n = 0;
+		for (long[] spec : new long[][] {{ninetyNine, 99}, {hundred, 100}, {hundredOne, 101}}) {
+			for (int i = 0; i < spec[1]; i++) {
+				messages.save(DmMessage.text(spec[0], other, "c", String.format("22222222-0000-0000-0000-%012d", n++)));
+			}
+		}
+		// 상한 안쪽에 세지 않는 글(삭제)이 끼어도 센 글로 100을 채워야 한다.
+		DmMessage deleted = messages.save(DmMessage.text(ninetyNine, other, "d", "33333333-0000-0000-0000-000000000000"));
+		deleted.delete(NOW);
+		messages.flush();
+
+		Map<Long, Long> result = count(me, List.of(ninetyNine, hundred, hundredOne), List.of(-1L));
+
+		assertThat(result.get(ninetyNine)).isEqualTo(99);
+		assertThat(result.get(hundred)).isEqualTo(100);
+		assertThat(result.get(hundredOne)).isEqualTo(100);
 	}
 
 	@Test

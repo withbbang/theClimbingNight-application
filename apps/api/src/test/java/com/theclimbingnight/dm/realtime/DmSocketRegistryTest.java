@@ -1,6 +1,9 @@
 package com.theclimbingnight.dm.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 
 import com.theclimbingnight.auth.service.MutableClock;
 import java.io.IOException;
@@ -10,6 +13,7 @@ import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -22,6 +26,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketExtension;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 
 class DmSocketRegistryTest {
 
@@ -148,6 +153,52 @@ class DmSocketRegistryTest {
 		assertThat(registry.connectionCount(1L)).isZero();
 	}
 
+	@Test
+	void 정리_중_Error가_나도_삼키고_다음_예약이_돈다() {
+		// given
+		FakeSession broken = new FakeSession();
+		broken.errorOnSend = true;
+		registry.register(1L, broken);
+
+		// when / then
+		// 예약 작업에서 던지면 ScheduledExecutorService가 다음 실행을 조용히 멈춘다.
+		assertThatCode(registry::sweepSafely).doesNotThrowAnyException();
+	}
+
+	@Test
+	void 등록할_때_Tomcat_막힌_보내기_한도를_1초로_건다() {
+		// given
+		Map<String, Object> properties = new HashMap<>();
+		jakarta.websocket.Session nativeSession = mock(jakarta.websocket.Session.class);
+		given(nativeSession.getUserProperties()).willReturn(properties);
+		FakeNativeSession session = new FakeNativeSession(nativeSession);
+
+		// when
+		registry.register(1L, session);
+
+		// then
+		assertThat(properties).containsEntry(DmSocketRegistry.BLOCKING_SEND_TIMEOUT, 1000L);
+	}
+
+	static class FakeNativeSession extends FakeSession implements NativeWebSocketSession {
+
+		private final jakarta.websocket.Session nativeSession;
+
+		FakeNativeSession(jakarta.websocket.Session nativeSession) {
+			this.nativeSession = nativeSession;
+		}
+
+		@Override
+		public Object getNativeSession() {
+			return nativeSession;
+		}
+
+		@Override
+		public <T> T getNativeSession(Class<T> requiredType) {
+			return requiredType.isInstance(nativeSession) ? requiredType.cast(nativeSession) : null;
+		}
+	}
+
 	static class FakeSession implements WebSocketSession {
 
 		final String id = UUID.randomUUID().toString();
@@ -155,6 +206,7 @@ class DmSocketRegistryTest {
 		final List<WebSocketMessage<?>> sent = new CopyOnWriteArrayList<>();
 		volatile CloseStatus closedWith;
 		volatile boolean failOnSend;
+		volatile boolean errorOnSend;
 
 		List<String> texts() {
 			return sent.stream().map(m -> ((TextMessage) m).getPayload()).toList();
@@ -227,6 +279,9 @@ class DmSocketRegistryTest {
 		public void sendMessage(WebSocketMessage<?> message) throws IOException {
 			if (failOnSend) {
 				throw new IOException("broken pipe");
+			}
+			if (errorOnSend) {
+				throw new NoClassDefFoundError("missing");
 			}
 			sent.add(message);
 		}
