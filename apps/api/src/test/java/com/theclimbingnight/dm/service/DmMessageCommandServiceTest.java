@@ -217,11 +217,11 @@ class DmMessageCommandServiceTest {
 	private DmRoom stubDirect() {
 		DmRoom direct = DmRoom.direct(3, 9, 3);
 		ReflectionTestUtils.setField(direct, "id", 8L);
-		lenient().when(rooms.findById(8L)).thenReturn(Optional.of(direct));
+		given(rooms.findDirectKeyById(8L)).willReturn(Optional.of("3:9"));
 		given(rooms.findByIdForUpdate(8L)).willReturn(Optional.of(direct));
 		given(members.findByRoomIdAndUserId(8L, 3L)).willReturn(Optional.of(DmRoomMember.join(8, 3, 0, NOW)));
-		given(members.findAllByRoomId(8L))
-				.willReturn(List.of(DmRoomMember.join(8, 3, 0, NOW), DmRoomMember.join(8, 9, 0, NOW)));
+		lenient().when(members.findAllByRoomId(8L))
+				.thenReturn(List.of(DmRoomMember.join(8, 3, 0, NOW), DmRoomMember.join(8, 9, 0, NOW)));
 		return direct;
 	}
 

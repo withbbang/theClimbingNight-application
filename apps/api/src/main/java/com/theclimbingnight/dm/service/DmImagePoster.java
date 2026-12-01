@@ -99,7 +99,8 @@ public class DmImagePoster {
 				return false;
 			}
 			// 다른 방 잠금으로 같은 clientMessageId의 글이 먼저 들어갔을 수 있다. UNIQUE 위반은 트랜잭션을 롤백 전용으로
-			// 만드므로 넣기 전에 본다(사용자 공유 잠금 뒤라 같은 사용자의 쓰기와는 순서가 정해진다).
+			// 만드므로 넣기 전에 본다. 공유 잠금끼리는 막지 않아 다른 방 글 보내기가 이 확인과 INSERT 사이에 커밋할 수 있다.
+			// 그러면 이번 INSERT는 UNIQUE 위반으로 롤백되고(경고 로그), 다음 실행의 이 확인이 사진을 REMOVED로 정리한다.
 			boolean clientIdTaken = messages
 					.findBySenderIdAndClientMessageId(uploaderId, media.getClientMessageId()).isPresent();
 			if (!checked.sendable() || clientIdTaken) {

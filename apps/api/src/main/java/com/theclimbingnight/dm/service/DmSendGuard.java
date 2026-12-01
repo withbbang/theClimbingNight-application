@@ -50,7 +50,7 @@ public class DmSendGuard {
 	/**
 	 * 보낸 사람(1:1이면 상대도, id 오름차순)을 공유 잠금한 뒤 방을 잠그고 활성 멤버인지 본다.
 	 * 메시지·사진 INSERT의 FK가 사용자 행에 공유 잠금을 거므로, 탈퇴(사용자 → 방)와 같은 순서가 되게 먼저 잠근다.
-	 * 1:1의 두 멤버는 바뀌지 않으므로 방을 잠그기 전의 읽기로 상대를 정해도 된다.
+	 * 1:1의 두 멤버는 바뀌지 않으므로 방을 잠그기 전의 읽기로 상대를 정해도 된다(엔티티를 올리지 않는 읽기).
 	 */
 	public Locked lock(long me, long roomId) {
 		Long partnerId = directPartnerId(roomId, me);
@@ -72,11 +72,10 @@ public class DmSendGuard {
 	/**
 	 * 사진 게시기용. {@link #lock}과 같은 순서(사용자 공유 → 방)로 잠그되 던지지 않는다. 보낸 사람이 활성이고, 방의 활성
 	 * 멤버이며, 1:1이면 상대에게 닿을 때만 sendable이다.
-	 * <p>잠그기 전 읽기는 엔티티를 올리지 않는 조회만 쓴다. 미리 올린 방·멤버 엔티티가 있으면 잠근 뒤의 조회가 기다리는 동안
-	 * 커밋된 나가기를 못 보고 낡은 값을 돌려준다.
+	 * <p>{@link #lock}처럼 잠그기 전에는 엔티티를 올리지 않는 조회만 쓴다.
 	 */
 	public Checked lockForPost(long me, long roomId) {
-		Long partnerId = rooms.findDirectKeyById(roomId).map(key -> otherOf(key, me)).orElse(null);
+		Long partnerId = directPartnerId(roomId, me);
 		Map<Long, User> locked = lockUsers(me, partnerId);
 		DmRoom room = rooms.findByIdForUpdate(roomId).orElse(null);
 		if (room == null) {
@@ -122,13 +121,12 @@ public class DmSendGuard {
 				List.of(new ApiResponse.FieldReason("clientMessageId", "이미 다른 메시지에 쓴 값입니다.")));
 	}
 
-	/** 1:1이면 상대 id, 아니면 null. 잠그지 않고 읽는다(1:1의 멤버 쌍은 바뀌지 않는다). */
+	/**
+	 * 1:1이면 상대 id, 아니면 null. 잠그지 않고 읽는다(1:1의 멤버 쌍은 바뀌지 않는다). 방·멤버 엔티티를 영속성 컨텍스트에
+	 * 올리지 않으려고 directKey만 읽는다. 미리 올라온 엔티티는 잠근 뒤의 조회가 다시 채우지 않아, 기다리는 동안 커밋된
+	 * 나가기를 못 보게 된다.
+	 */
 	private Long directPartnerId(long roomId, long me) {
-		DmRoom room = rooms.findById(roomId).orElse(null);
-		if (room == null || room.getType() != DmRoomType.DIRECT) {
-			return null;
-		}
-		return members.findAllByRoomId(roomId).stream().map(DmRoomMember::getUserId).filter(id -> id != me)
-				.findFirst().orElse(null);
+		return rooms.findDirectKeyById(roomId).map(key -> otherOf(key, me)).orElse(null);
 	}
 }
