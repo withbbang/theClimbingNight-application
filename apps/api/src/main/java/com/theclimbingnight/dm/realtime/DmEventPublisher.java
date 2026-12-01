@@ -2,6 +2,7 @@ package com.theclimbingnight.dm.realtime;
 
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmRoomMember;
+import com.theclimbingnight.dm.realtime.dto.DmImageFailedEventData;
 import com.theclimbingnight.dm.realtime.dto.DmMessageEventData;
 import com.theclimbingnight.dm.realtime.dto.DmRoomReadEventData;
 import com.theclimbingnight.dm.realtime.dto.DmRoomUpdatedEventData;
@@ -9,6 +10,7 @@ import com.theclimbingnight.dm.realtime.dto.DmSocketEvent;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.service.DmMessageMapper;
+import com.theclimbingnight.dm.service.event.DmImageFailedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageCreatedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.dm.service.event.DmRoomReadEvent;
@@ -40,6 +42,7 @@ public class DmEventPublisher {
 	static final String MESSAGE_UPDATED = "dm.message.updated";
 	static final String ROOM_READ = "dm.room.read";
 	static final String ROOM_UPDATED = "dm.room.updated";
+	static final String IMAGE_FAILED = "dm.image.failed";
 
 	/** 보낸 사람이 아닌 사람의 시점. 사용자 id는 1부터라 누구의 글도 내 글로 보지 않는다(clientMessageId 없음). */
 	private static final long NOBODY = 0L;
@@ -110,6 +113,12 @@ public class DmEventPublisher {
 			return List.of(new Delivery(recipients,
 					new DmSocketEvent(ROOM_UPDATED, new DmRoomUpdatedEventData(event.roomId()))));
 		}));
+	}
+
+	/** 사진을 메시지로 만들지 못했다. 올린 사람의 연결에만 보낸다(조회 없음). */
+	public void imageFailed(DmImageFailedEvent event) {
+		deliver(List.of(new Delivery(List.of(event.uploaderId()), new DmSocketEvent(IMAGE_FAILED,
+				new DmImageFailedEventData(event.roomId(), event.mediaId(), event.clientMessageId())))));
 	}
 
 	private DmSocketEvent messageEvent(String type, long roomId, DmMessage message, long viewerId) {

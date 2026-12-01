@@ -4,10 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.theclimbingnight.auth.service.JwtTokenService;
+import com.theclimbingnight.dm.entity.DmMedia;
 import com.theclimbingnight.dm.realtime.DmSocketRegistry;
+import com.theclimbingnight.dm.repository.DmMediaRepository;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.repository.DmRoomRepository;
+import com.theclimbingnight.dm.service.DmImagePoster;
+import com.theclimbingnight.media.job.MediaJobRepository;
+import com.theclimbingnight.media.job.MediaTargetType;
 import com.theclimbingnight.moderation.entity.UserBlock;
 import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
@@ -46,11 +51,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
+ * 사진 주소(presigned GET)를 만들려고 R2 설정에 가짜 값을 넣는다. 서명은 로컬 계산이라 네트워크를 쓰지 않는다.
  * 실제 포트로 티켓 발급 → 핸드셰이크 → 탈퇴 시 닫기, REST 요청이 커밋된 뒤의 DM 이벤트를 확인한다. H2를 다른 통합 테스트와 같이 쓰므로
  * 만든 사용자는 끝에 지우고, 닉네임은 이 클래스 전용 접두사("소켓연결")로 둔다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-		properties = "app.scheduling.enabled=false")
+		properties = { "app.scheduling.enabled=false", "app.media.account-id=acc", "app.media.access-key-id=ak",
+				"app.media.secret-access-key=sk", "app.media.incoming-bucket=media-in",
+				"app.media.public-bucket=media-pub", "app.media.public-base-url=https://media.example" })
 class DmSocketIntegrationTest {
 
 	private static final Pattern TICKET = Pattern.compile("\"ticket\"\\s*:\\s*\"([^\"]+)\"");
@@ -65,6 +73,9 @@ class DmSocketIntegrationTest {
 	@Autowired DmRoomMemberRepository memberRepository;
 	@Autowired DmMessageRepository messageRepository;
 	@Autowired UserBlockRepository blockRepository;
+	@Autowired DmMediaRepository mediaRepository;
+	@Autowired MediaJobRepository jobRepository;
+	@Autowired DmImagePoster poster;
 	@Autowired JsonMapper jsonMapper;
 	@Autowired Clock clock;
 
@@ -92,8 +103,14 @@ class DmSocketIntegrationTest {
 		blockRepository.deleteAll(blockRepository.findAll().stream()
 				.filter(b -> b.getBlockerId().equals(alice.getId()) || b.getBlockerId().equals(bob.getId())).toList());
 		if (roomId != null) {
+			List<DmMedia> media = mediaRepository.findAll().stream().filter(m -> roomId.equals(m.getRoomId()))
+					.toList();
+			List<Long> mediaIds = media.stream().map(DmMedia::getId).toList();
+			jobRepository.deleteAll(jobRepository.findAll().stream().filter(j -> j.getTargetType()
+					== MediaTargetType.DM_MEDIA && mediaIds.contains(j.getTargetId())).toList());
 			messageRepository.deleteAll(messageRepository.findAll().stream()
 					.filter(m -> roomId.equals(m.getRoomId())).toList());
+			mediaRepository.deleteAll(media);
 			memberRepository.deleteAll(memberRepository.findAllByRoomId(roomId));
 			roomRepository.deleteById(roomId);
 		}
@@ -271,6 +288,61 @@ class DmSocketIntegrationTest {
 		assertThat(event.get("data").get("roomId").asLong()).isEqualTo(roomId);
 		assertThat(event.get("data").get("userId").asLong()).isEqualTo(bob.getId());
 		assertThat(event.get("data").get("lastReadMessageId").asLong()).isEqualTo(messageId);
+	}
+
+	@Test
+	void 게시기가_올린_사진은_상대에게_사진_주소와_함께_간다() throws Exception {
+		// given
+		openDirectRoom();
+		Client bobClient = connect(issueTicket(bob));
+		Client aliceClient = connect(issueTicket(alice));
+		await(() -> registry.connectionCount(alice.getId()) == 1 && registry.connectionCount(bob.getId()) == 1);
+		DmMedia media = readyMedia(alice);
+
+		// when
+		poster.publishOne(media.getId());
+
+		// then: 상대는 clientMessageId 없이, 보낸 사람은 clientMessageId와 함께 받는다
+		JsonNode event = bobClient.next();
+		assertThat(event.get("type").asString()).isEqualTo("dm.message.created");
+		JsonNode message = event.get("data").get("message");
+		assertThat(message.get("type").asString()).isEqualTo("IMAGE");
+		assertThat(message.get("image").get("largeUrl").asString()).startsWith("https://");
+		assertThat(message.get("clientMessageId").isNull()).isTrue();
+		JsonNode mine = aliceClient.next().get("data").get("message");
+		assertThat(mine.get("clientMessageId").asString()).isEqualTo(media.getClientMessageId());
+	}
+
+	@Test
+	void 나간_뒤_게시되면_보낸_사람이_사진_실패_이벤트를_받는다() throws Exception {
+		// given
+		openDirectRoom();
+		Client aliceClient = connect(issueTicket(alice));
+		await(() -> registry.connectionCount(alice.getId()) == 1);
+		DmMedia media = readyMedia(alice);
+		HttpResponse<String> left = http.send(authorized(alice, "/api/v1/dm/rooms/" + roomId + "/members/me")
+				.DELETE().build(), HttpResponse.BodyHandlers.ofString());
+		assertThat(left.statusCode()).isEqualTo(204);
+		assertThat(aliceClient.next().get("type").asString()).isEqualTo("dm.room.updated");
+
+		// when
+		poster.publishOne(media.getId());
+
+		// then
+		JsonNode event = aliceClient.next();
+		assertThat(event.get("type").asString()).isEqualTo("dm.image.failed");
+		assertThat(event.get("data").get("roomId").asLong()).isEqualTo(roomId);
+		assertThat(event.get("data").get("mediaId").asLong()).isEqualTo(media.getId());
+		assertThat(event.get("data").get("clientMessageId").asString()).isEqualTo(media.getClientMessageId());
+	}
+
+	private DmMedia readyMedia(User uploader) {
+		String hex = UUID.randomUUID().toString().replace("-", "");
+		DmMedia media = DmMedia.start(roomId, uploader.getId(), UUID.randomUUID().toString(),
+				"uploads/" + hex + ".jpg", "dm/" + hex + "/l.webp", "dm/" + hex + "/s.webp", 1000);
+		media.markProcessing();
+		media.markReady(1080, 720);
+		return mediaRepository.save(media);
 	}
 
 	private HttpRequest.Builder authorized(User user, String path) {

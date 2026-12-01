@@ -158,6 +158,17 @@ class DmPushNotifierTest {
 	}
 
 	@Test
+	void 일대일_사진은_본문이_사진을_보냈어요이다() {
+		DmMessage image = DmMessage.image(ROOM, SENDER, 5L, "00000000-0000-0000-0000-000000000002");
+		ReflectionTestUtils.setField(image, "id", MESSAGE);
+		stub(image, DmRoom.direct(1, 2, 1));
+
+		created();
+
+		sentWith("민수", "사진을 보냈어요");
+	}
+
+	@Test
 	void 시스템_메시지는_보내지_않는다() {
 		given(messageRepository.findById(MESSAGE))
 				.willReturn(Optional.of(DmMessage.system(ROOM, DmSystemKind.CREATED, 1L, List.of(2L), null)));

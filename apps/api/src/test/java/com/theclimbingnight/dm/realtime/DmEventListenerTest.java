@@ -12,6 +12,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.theclimbingnight.dm.service.event.DmImageFailedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageCreatedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.dm.service.event.DmRoomReadEvent;
@@ -44,25 +45,28 @@ class DmEventListenerTest {
 	}
 
 	@Test
-	void 네_이벤트를_각각_보내는_쪽으로_넘긴다() {
+	void 다섯_이벤트를_각각_보내는_쪽으로_넘긴다() {
 		// given
 		DmEventListener listener = new DmEventListener(new SyncTaskExecutor(), publisher);
 		DmMessageCreatedEvent created = new DmMessageCreatedEvent(1L, 2L);
 		DmMessageUpdatedEvent updated = new DmMessageUpdatedEvent(1L, 2L);
 		DmRoomReadEvent read = new DmRoomReadEvent(1L, 3L, 2L);
 		DmRoomUpdatedEvent room = new DmRoomUpdatedEvent(1L, Set.of(4L));
+		DmImageFailedEvent failed = new DmImageFailedEvent(1L, 5L, 3L, "c");
 
 		// when
 		listener.on(created);
 		listener.on(updated);
 		listener.on(read);
 		listener.on(room);
+		listener.on(failed);
 
 		// then
 		verify(publisher).messageCreated(created);
 		verify(publisher).messageUpdated(updated);
 		verify(publisher).roomRead(read);
 		verify(publisher).roomUpdated(room);
+		verify(publisher).imageFailed(failed);
 	}
 
 	@Test

@@ -17,6 +17,10 @@ public interface DmRoomRepository extends JpaRepository<DmRoom, Long> {
 	@Query("select r from DmRoom r where r.id = :id")
 	Optional<DmRoom> findByIdForUpdate(@Param("id") long id);
 
+	/** 1:1 방의 "작은ID:큰ID"(단체방·없는 방은 빈 값). 엔티티를 올리지 않아 뒤의 잠금 읽기가 최신 값을 본다. */
+	@Query("select r.directKey from DmRoom r where r.id = :id and r.directKey is not null")
+	Optional<String> findDirectKeyById(@Param("id") long id);
+
 	Optional<DmRoom> findByDirectKey(String directKey);
 
 	/**

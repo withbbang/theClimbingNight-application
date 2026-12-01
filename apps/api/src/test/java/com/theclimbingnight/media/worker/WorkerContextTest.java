@@ -50,6 +50,9 @@ class WorkerContextTest {
 			// then: 기존 @Scheduled 빈은 있지만 하나도 예약되지 않았다
 			assertThat(context.getBeansOfType(PushReceiptJob.class)).hasSize(1);
 			assertThat(context.getBeansOfType(MeetupReminderJob.class)).hasSize(1);
+			assertThat(context.getBeansOfType(com.theclimbingnight.dm.service.DmImagePoster.class)).hasSize(1);
+			assertThat(context.getBeansOfType(
+					org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor.class)).isEmpty();
 			assertThat(context.getBeansOfType(ScheduledTaskHolder.class).values())
 					.allSatisfy(holder -> assertThat(holder.getScheduledTasks()).isEmpty());
 			// MAIN·VIDEO 루프가 각자 돈다. 영상 루프만 멈출 때 인터럽트한다

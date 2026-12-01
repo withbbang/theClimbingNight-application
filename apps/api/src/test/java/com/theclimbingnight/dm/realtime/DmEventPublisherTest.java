@@ -15,6 +15,7 @@ import com.theclimbingnight.dm.entity.DmRoomMember;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
 import com.theclimbingnight.dm.repository.DmRoomMemberRepository;
 import com.theclimbingnight.dm.service.DmMessageMapper;
+import com.theclimbingnight.dm.service.event.DmImageFailedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageCreatedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.dm.service.event.DmRoomReadEvent;
@@ -214,5 +215,22 @@ class DmEventPublisherTest {
 		assertThat(node.get("type").asString()).isEqualTo("dm.room.updated");
 		assertThat(node.get("data").get("roomId").asLong()).isEqualTo(ROOM);
 		assertThat(node.get("data").size()).isEqualTo(1);
+	}
+
+	@Test
+	void 사진_실패는_올린_사람에게만_간다() {
+		// when
+		publisher.imageFailed(new DmImageFailedEvent(ROOM, 33L, SENDER, CLIENT_ID));
+
+		// then: 다른 멤버는 받지 않고, 방 멤버를 조회하지도 않는다
+		Map<Long, JsonNode> sent = sent();
+		assertThat(sent).containsOnlyKeys(SENDER);
+		JsonNode node = sent.get(SENDER);
+		assertThat(node.get("type").asString()).isEqualTo("dm.image.failed");
+		assertThat(node.get("data").get("roomId").asLong()).isEqualTo(ROOM);
+		assertThat(node.get("data").get("mediaId").asLong()).isEqualTo(33L);
+		assertThat(node.get("data").get("clientMessageId").asString()).isEqualTo(CLIENT_ID);
+		assertThat(node.get("data").size()).isEqualTo(3);
+		verify(members, never()).findAllByRoomId(org.mockito.ArgumentMatchers.anyLong());
 	}
 }

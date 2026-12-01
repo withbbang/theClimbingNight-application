@@ -19,6 +19,16 @@ public interface DmMediaRepository extends JpaRepository<DmMedia, Long> {
 	@Query("select m from DmMedia m where m.id = :id")
 	Optional<DmMedia> findByIdForUpdate(@Param("id") long id);
 
+	/** 잠그기 전에 방·올린 사람만 읽는다. 엔티티를 영속성 컨텍스트에 올리지 않아 뒤의 잠금 읽기가 최신 값을 본다. */
+	@Query("select m.roomId as roomId, m.uploaderId as uploaderId from DmMedia m where m.id = :id")
+	Optional<Owner> findOwnerById(@Param("id") long id);
+
+	interface Owner {
+		Long getRoomId();
+
+		Long getUploaderId();
+	}
+
 	Optional<DmMedia> findByUploaderIdAndClientMessageId(long uploaderId, String clientMessageId);
 
 	/** 올린 사람이 since 이후에 만든 행 수(하루 한도 계산용). */

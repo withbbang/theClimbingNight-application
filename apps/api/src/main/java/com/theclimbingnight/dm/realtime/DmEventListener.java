@@ -1,6 +1,7 @@
 package com.theclimbingnight.dm.realtime;
 
 import com.theclimbingnight.common.FailureSummary;
+import com.theclimbingnight.dm.service.event.DmImageFailedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageCreatedEvent;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.dm.service.event.DmRoomReadEvent;
@@ -52,6 +53,11 @@ public class DmEventListener {
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void on(DmRoomUpdatedEvent event) {
 		dispatch(DmEventPublisher.ROOM_UPDATED, () -> publisher.roomUpdated(event));
+	}
+
+	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+	public void on(DmImageFailedEvent event) {
+		dispatch(DmEventPublisher.IMAGE_FAILED, () -> publisher.imageFailed(event));
 	}
 
 	private void dispatch(String type, Runnable task) {
