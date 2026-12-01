@@ -655,15 +655,18 @@ it('marks the newest visible message as read', async () => {
 
 async function scrollMessages() {
   await act(async () =>
-    fireEvent.scroll(screen
-      .getAllByLabelText('메시지', { hidden: true })
-      .find((element) => element.props.onViewableItemsChanged) ?? screen.getByLabelText('메시지'), {
-      nativeEvent: {
-        contentOffset: { x: 0, y: 0 },
-        contentSize: { width: 400, height: 300 },
-        layoutMeasurement: { width: 400, height: 900 },
+    fireEvent.scroll(
+      screen
+        .getAllByLabelText('메시지', { hidden: true })
+        .find((element) => element.props.onViewableItemsChanged) ?? screen.getByLabelText('메시지'),
+      {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 0 },
+          contentSize: { width: 400, height: 300 },
+          layoutMeasurement: { width: 400, height: 900 },
+        },
       },
-    }),
+    ),
   );
 }
 
@@ -982,6 +985,52 @@ it('cancels read retries after leaving the room', async () => {
   expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
 });
 
+it('sends a read seen during a retry wait when leaving the room', async () => {
+  // given
+  await startAs('USER');
+  let puts = 0;
+  const server = mockServer({
+    [ROOM]: ok({ ...group, myLastReadMessageId: 3 }),
+    [MESSAGES]: latest(message(3), message(4)),
+    [after(4)]: none,
+    '/dm/rooms?size=20': ok({ items: [], nextCursor: null }),
+    'PUT /dm/rooms/1/read': () =>
+      ++puts === 1 ? fail(500, 'INTERNAL_ERROR', '잠시 후 다시 시도해 주세요.') : ok(null),
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1500);
+  });
+  expect(server.count('PUT /dm/rooms/1/read')).toBe(1);
+  // 4가 실패해 2초 뒤 재시도를 기다리는 사이 5를 본다.
+  await act(async () =>
+    FakeWebSocket.last().message({
+      type: 'dm.message.created',
+      data: { roomId: 1, message: message(5) },
+    }),
+  );
+  await flush();
+  await scrollMessages();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(300);
+  });
+
+  // when
+  await act(async () => router.replace('/dm'));
+  await flush();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(20_000);
+  });
+
+  // then
+  expect(server.calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+    { lastReadMessageId: 4 },
+    { lastReadMessageId: 5 },
+  ]);
+});
+
 it('retries a newer read after the first retry delay even if an older read failed meanwhile', async () => {
   // given
   await startAs('USER');
@@ -992,9 +1041,7 @@ it('retries a newer read after the first retry delay even if an older read faile
     [MESSAGES]: latest(message(3), message(4)),
     [after(4)]: none,
     'PUT /dm/rooms/1/read': () =>
-      release === null
-        ? new Promise((resolve) => (release = () => resolve(refused)))
-        : refused,
+      release === null ? new Promise((resolve) => (release = () => resolve(refused))) : refused,
   });
   await renderApp('/dm/1');
   await openSocket();

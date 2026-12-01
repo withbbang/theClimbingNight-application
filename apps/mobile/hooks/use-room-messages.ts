@@ -484,15 +484,18 @@ export function useRoomMessages(roomId: number) {
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 네트워크·서버 오류로 잇달아 실패한 수. 더 큰 id를 보거나 다시 연결되면 0으로.
   const readFailures = useRef(0);
-  // 지금 readTimer가 실패 뒤 다시 보내기 예약인지. 방을 떠날 때 이 예약은 보내지 않고 버린다.
+  // 지금 readTimer가 실패 뒤 다시 보내기 예약인지. 방을 떠날 때 그 사이 더 본 게 없으면 보내지 않고 버린다.
   const readRetrying = useRef(false);
+  // 실패해 다시 보내려고 기다리는 값.
+  const retryTarget = useRef(0);
   const left = useRef(false);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // 개발 빌드 StrictMode는 마운트·정리·마운트로 돈다.
+    left.current = false;
+    return () => {
       left.current = true;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const flushRead = useCallback(() => {
     readTimer.current = null;
@@ -533,6 +536,7 @@ export function useRoomMessages(roomId: number) {
         }
         readFailures.current += 1;
         readRetrying.current = true;
+        retryTarget.current = target;
         readTimer.current = setTimeout(flushRead, delay);
       },
     );
@@ -547,6 +551,12 @@ export function useRoomMessages(roomId: number) {
       readFailures.current = 0;
       // 화면이 가려졌거나 앱이 비활성이면 본 게 아니니 값만 기억하고, 돌아오면 보낸다.
       if (receiving) {
+        // 재시도를 기다리는 중이면 그 지연(최대 8초) 대신 평소 1초 묶음으로 새 값을 보낸다.
+        if (readRetrying.current && readTimer.current) {
+          clearTimeout(readTimer.current);
+          readTimer.current = null;
+          readRetrying.current = false;
+        }
         readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);
       }
     },
@@ -574,12 +584,12 @@ export function useRoomMessages(roomId: number) {
     });
   }, [catchUp, flushRead, receiving]);
 
-  // 방을 떠날 때 묶어 둔 읽음이 있으면 바로 보낸다. 실패 뒤 다시 보내기 예약은 취소만 한다.
+  // 방을 떠날 때 묶어 둔 읽음이 있으면 바로 보낸다. 실패한 값만 남은 다시 보내기 예약은 취소만 한다.
   useEffect(
     () => () => {
       if (readTimer.current) {
         clearTimeout(readTimer.current);
-        if (readRetrying.current) {
+        if (readRetrying.current && pendingRead.current <= retryTarget.current) {
           readTimer.current = null;
           readRetrying.current = false;
           return;
