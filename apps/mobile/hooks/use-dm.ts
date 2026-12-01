@@ -9,6 +9,8 @@ import { notifyError } from '@/lib/haptics';
 export const dmKeys = {
   all: ['dm'] as const,
   rooms: ['dm', 'rooms'] as const,
+  /** 모든 방 정보(`room(id)`)의 접두사. */
+  roomPrefix: ['dm', 'room'] as const,
   room: (id: number) => ['dm', 'room', id] as const,
   messages: (id: number) => ['dm', 'messages', id] as const,
   unreadCount: ['dm', 'unread-count'] as const,

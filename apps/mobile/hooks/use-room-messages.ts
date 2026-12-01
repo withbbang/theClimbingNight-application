@@ -158,6 +158,27 @@ export function useRoomMessages(roomId: number) {
   );
 
   // --- 빈 곳 채우기 ---
+  /**
+   * 끊긴 사이 놓친 상태 변화(보낸 사람의 삭제, 신고·운영진 가림과 복원)를 고치려고 최신 페이지를 받아
+   * 캐시에 이미 있는 메시지만 바꾼다. 새 메시지는 `after`가 빈틈없이 받으니 끼워 넣지 않고,
+   * syncedId·syncedEpoch도 건드리지 않는다. DELETED는 mergeMessages가 끝 상태로 지킨다.
+   * 제한: 최신 20개보다 옛 메시지의 상태 변화는 다시 받지 않는다(이전 쪽을 다시 불러도 이미 있는 id라 그대로다).
+   */
+  const refreshLatest = useCallback(async () => {
+    try {
+      const page = await dmApi.messages(roomId, null);
+      update((messages) => {
+        const known = new Set(messages.map((message) => message.id));
+        return mergeMessages(
+          messages,
+          page.items.filter((item) => known.has(item.id)),
+        );
+      });
+    } catch {
+      // 다음 연결·방 진입 때 다시 받는다.
+    }
+  }, [roomId, update]);
+
   const catchUpOnce = useCallback(async () => {
     const start = client.getQueryData<RoomMessages>(key);
     if (!start) {
@@ -197,23 +218,34 @@ export function useRoomMessages(roomId: number) {
   }, [client, key, roomId, update]);
 
   // 한 번에 하나만 돈다. 도는 중에 또 부르면(예: 받는 중에 연결이 열림) 끝난 뒤 한 번 더 돈다.
+  // withLatest: 다시 연결·방 진입처럼 상태 이벤트를 놓쳤을 수 있을 때 최신 페이지도 받는다.
   const catching = useRef(false);
   const catchAgain = useRef(false);
-  const catchUp = useCallback(async () => {
-    if (catching.current) {
-      catchAgain.current = true;
-      return;
-    }
-    catching.current = true;
-    try {
-      do {
-        catchAgain.current = false;
-        await catchUpOnce();
-      } while (catchAgain.current);
-    } finally {
-      catching.current = false;
-    }
-  }, [catchUpOnce]);
+  const latestAgain = useRef(false);
+  const catchUp = useCallback(
+    async (withLatest = false) => {
+      latestAgain.current ||= withLatest;
+      if (catching.current) {
+        catchAgain.current = true;
+        return;
+      }
+      catching.current = true;
+      try {
+        do {
+          catchAgain.current = false;
+          const latest = latestAgain.current;
+          latestAgain.current = false;
+          await catchUpOnce();
+          if (latest) {
+            await refreshLatest();
+          }
+        } while (catchAgain.current);
+      } finally {
+        catching.current = false;
+      }
+    },
+    [catchUpOnce, refreshLatest],
+  );
 
   const [focused, setFocused] = useState(false);
   useFocusEffect(
@@ -243,7 +275,7 @@ export function useRoomMessages(roomId: number) {
     };
   }, [roomId, visible]);
 
-  // 방에 들어오거나 포커스·앱이 돌아오면 비어 있던 사이를 바로 받는다.
+  // 방에 들어오거나 포커스·앱이 돌아오면 비어 있던 사이와 놓친 상태 변화를 바로 받는다.
   useEffect(() => {
     if (!receiving) {
       return;
@@ -255,8 +287,10 @@ export function useRoomMessages(roomId: number) {
       if (dmSocket.status() !== 'open' || synced) {
         return;
       }
+      void catchUp();
+      return;
     }
-    void catchUp();
+    void catchUp(true);
   }, [catchUp, client, key, receiving]);
 
   // 연결이 없는 동안만 주기로 받는다. 열려 있으면 이벤트로 온다.
@@ -450,7 +484,7 @@ export function useRoomMessages(roomId: number) {
       return;
     }
     return dmSocket.onOpen(() => {
-      void catchUp();
+      void catchUp(true);
       readFailures.current = 0;
       if (pendingRead.current > lastRead.current) {
         readTimer.current ??= setTimeout(flushRead, DM_READ_BATCH_MS);

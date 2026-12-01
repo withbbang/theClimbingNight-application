@@ -294,9 +294,13 @@ it('stops pulling in the background and catches up at once when the app returns'
 
 it('catches up at once when entering a room already in the cache', async () => {
   // given
-  jest.mocked(dmApi.messages).mockResolvedValue(page([message(3)]));
+  jest.mocked(dmApi.messages).mockResolvedValueOnce(page([message(3)]));
   const first = await setup();
   await first.unmount();
+  // 나가 있던 사이 운영진이 가렸다. 이벤트를 받을 화면이 없었어도 들어오면 최신 페이지로 고친다.
+  jest
+    .mocked(dmApi.messages)
+    .mockResolvedValueOnce(page([message(3, { status: 'HIDDEN', body: null })]));
 
   // when
   const hook = await renderHook(() => useRoomMessages(ROOM_ID), {
@@ -306,9 +310,60 @@ it('catches up at once when entering a room already in the cache', async () => {
   await tick(10);
 
   // then
-  expect(dmApi.messages).toHaveBeenCalledTimes(1);
   expect(dmApi.messagesAfter).toHaveBeenCalledWith(ROOM_ID, 3);
+  expect(jest.mocked(dmApi.messages).mock.calls).toEqual([
+    [ROOM_ID, null],
+    [ROOM_ID, null],
+  ]);
+  expect(hook.result.current.messages).toEqual([
+    expect.objectContaining({ id: 3, status: 'HIDDEN', body: null }),
+  ]);
   await hook.unmount();
+});
+
+it('fixes a message deleted while disconnected when the connection opens again', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValueOnce(page([message(4), message(3)]));
+  await openBeforeRender();
+  const { result } = await setup();
+  await dropSocket();
+  // 끊긴 사이 상대가 4를 모두에게 지웠다. 그 updated 이벤트는 오지 않는다.
+  jest
+    .mocked(dmApi.messages)
+    .mockResolvedValueOnce(
+      page([message(4, { status: 'DELETED', body: null }), message(3)]),
+    );
+
+  // when
+  await openSocket();
+
+  // then
+  expect(dmApi.messages).toHaveBeenLastCalledWith(ROOM_ID, null);
+  expect(result.current.messages.find((m) => m.id === 4)).toMatchObject({
+    status: 'DELETED',
+    body: null,
+  });
+  // 상태만 고치고 빈 곳 채우기 기준은 그대로 after가 정한다.
+  expect(client.getQueryData(dmKeys.messages(ROOM_ID))).toMatchObject({
+    syncedId: 4,
+    syncedEpoch: dmSocket.epoch(),
+  });
+});
+
+it('does not insert messages from the latest page that are not in the cache', async () => {
+  // given
+  jest.mocked(dmApi.messages).mockResolvedValueOnce(page([message(3)]));
+  await openBeforeRender();
+  const { result } = await setup();
+  await dropSocket();
+  // after 응답과 최신 페이지 사이에 온 메시지는 이벤트가 이어서 준다. 여기서 끼워 넣지 않는다.
+  jest.mocked(dmApi.messages).mockResolvedValueOnce(page([message(9), message(3)]));
+
+  // when
+  await openSocket();
+
+  // then
+  expect(ids(result.current.messages)).toEqual([3]);
 });
 
 it('clears its timers when unmounted', async () => {

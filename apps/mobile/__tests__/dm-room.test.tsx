@@ -381,6 +381,69 @@ it('shows a message the sender deleted from an updated event', async () => {
   expect(screen.queryByText('곧 지울 글')).toBeNull();
 });
 
+it('fixes a message deleted while disconnected when the connection opens again', async () => {
+  // given
+  await startAs('USER');
+  let deleted = false;
+  mockServer({
+    [ROOM]: ok(group),
+    [MESSAGES]: () =>
+      latest(message(3, deleted ? { status: 'DELETED', body: null } : { body: '곧 지울 글' })),
+    [after(3)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  expect(screen.getByText('곧 지울 글')).toBeOnTheScreen();
+
+  // when
+  // 폰을 잠가 연결이 끊긴 사이 상대가 지웠다. updated 이벤트는 받지 못했다.
+  await act(async () => FakeWebSocket.last().close(1006));
+  deleted = true;
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1000);
+  });
+  await openSocket();
+
+  // then
+  expect(screen.getByText('삭제된 메시지예요')).toBeOnTheScreen();
+  expect(screen.queryByText('곧 지울 글')).toBeNull();
+});
+
+it('lowers the unread reader count missed while disconnected when the connection opens again', async () => {
+  // given
+  await startAs('USER');
+  let kingRead = 3;
+  const server = mockServer({
+    [ROOM]: () =>
+      ok({
+        ...group,
+        members: group.members.map((member) =>
+          member.id === king.id ? { ...member, lastReadMessageId: kingRead } : member,
+        ),
+      }),
+    [MESSAGES]: latest(message(3), message(5, { sender: me, body: '7시요' })),
+    [after(5)]: none,
+  });
+  await renderApp('/dm/1');
+  await openSocket();
+  expect(screen.getByText('2')).toBeOnTheScreen();
+  const roomFetches = server.count(ROOM);
+
+  // when
+  // 끊긴 사이 클라이밍왕이 읽었다. room.read 이벤트는 받지 못했다.
+  await act(async () => FakeWebSocket.last().close(1006));
+  kingRead = 5;
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1000);
+  });
+  await openSocket();
+
+  // then
+  expect(server.count(ROOM)).toBe(roomFetches + 1);
+  expect(screen.queryByText('2')).toBeNull();
+  expect(screen.getByText('1')).toBeOnTheScreen();
+});
+
 it('does not refetch the room info every 15 seconds', async () => {
   // given
   await startAs('USER');

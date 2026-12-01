@@ -53,10 +53,12 @@ export function useDmRealtime() {
     const offEvent = dmSocket.onEvent((event) =>
       applyDmEvent(client, event, { myId, epoch: dmSocket.epoch(), invalidate }),
     );
-    // 연결이 없던 사이의 새 메시지·읽음을 목록과 배지에 맞춘다.
+    // 연결이 없던 사이의 새 메시지·읽음·방 변경을 목록·배지·방 정보에 맞춘다.
+    // 방 정보는 접두사로 무효화해 화면에 떠 있는 방만 다시 받는다(안 읽은 사람 수·이름·멤버).
     const offOpen = dmSocket.onOpen(() => {
       void client.invalidateQueries({ queryKey: dmKeys.rooms });
       void client.invalidateQueries({ queryKey: dmKeys.unreadCount });
+      void client.invalidateQueries({ queryKey: dmKeys.roomPrefix });
     });
     return () => {
       offEvent();

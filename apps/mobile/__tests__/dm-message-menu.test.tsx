@@ -215,6 +215,7 @@ it('shows a reported message as pending review when an updated event says it was
   await renderApp('/dm/1');
   await act(async () => FakeWebSocket.last().open());
   await flush();
+  const pulls = server.count(MESSAGES);
 
   await longPress(/^클라이밍왕, 못된 말/);
   await press('신고');
@@ -232,7 +233,7 @@ it('shows a reported message as pending review when an updated event says it was
 
   expect(screen.getByText('운영진 확인 중인 메시지예요')).toBeOnTheScreen();
   expect(screen.queryByText('못된 말')).toBeNull();
-  expect(server.count(MESSAGES)).toBe(1);
+  expect(server.count(MESSAGES)).toBe(pulls);
 });
 
 it('has no menu for deleted messages', async () => {
