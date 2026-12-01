@@ -262,6 +262,7 @@ const adminMsg = (id: number, nickname: string, body: string, over = {}) => ({
   status: 'VISIBLE' as const,
   deleted: false,
   createdAt: '2026-11-24T01:00:00Z',
+  image: null,
   ...over,
 });
 const dmTarget = (over: Partial<ReportTargetResponse> = {}) =>

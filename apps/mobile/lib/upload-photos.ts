@@ -52,7 +52,7 @@ const PREVIEW_LONG_SIDE = 1080;
 type SavedImage = { uri: string; width: number; height: number };
 
 /** 캐시 파일을 지운다. 지우지 못해도 시스템이 정리하니 무시한다. */
-function deleteQuietly(uri: string) {
+export function deleteQuietly(uri: string) {
   try {
     new File(uri).delete();
   } catch {
@@ -64,7 +64,7 @@ function deleteQuietly(uri: string) {
  * 0.85로 저장하고 15MB를 넘으면 0.7로 한 번 더 저장한다. 빈 파일이면 바로 멈춘다.
  * `save`는 품질(0~1)을 받아 파일을 만든다.
  */
-async function saveUnderLimit(save: (quality: number) => Promise<SavedImage>): Promise<PreparedPhoto> {
+export async function saveUnderLimit(save: (quality: number) => Promise<SavedImage>): Promise<PreparedPhoto> {
   for (const quality of [QUALITY, FALLBACK_QUALITY]) {
     const saved = await save(quality);
     const byteSize = (await readFile(saved.uri)).size;
@@ -178,6 +178,40 @@ export async function prepareEditedPhoto(
     return await saveUnderLimit((compress) => writeSrgbJpeg(intermediate.uri, matrix, Math.round(compress * 100)));
   } finally {
     releaseAll(releasables);
+    if (intermediateUri) deleteQuietly(intermediateUri);
+  }
+}
+
+/**
+ * DM으로 보낼 사진. 긴 변 2048px 이하로 디코딩하고, 거의 무손실 중간 JPEG를 sRGB 값 JPEG(0.85, 15MB 넘으면 0.7)로 쓴다.
+ * 자르기·필터는 없다. 실패하면 `PhotoError`.
+ */
+export async function prepareDmPhoto(asset: ImagePickerAsset): Promise<PreparedPhoto> {
+  const releasables: { release(): void }[] = [];
+  let intermediateUri: string | null = null;
+  try {
+    let intermediate: SavedImage;
+    try {
+      const context = ImageManipulator.manipulate(asset.uri, {
+        maxWidth: MAX_LONG_SIDE,
+        maxHeight: MAX_LONG_SIDE,
+      });
+      releasables.push(context);
+      const image = await context.renderAsync();
+      releasables.push(image);
+      // HEIC 등은 Skia가 못 읽으므로 거의 무손실 JPEG로 한 번 저장한 뒤 바꾼다.
+      intermediate = await image.saveAsync({ compress: 1, format: SaveFormat.JPEG });
+      intermediateUri = intermediate.uri;
+    } finally {
+      // 디코딩한 비트맵은 Skia 표면과 겹치지 않게 중간 파일을 쓴 직후 놓는다.
+      releaseAll(releasables);
+    }
+    const source = intermediate.uri;
+    return await saveUnderLimit((quality) => writeSrgbJpeg(source, null, Math.round(quality * 100)));
+  } catch (error) {
+    if (error instanceof PhotoError) throw error;
+    throw new PhotoError(LOAD_FAILED);
+  } finally {
     if (intermediateUri) deleteQuietly(intermediateUri);
   }
 }

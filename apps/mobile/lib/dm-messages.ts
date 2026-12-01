@@ -24,8 +24,41 @@ export function canSendBody(text: string): boolean {
   return length >= 1 && length <= DM_BODY_MAX;
 }
 
-/** 보내는 중·실패 말풍선은 id를 음수 임시값으로 둔다. */
-export type LocalMessage = DmMessageResponse & { local?: 'sending' | 'failed' };
+/** 아직 게시되지 않은 내 사진. */
+export interface LocalImage {
+  /** 미리보기로 보여 줄 파일(고른 사진). */
+  uri: string;
+  width: number;
+  height: number;
+  /** 업로드 진행률 0~1. */
+  progress: number;
+  /** 시작한 뒤 서버가 준 id. 처리 중 상태를 다시 물을 때 쓴다. */
+  mediaId?: number;
+  /** 준비한 JPEG. 다시 보내면 준비를 건너뛴다. complete가 성공하면 지운다. */
+  preparedUri?: string;
+  /** 고른 원본. 준비한 파일이 없으면 여기서 다시 준비한다. */
+  assetUri: string;
+  /** 실패 문구. */
+  errorText?: string;
+}
+
+/**
+ * 보내는 중·실패 말풍선은 id를 음수 임시값으로 둔다.
+ * 글은 'sending' | 'failed', 사진은 'uploading' | 'processing' | 'failed'이고 사진이면 localImage가 있다.
+ */
+export type LocalMessage = DmMessageResponse & {
+  local?: 'sending' | 'failed' | 'uploading' | 'processing';
+  localImage?: LocalImage;
+};
+
+// 로컬 말풍선의 임시 id. 서버 id와 겹치지 않게 음수로 내려간다. 글·사진이 같이 쓴다.
+let nextLocalId = -1;
+
+export function nextLocalMessageId(): number {
+  const id = nextLocalId;
+  nextLocalId -= 1;
+  return id;
+}
 
 export type MessageRow =
   | { kind: 'day'; key: string; label: string }
@@ -105,7 +138,7 @@ export function previewText(message: DmMessageResponse | null, type: DmRoomType)
     return systemText(message.system);
   }
   const content =
-    statusText(message.status) ?? message.body ?? (message.type === 'IMAGE' ? '사진' : '');
+    statusText(message.status) ?? message.body ?? (message.type === 'IMAGE' ? '사진을 보냈어요' : '');
   return type === 'GROUP' ? `${senderName(message.sender)}: ${content}` : content;
 }
 

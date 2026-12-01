@@ -4,7 +4,7 @@ import type { ImagePickerAsset } from 'expo-image-picker';
 import { writeSrgbJpeg } from '@/lib/apply-filter';
 import { CENTERED, cropRect } from '@/lib/photo-crop';
 import { FILTERS, filterMatrix } from '@/lib/photo-filters';
-import { loadPhotoDraft, prepareEditedPhoto } from '@/lib/upload-photos';
+import { loadPhotoDraft, PhotoError, prepareDmPhoto, prepareEditedPhoto } from '@/lib/upload-photos';
 
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
@@ -416,5 +416,58 @@ describe('loadPhotoDraft', () => {
 
     // then
     expect(mockDeleted).toContain('file:///cache/srgb-0.jpg');
+  });
+});
+
+describe('prepareDmPhoto', () => {
+  it('decodes to 2048 on the long side and writes an sRGB JPEG at 0.85', async () => {
+    // given: 4000x3000 사진은 2048x1536이 된다.
+    mockFetch();
+    fakeManipulator({ width: 4000, height: 3000 }, [2_000_000]);
+
+    // when
+    const prepared = await prepareDmPhoto(asset(4000, 3000));
+
+    // then: 거의 무손실 중간 JPEG를 sRGB 값으로 바꿔 쓴다.
+    expect(manipulate).toHaveBeenCalledWith('file:///picked/a.heic', { maxWidth: 2048, maxHeight: 2048 });
+    expect(apply).toHaveBeenCalledWith('file:///cache/saved-0.jpg', null, 85);
+    expect(prepared).toEqual({
+      kind: 'photo',
+      uri: 'file:///cache/srgb-0.jpg',
+      width: 2048,
+      height: 1536,
+      byteSize: 2_000_000,
+      contentType: 'image/jpeg',
+    });
+  });
+
+  it('saves again at 0.7 when it is over 15MB and deletes the intermediate JPEG', async () => {
+    // given
+    mockFetch();
+    fakeManipulator({ width: 4000, height: 3000 }, [15_728_641, 1_000]);
+
+    // when
+    const prepared = await prepareDmPhoto(asset(4000, 3000));
+
+    // then
+    expect(apply.mock.calls.map((call) => call[2])).toEqual([85, 70]);
+    expect(prepared.uri).toBe('file:///cache/srgb-1.jpg');
+    expect(mockDeleted).toEqual(['file:///cache/srgb-0.jpg', 'file:///cache/saved-0.jpg']);
+  });
+
+  it('fails with a photo error when decoding fails', async () => {
+    // given
+    mockFetch();
+    manipulate.mockImplementation(() => ({
+      renderAsync: jest.fn(async () => {
+        throw new Error('decode failed');
+      }),
+      release: jest.fn(),
+    }));
+
+    // when / then
+    const result = prepareDmPhoto(asset(4000, 3000));
+    await expect(result).rejects.toBeInstanceOf(PhotoError);
+    await expect(result).rejects.toThrow('사진을 불러오지 못했어요. 다른 사진을 골라 주세요.');
   });
 });

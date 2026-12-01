@@ -1,6 +1,8 @@
 import { apiFetch } from '@/lib/api';
 import type { CursorResponse } from '@/types/api/common';
 import type {
+  DmImageStatusResponse,
+  DmImageUploadResponse,
   DmMessageResponse,
   DmRoomResponse,
   DmRoomSummaryResponse,
@@ -69,6 +71,18 @@ export const dmApi = {
       method: 'POST',
       body: request,
     });
+  },
+  /** 사진 한 장 올리기를 시작한다. 같은 clientMessageId로 다시 부르면 있는 것을 돌려준다. */
+  startImage(id: number, request: { clientMessageId: string; contentType: 'image/jpeg'; byteSize: number }) {
+    return apiFetch<DmImageUploadResponse>(`/dm/rooms/${id}/images`, { method: 'POST', body: request });
+  },
+  /** R2 PUT이 끝났음을 알린다. 이미 넘어간 사진이면 지금 상태를 돌려준다. */
+  completeImage(mediaId: number) {
+    return apiFetch<DmImageStatusResponse>(`/dm/images/${mediaId}/complete`, { method: 'POST' });
+  },
+  /** 사진 상태와 새 주소. */
+  image(mediaId: number) {
+    return apiFetch<DmImageStatusResponse>(`/dm/images/${mediaId}`);
   },
   remove(messageId: number) {
     return apiFetch<void>(`/dm/messages/${messageId}`, { method: 'DELETE' });

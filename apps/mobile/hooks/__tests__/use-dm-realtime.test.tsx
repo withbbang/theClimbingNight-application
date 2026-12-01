@@ -28,6 +28,7 @@ const message = (id: number): DmMessageResponse => ({
   status: 'VISIBLE',
   clientMessageId: null,
   createdAt: '2026-11-24T02:00:00Z',
+  image: null,
 });
 
 let client: QueryClient;

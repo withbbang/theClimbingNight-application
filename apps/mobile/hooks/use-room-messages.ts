@@ -13,7 +13,12 @@ import { useSubmit } from '@/hooks/use-submit';
 import { ApiError } from '@/lib/api-error';
 import { newClientMessageId } from '@/lib/client-message-id';
 import { dmApi } from '@/lib/dm-api';
-import { canSendBody, mergeMessages, type LocalMessage } from '@/lib/dm-messages';
+import {
+  canSendBody,
+  mergeMessages,
+  nextLocalMessageId,
+  type LocalMessage,
+} from '@/lib/dm-messages';
 import { dmSocket } from '@/lib/dm-socket';
 import { setVisibleDmRoom, visibleDmRoom } from '@/lib/dm-visible-room';
 import { notifyError, notifySuccess } from '@/lib/haptics';
@@ -39,9 +44,6 @@ export interface RoomMessages {
   /** syncedId를 맞춘 연결의 epoch(`dmSocket.epoch()`). 연결 밖에서 받았으면 0. */
   syncedEpoch: number;
 }
-
-// 보내는 중 말풍선의 임시 id. 서버 id와 겹치지 않게 음수로 내려간다.
-let nextLocalId = -1;
 
 function newestServerId(messages: LocalMessage[]) {
   let max = 0;
@@ -424,7 +426,7 @@ export function useRoomMessages(roomId: number) {
       }
       const clientMessageId = newClientMessageId();
       const local: LocalMessage = {
-        id: nextLocalId--,
+        id: nextLocalMessageId(),
         roomId,
         type: 'TEXT',
         sender: { id: me.id, nickname: me.nickname, avatarUrl: null },
@@ -433,6 +435,7 @@ export function useRoomMessages(roomId: number) {
         status: 'VISIBLE',
         clientMessageId,
         createdAt: new Date().toISOString(),
+        image: null,
         local: 'sending',
       };
       setSendError(null);

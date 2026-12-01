@@ -24,9 +24,9 @@ function failure(media: PreparedMedia): Error {
 }
 
 /** 한 번 시도한다. 네트워크 오류·2xx가 아닌 응답(403 포함)은 던진다. */
-async function putOnce(
-  upload: PostUploadResponse,
-  media: PreparedMedia,
+export async function putFile(
+  upload: { url: string; headers: Record<string, string> },
+  media: { uri: string; byteSize: number },
   onSent: (bytes: number) => void,
 ): Promise<void> {
   const task = createUploadTask(
@@ -81,10 +81,10 @@ export async function uploadMedia(
     report(0, false);
     try {
       try {
-        await putOnce(uploads[i], media[i], onSent);
+        await putFile(uploads[i], media[i], onSent);
       } catch {
         report(0, false);
-        await putOnce(uploads[i], media[i], onSent);
+        await putFile(uploads[i], media[i], onSent);
       }
     } catch {
       throw failure(media[i]);

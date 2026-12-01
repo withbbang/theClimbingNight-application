@@ -28,6 +28,7 @@ const msg = (id: number, over: Partial<LocalMessage> = {}): LocalMessage => ({
   status: 'VISIBLE',
   clientMessageId: null,
   createdAt: '2026-11-30T01:00:00Z',
+  image: null,
   ...over,
 });
 
@@ -239,6 +240,7 @@ describe('previewText', () => {
     status: 'VISIBLE',
     clientMessageId: null,
     createdAt: '2026-11-24T03:00:00Z',
+    image: null,
     ...over,
   });
 
@@ -266,6 +268,12 @@ describe('previewText', () => {
       },
     });
     expect(previewText(system, 'GROUP')).toBe('홀드요정님이 나갔어요');
+  });
+
+  it('shows a sent-photo text for an image message', () => {
+    const image = text({ type: 'IMAGE', body: null, sender: { id: 2, nickname: '별이', avatarUrl: null } });
+    expect(previewText(image, 'DIRECT')).toBe('사진을 보냈어요');
+    expect(previewText(image, 'GROUP')).toBe('별이: 사진을 보냈어요');
   });
 
   it('is empty without a last message and names a withdrawn sender', () => {

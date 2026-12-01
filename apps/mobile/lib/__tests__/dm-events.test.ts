@@ -20,6 +20,7 @@ const message = (id: number, over: Partial<LocalMessage> = {}): LocalMessage => 
   status: 'VISIBLE',
   clientMessageId: null,
   createdAt: '2026-11-24T02:00:00Z',
+  image: null,
   ...over,
 });
 
