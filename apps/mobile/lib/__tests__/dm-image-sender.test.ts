@@ -1,6 +1,6 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
 import { dmKeys } from '@/hooks/use-dm';
 import type { RoomMessages } from '@/hooks/use-room-messages';
@@ -336,6 +336,91 @@ describe('sendDmImages', () => {
     expect(messages()[0].localImage?.errorText).toBe(
       '사진이 아직 올라가지 않았어요. 다시 올려 주세요.',
     );
+  });
+});
+
+describe('after leaving the room', () => {
+  const FIVE_MINUTES = 5 * 60 * 1000;
+
+  /** 방 화면이 메시지 쿼리를 보다가 떠난다(관찰자가 없어지면 쿼리가 5분 뒤 지워질 수 있다). */
+  function visitRoom() {
+    const screen = new QueryObserver(client, { queryKey: dmKeys.messages(ROOM), enabled: false });
+    return screen.subscribe(() => {});
+  }
+
+  function roomQuery() {
+    return client.getQueryCache().find({ queryKey: dmKeys.messages(ROOM) });
+  }
+
+  it('keeps sending queued photos more than five minutes after leaving', async () => {
+    // given: 첫 장의 PUT이 오래 걸리는 사이 방을 떠난다.
+    server();
+    let finish: () => void = () => {};
+    put.mockImplementationOnce(
+      (upload: { url: string }) =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            log.push(`put ${upload.url.split('/').pop()?.split('.')[0]}`);
+            resolve();
+          };
+        }),
+    );
+    const leave = visitRoom();
+    sendDmImages(client, ROOM, me, [asset(1), asset(2), asset(3)]);
+    await settle();
+    leave();
+
+    // when
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+    finish();
+    await settle();
+
+    // then
+    expect(log).toEqual([
+      'start 11',
+      'put 11',
+      'complete 11',
+      'start 12',
+      'put 12',
+      'complete 12',
+      'start 13',
+      'put 13',
+      'complete 13',
+    ]);
+    expect(messages().map((m) => m.local)).toEqual(['processing', 'processing', 'processing']);
+  });
+
+  it('lets the room cache go once the queue has drained', async () => {
+    // given
+    server();
+    const leave = visitRoom();
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+    leave();
+
+    // when
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // then
+    expect(roomQuery()).toBeUndefined();
+  });
+
+  it('deletes prepared files of failed photos when the room cache goes away', async () => {
+    // given: 실패한 사진은 다시 보내기용으로 준비한 파일을 남겨 둔다.
+    server();
+    put.mockRejectedValue(new Error('R2 PUT 500'));
+    const leave = visitRoom();
+    sendDmImages(client, ROOM, me, [asset(1)]);
+    await settle();
+    leave();
+    expect(deleted).not.toHaveBeenCalled();
+
+    // when
+    await jest.advanceTimersByTimeAsync(FIVE_MINUTES + 60_000);
+
+    // then
+    expect(roomQuery()).toBeUndefined();
+    expect(deleted).toHaveBeenCalledWith('file:///cache/1.jpg');
   });
 });
 

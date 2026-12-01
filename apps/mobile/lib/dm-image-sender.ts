@@ -1,6 +1,7 @@
 /**
  * DM 사진 보내기 큐. 앱 전체에 하나이고 한 번에 한 장씩 차례로 올린다(여러 장을 동시에 Skia로 처리하면 메모리가 위험).
  * 방 화면을 떠나도 계속한다. 말풍선은 방 메시지 캐시(`dmKeys.messages`)의 로컬 메시지(음수 id)로 보여 준다.
+ * 방 화면이 없으면 그 캐시는 관찰자가 없어 5분 뒤 지워지므로, 작업마다 꺼진 관찰자를 하나 붙여 끝날 때까지 지킨다.
  *
  * 한 장: 준비(`prepareDmPhoto`) → 시작 → R2 PUT(진행률, 실패하면 한 번 더) → complete → 'processing'.
  * 게시되면 같은 clientMessageId의 서버 메시지가 들어와 `mergeMessages`가 로컬을 지운다.
@@ -8,7 +9,7 @@
  */
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import type { QueryClient } from '@tanstack/react-query';
+import { QueryObserver, type QueryClient } from '@tanstack/react-query';
 
 import { dmKeys } from '@/hooks/use-dm';
 import type { RoomMessages } from '@/hooks/use-room-messages';
@@ -31,6 +32,8 @@ interface Job {
   client: QueryClient;
   roomId: number;
   clientMessageId: string;
+  /** 방 캐시를 지키던 관찰자를 뗀다. 작업이 어떻게 끝나든 부른다. */
+  release: () => void;
 }
 
 const queue: Job[] = [];
@@ -74,8 +77,32 @@ function forgetPrepared(uri: string | undefined) {
   deleteQuietly(uri);
 }
 
-function enqueue(job: Job) {
-  queue.push(job);
+/** 방 캐시가 지워지면 남은 로컬 사진의 준비한 파일도 지운다(실패한 사진은 다시 보내기용으로 남겨 두므로). */
+const watchedClients = new WeakSet<QueryClient>();
+
+function watchRemoval(client: QueryClient) {
+  if (watchedClients.has(client)) return;
+  watchedClients.add(client);
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'removed') return;
+    const [scope, kind] = event.query.queryKey;
+    if (scope !== dmKeys.all[0] || kind !== 'messages') return;
+    const data = event.query.state.data as RoomMessages | undefined;
+    for (const message of data?.messages ?? []) {
+      if (message.id < 0) forgetPrepared(message.localImage?.preparedUri);
+    }
+  });
+}
+
+/** 방 캐시에 꺼진 관찰자를 붙여 관찰자 없음으로 지워지지 않게 한다. 조회는 일으키지 않는다. */
+function keepRoomCache(client: QueryClient, roomId: number): () => void {
+  watchRemoval(client);
+  const observer = new QueryObserver(client, { queryKey: dmKeys.messages(roomId), enabled: false });
+  return observer.subscribe(() => {});
+}
+
+function enqueue(client: QueryClient, roomId: number, clientMessageId: string) {
+  queue.push({ client, roomId, clientMessageId, release: keepRoomCache(client, roomId) });
   if (!running) void drain();
 }
 
@@ -83,7 +110,11 @@ async function drain() {
   running = true;
   try {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      await run(job);
+      try {
+        await run(job);
+      } finally {
+        job.release();
+      }
     }
   } finally {
     running = false;
@@ -214,7 +245,7 @@ export function sendDmImages(
     prev ? { ...prev, messages: [...prev.messages, ...locals] } : prev,
   );
   for (const local of locals) {
-    enqueue({ client, roomId, clientMessageId: local.clientMessageId as string });
+    enqueue(client, roomId, local.clientMessageId as string);
   }
 }
 
@@ -229,7 +260,7 @@ export function retryDmImage(client: QueryClient, roomId: number, clientMessageI
     local: 'uploading',
     localImage: { ...image, progress: 0, mediaId: undefined, errorText: undefined },
   }));
-  enqueue({ client, roomId, clientMessageId: next });
+  enqueue(client, roomId, next);
 }
 
 /** 로컬 사진 말풍선을 지우고 준비한 파일도 지운다. */
