@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 탈퇴 트랜잭션 안에서 동기 실행된다. 활성 방을 모두 나간다(메시지는 지우지 않는다). 사용자 행은
  * UserService.withdraw가 이미 잠갔고, 방 행은 id 오름차순으로 잠근 뒤 활성 여부를 다시 확인한다.
+ * 방 처리 뒤에 게시되지 않은 사진을 정리한다(dm_media는 방 뒤에 잠근다).
  * 의미는 DmRoomCommandService.leave와 같다: 단체방은 LEFT 시스템 메시지, 1:1은 보이는 범위를 닫는다.
  */
 @Component
@@ -31,14 +32,16 @@ public class DmWithdrawalListener {
 	private final DmRoomMemberRepository members;
 	private final DmMessageWriter writer;
 	private final ApplicationEventPublisher events;
+	private final DmImageCleanup cleanup;
 	private final Clock clock;
 
 	public DmWithdrawalListener(DmRoomRepository rooms, DmRoomMemberRepository members, DmMessageWriter writer,
-			ApplicationEventPublisher events, Clock clock) {
+			ApplicationEventPublisher events, DmImageCleanup cleanup, Clock clock) {
 		this.rooms = rooms;
 		this.members = members;
 		this.writer = writer;
 		this.events = events;
+		this.cleanup = cleanup;
 		this.clock = clock;
 	}
 
@@ -67,5 +70,6 @@ public class DmWithdrawalListener {
 			}
 			events.publishEvent(new DmRoomUpdatedEvent(roomId, Set.of(userId)));
 		}
+		cleanup.dropPendingOf(userId);
 	}
 }

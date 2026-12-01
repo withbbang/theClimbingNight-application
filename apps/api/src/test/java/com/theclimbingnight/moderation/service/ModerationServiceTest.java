@@ -100,7 +100,7 @@ class ModerationServiceTest {
 		MediaJobScheduler scheduler = new MediaJobScheduler(jobs, mediaRepository, clock);
 		service = new ModerationService(reports, posts, comments, counter, mediaRepository, users, jobs, scheduler, storage,
 				new PostResponseMapper(urls), urls, avatars, profileImages, clock,
-				mock(DmMessageRepository.class), mock(DmReportContext.class),
+				mock(DmMessageRepository.class), mock(DmReportContext.class), mock(com.theclimbingnight.dm.service.DmImageCleanup.class),
 				mock(org.springframework.context.ApplicationEventPublisher.class));
 	}
 

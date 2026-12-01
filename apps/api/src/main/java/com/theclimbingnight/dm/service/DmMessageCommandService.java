@@ -31,11 +31,12 @@ public class DmMessageCommandService {
 	private final DmRateLimiter rateLimiter;
 	private final DmMessageMapper mapper;
 	private final ApplicationEventPublisher events;
+	private final DmImageCleanup cleanup;
 	private final Clock clock;
 
 	public DmMessageCommandService(DmMessageRepository messages, DmMediaRepository medias, DmAccess access,
 			DmSendGuard guard, DmMessageWriter writer, DmRateLimiter rateLimiter, DmMessageMapper mapper,
-			ApplicationEventPublisher events, Clock clock) {
+			ApplicationEventPublisher events, DmImageCleanup cleanup, Clock clock) {
 		this.messages = messages;
 		this.medias = medias;
 		this.access = access;
@@ -44,6 +45,7 @@ public class DmMessageCommandService {
 		this.rateLimiter = rateLimiter;
 		this.mapper = mapper;
 		this.events = events;
+		this.cleanup = cleanup;
 		this.clock = clock;
 	}
 
@@ -97,7 +99,7 @@ public class DmMessageCommandService {
 		return respond(existing, me);
 	}
 
-	/** 내 글을 지운다(본문은 남기고 deleted_at만 찍는다). 이미 지웠으면 아무 일도 하지 않는다. 메시지 행만 잠근다. */
+	/** 내 글을 지운다(본문은 남기고 deleted_at만 찍는다). 이미 지웠으면 아무 일도 하지 않는다. 메시지 행을 잠그고, 사진 메시지면 이어서 dm_media 행을 잠근다. */
 	@Transactional
 	public void delete(long me, long messageId) {
 		DmMessage message = messages.findByIdForUpdate(messageId)
@@ -111,6 +113,7 @@ public class DmMessageCommandService {
 			return;
 		}
 		message.delete(clock.instant());
+		cleanup.dropIfDeletedAndUnreported(message);
 		events.publishEvent(new DmMessageUpdatedEvent(message.getRoomId(), message.getId()));
 	}
 

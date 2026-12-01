@@ -18,6 +18,7 @@ import com.theclimbingnight.dm.dto.DmAdminMessageResponse;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmMessageStatus;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.service.DmImageCleanup;
 import com.theclimbingnight.dm.service.DmReportContext;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.feed.repository.PostMediaRepository;
@@ -67,6 +68,7 @@ class ModerationServiceDmTest {
 	@Mock UserRepository users;
 	@Mock UserAvatars avatars;
 	@Mock ApplicationEventPublisher events;
+	@Mock DmImageCleanup cleanup;
 
 	private final MutableClock clock = new MutableClock(NOW);
 	private ModerationService service;
@@ -77,7 +79,7 @@ class ModerationServiceDmTest {
 				mock(CommentCounter.class), mock(PostMediaRepository.class), users, mock(MediaJobRepository.class),
 				mock(MediaJobScheduler.class), mock(MediaStorage.class), mock(PostResponseMapper.class),
 				mock(MediaUrls.class), avatars, mock(ProfileImageRepository.class), clock, dmMessages, context,
-				events);
+				cleanup, events);
 	}
 
 	private static DmMessage newMessage(DmMessageStatus status) {
@@ -135,6 +137,31 @@ class ModerationServiceDmTest {
 		assertThat(message.getStatus()).isEqualTo(DmMessageStatus.VISIBLE);
 		assertThat(report.getStatus()).isEqualTo(ReportStatus.DISMISSED);
 		verify(events).publishEvent(new DmMessageUpdatedEvent(ROOM, MESSAGE_ID));
+	}
+
+	@Test
+	void restore_and_dismiss_clean_up_deleted_image_after_closing_reports() {
+		DmMessage message = message(DmMessageStatus.HIDDEN);
+		Report report = openReport();
+		org.mockito.Mockito.doAnswer(inv -> {
+			assertThat(report.getStatus()).isEqualTo(ReportStatus.DISMISSED);
+			return null;
+		}).when(cleanup).dropIfDeletedAndUnreported(message);
+
+		service.act(ADMIN, ReportTargetType.DM_MESSAGE, MESSAGE_ID, Action.RESTORE);
+		service.act(ADMIN, ReportTargetType.DM_MESSAGE, MESSAGE_ID, Action.DISMISS);
+
+		verify(cleanup, org.mockito.Mockito.times(2)).dropIfDeletedAndUnreported(message);
+	}
+
+	@Test
+	void hide_does_not_clean_up() {
+		message(DmMessageStatus.VISIBLE);
+		openReport();
+
+		service.act(ADMIN, ReportTargetType.DM_MESSAGE, MESSAGE_ID, Action.HIDE);
+
+		org.mockito.Mockito.verifyNoInteractions(cleanup);
 	}
 
 	@Test

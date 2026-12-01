@@ -74,7 +74,7 @@ class ModerationProfilePersistenceTest {
 		service = new ModerationService(reports, mock(PostRepository.class), mock(CommentRepository.class),
 				mock(CommentCounter.class), mock(PostMediaRepository.class), users, jobs, scheduler,
 				mock(MediaStorage.class), mock(PostResponseMapper.class), mock(MediaUrls.class), mock(UserAvatars.class),
-				images, clock, mock(DmMessageRepository.class), mock(DmReportContext.class),
+				images, clock, mock(DmMessageRepository.class), mock(DmReportContext.class), mock(com.theclimbingnight.dm.service.DmImageCleanup.class),
 				mock(org.springframework.context.ApplicationEventPublisher.class));
 	}
 

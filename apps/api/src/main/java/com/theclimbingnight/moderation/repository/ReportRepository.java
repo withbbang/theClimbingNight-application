@@ -14,6 +14,8 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
 	long countByTargetTypeAndTargetIdAndStatus(ReportTargetType targetType, long targetId, ReportStatus status);
 
+	boolean existsByTargetTypeAndTargetIdAndStatus(ReportTargetType targetType, long targetId, ReportStatus status);
+
 	List<Report> findAllByTargetTypeAndTargetIdAndStatus(ReportTargetType targetType, long targetId,
 			ReportStatus status);
 

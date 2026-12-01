@@ -10,6 +10,7 @@ import com.theclimbingnight.common.PageResponse;
 import com.theclimbingnight.dm.entity.DmMessage;
 import com.theclimbingnight.dm.entity.DmMessageStatus;
 import com.theclimbingnight.dm.repository.DmMessageRepository;
+import com.theclimbingnight.dm.service.DmImageCleanup;
 import com.theclimbingnight.dm.service.DmReportContext;
 import com.theclimbingnight.dm.service.event.DmMessageUpdatedEvent;
 import com.theclimbingnight.feed.dto.PostAuthorResponse;
@@ -90,12 +91,13 @@ public class ModerationService {
 	private final Clock clock;
 	private final DmMessageRepository dmMessages;
 	private final DmReportContext dmContext;
+	private final DmImageCleanup dmCleanup;
 	private final ApplicationEventPublisher events;
 
 	public ModerationService(ReportRepository reports, PostRepository posts, CommentRepository comments,
 			CommentCounter counter, PostMediaRepository mediaRepository, UserRepository users, MediaJobRepository jobs, MediaJobScheduler scheduler, MediaStorage storage,
 			PostResponseMapper mapper, MediaUrls urls, UserAvatars avatars, ProfileImageRepository profileImages, Clock clock,
-			DmMessageRepository dmMessages, DmReportContext dmContext, ApplicationEventPublisher events) {
+			DmMessageRepository dmMessages, DmReportContext dmContext, DmImageCleanup dmCleanup, ApplicationEventPublisher events) {
 		this.reports = reports;
 		this.posts = posts;
 		this.comments = comments;
@@ -112,6 +114,7 @@ public class ModerationService {
 		this.clock = clock;
 		this.dmMessages = dmMessages;
 		this.dmContext = dmContext;
+		this.dmCleanup = dmCleanup;
 		this.events = events;
 	}
 
@@ -196,6 +199,9 @@ public class ModerationService {
 					restore(lockedPost(targetId));
 				}
 				close(targetType, targetId, ReportStatus.DISMISSED, adminId);
+				if (dm) {
+					cleanupDeletedDmImage(targetId);
+				}
 			}
 			case DISMISS -> {
 				if (targetType == ReportTargetType.POST) {
@@ -208,6 +214,9 @@ public class ModerationService {
 					releaseAutoHiddenDmMessage(targetId);
 				}
 				close(targetType, targetId, ReportStatus.DISMISSED, adminId);
+				if (dm) {
+					cleanupDeletedDmImage(targetId);
+				}
 			}
 			case REMOVE_PROFILE_IMAGE -> {
 				lockedUser(targetId).ifPresent(this::takeDownProfileImage);
@@ -255,6 +264,11 @@ public class ModerationService {
 					m.restore();
 					publishUpdated(m);
 				});
+	}
+
+	/** 신고를 닫은 뒤, 보낸 사람이 이미 지운 사진 메시지의 사진을 정리한다. 메시지 → dm_media 순으로만 잠근다. */
+	private void cleanupDeletedDmImage(long messageId) {
+		dmMessages.findByIdForUpdate(messageId).ifPresent(dmCleanup::dropIfDeletedAndUnreported);
 	}
 
 	private void publishUpdated(DmMessage message) {

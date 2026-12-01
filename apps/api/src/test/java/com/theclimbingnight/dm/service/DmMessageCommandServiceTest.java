@@ -49,6 +49,7 @@ class DmMessageCommandServiceTest {
 	private static final Instant NOW = Instant.parse("2026-11-30T12:00:00Z");
 	private static final String CID = "123e4567-e89b-12d3-a456-426614174000";
 
+	@Mock DmImageCleanup cleanup;
 	@Mock UserRepository users;
 	@Mock UserBlockRepository blocks;
 	@Mock DmRoomRepository rooms;
@@ -72,7 +73,7 @@ class DmMessageCommandServiceTest {
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class));
 		DmSendGuard guard = new DmSendGuard(rooms, members, access, users, blocks);
 		service = new DmMessageCommandService(messages, medias, access, guard, writer, limiter, mapper, events,
-				clock);
+				cleanup, clock);
 		room = DmRoom.group("방", 3);
 		ReflectionTestUtils.setField(room, "id", 7L);
 		lenient().when(rooms.findByIdForUpdate(7L)).thenReturn(Optional.of(room));
@@ -307,6 +308,7 @@ class DmMessageCommandServiceTest {
 		assertThat(message.isDeleted()).isTrue();
 		assertThat(message.getBody()).isEqualTo("비밀");
 		verify(events).publishEvent(new DmMessageUpdatedEvent(7L, 55L));
+		verify(cleanup).dropIfDeletedAndUnreported(message);
 		DmMessageResponse mapped = new DmMessageMapper(users, avatars,
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.repository.DmMediaRepository.class),
 				org.mockito.Mockito.mock(com.theclimbingnight.dm.service.DmImageUrls.class)).toResponses(List.of(message), 3L).get(0);

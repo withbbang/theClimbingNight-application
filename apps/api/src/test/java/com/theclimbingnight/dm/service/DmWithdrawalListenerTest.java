@@ -41,12 +41,13 @@ class DmWithdrawalListenerTest {
 	@Mock DmRoomMemberRepository members;
 	@Mock DmMessageWriter writer;
 	@Mock ApplicationEventPublisher events;
+	@Mock DmImageCleanup cleanup;
 
 	private DmWithdrawalListener listener;
 
 	@BeforeEach
 	void setUp() {
-		listener = new DmWithdrawalListener(rooms, members, writer, events, Clock.fixed(NOW, ZoneOffset.UTC));
+		listener = new DmWithdrawalListener(rooms, members, writer, events, cleanup, Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 
 	private DmRoom group(long id, long lastMessageId) {
@@ -145,6 +146,28 @@ class DmWithdrawalListenerTest {
 		verify(writer, never()).append(any(), any());
 		verify(events, never()).publishEvent(any(Object.class));
 		assertThat(gm.getLeftMessageId()).isEqualTo(10L);
+	}
+
+	@Test
+	void drops_pending_photos_after_rooms_are_left() {
+		DmRoom g = group(3, 30);
+		given(members.findActiveRoomIdsByUserId(ME)).willReturn(List.of(3L));
+		stub(g);
+
+		listener.on(new UserWithdrawnEvent(ME));
+
+		InOrder order = inOrder(rooms, cleanup);
+		order.verify(rooms).findByIdForUpdate(3L);
+		order.verify(cleanup).dropPendingOf(ME);
+	}
+
+	@Test
+	void drops_pending_photos_even_without_rooms() {
+		given(members.findActiveRoomIdsByUserId(ME)).willReturn(List.of());
+
+		listener.on(new UserWithdrawnEvent(ME));
+
+		verify(cleanup).dropPendingOf(ME);
 	}
 
 	@Test
