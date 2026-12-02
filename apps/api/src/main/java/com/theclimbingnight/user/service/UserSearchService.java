@@ -2,6 +2,7 @@ package com.theclimbingnight.user.service;
 
 import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
+import com.theclimbingnight.common.LikePatterns;
 import com.theclimbingnight.profile.dto.ProfileImageUrls;
 import com.theclimbingnight.user.dto.UserSearchResponse;
 import com.theclimbingnight.user.entity.User;
@@ -31,16 +32,11 @@ public class UserSearchService {
 		if (query.codePointCount(0, query.length()) < MIN_LENGTH) {
 			throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
 		}
-		String pattern = escape(query) + "%";
+		String pattern = LikePatterns.escape(query) + "%";
 		List<User> found = users.searchByNicknamePrefix(pattern, viewerId, PageRequest.of(0, size));
 		Map<Long, ProfileImageUrls> urls = avatars.of(found.stream().map(User::getId).toList());
 		return found.stream()
 				.map(u -> new UserSearchResponse(u.getId(), u.getNickname(), UserAvatars.smallUrl(urls, u.getId())))
 				.toList();
-	}
-
-	/** LIKE 와일드카드(`%`, `_`)와 이스케이프 문자 `!`를 글자 그대로 찾도록 이스케이프한다. */
-	private static String escape(String value) {
-		return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
 	}
 }

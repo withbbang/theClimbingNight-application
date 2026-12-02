@@ -112,4 +112,24 @@ class RosterMemberRepositoryTest {
 		assertThat(unlinkedMatch.getContent()).extracting(RosterMember::getSomoimNickname).containsExactly("박철수");
 		assertThat(all.getTotalElements()).isEqualTo(3);
 	}
+
+	@Test
+	void 명부_검색어의_와일드카드와_이스케이프_문자는_글자_그대로_찾는다() {
+		// given
+		for (String nickname : List.of("a_b", "axb", "50%", "500", "a\\b", "a!b", "ab")) {
+			rosterMemberRepository.save(member(nickname));
+		}
+		rosterMemberRepository.flush();
+
+		// when, then
+		assertThat(nicknames("a_b")).containsExactly("a_b");
+		assertThat(nicknames("%")).containsExactly("50%");
+		assertThat(nicknames("\\")).containsExactly("a\\b");
+		assertThat(nicknames("!")).containsExactly("a!b");
+	}
+
+	private List<String> nicknames(String q) {
+		return rosterMemberRepository.search(q, null, PageRequest.of(0, 10)).getContent().stream()
+				.map(RosterMember::getSomoimNickname).toList();
+	}
 }

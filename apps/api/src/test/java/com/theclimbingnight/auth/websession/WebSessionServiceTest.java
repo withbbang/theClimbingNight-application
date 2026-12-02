@@ -20,12 +20,19 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class WebSessionServiceTest {
+
+	private static final WebLoginCodes.Consumed CONSUMED = new WebLoginCodes.Consumed("ABCD2345", 7L,
+			Instant.parse("2026-12-02T00:01:00Z"));
 
 	private final MutableClock clock = new MutableClock(Instant.parse("2026-12-02T00:00:00Z"));
 	private final WebLoginCodes codes = mock(WebLoginCodes.class);
@@ -45,7 +52,7 @@ class WebSessionServiceTest {
 	@Test
 	void 맞는_코드면_세션을_저장하고_원문_토큰을_돌려준다() {
 		// given
-		given(codes.consume("ABCD2345")).willReturn(OptionalLong.of(7L));
+		given(codes.consume("ABCD2345")).willReturn(Optional.of(CONSUMED));
 		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
 
 		// when
@@ -64,7 +71,7 @@ class WebSessionServiceTest {
 	@Test
 	void 틀린_코드는_AUTH_WEB_CODE_INVALID다() {
 		// given
-		given(codes.consume("NOPE")).willReturn(OptionalLong.empty());
+		given(codes.consume("NOPE")).willReturn(Optional.empty());
 
 		// when, then
 		assertThatThrownBy(() -> service.exchange("NOPE", "1.1.1.1")).isInstanceOfSatisfying(BusinessException.class,
@@ -75,7 +82,7 @@ class WebSessionServiceTest {
 	@Test
 	void 코드_주인이_그새_강등됐으면_AUTH_WEB_CODE_INVALID다() {
 		// given
-		given(codes.consume("ABCD2345")).willReturn(OptionalLong.of(7L));
+		given(codes.consume("ABCD2345")).willReturn(Optional.of(CONSUMED));
 		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.MEMBER)));
 
 		// when, then
@@ -159,7 +166,7 @@ class WebSessionServiceTest {
 	@Test
 	void 교환은_사용자_행을_잠그고_확인한다() {
 		// given
-		given(codes.consume("ABCD2345")).willReturn(OptionalLong.of(7L));
+		given(codes.consume("ABCD2345")).willReturn(Optional.of(CONSUMED));
 		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
 
 		// when
@@ -211,5 +218,64 @@ class WebSessionServiceTest {
 		// then
 		verify(sessions).deleteByTokenHashIfExists(WebSessionService.hash("raw"));
 		verify(sessions, never()).findByTokenHash(any());
+	}
+
+	/** 실제 자원 없이 트랜잭션 동기화(커밋·롤백 뒤 콜백)만 돌리는 트랜잭션 관리자. */
+	private static final class SyncOnlyTransactionManager extends AbstractPlatformTransactionManager {
+
+		@Override
+		protected Object doGetTransaction() {
+			return new Object();
+		}
+
+		@Override
+		protected void doBegin(Object transaction, TransactionDefinition definition) {
+		}
+
+		@Override
+		protected void doCommit(DefaultTransactionStatus status) {
+		}
+
+		@Override
+		protected void doRollback(DefaultTransactionStatus status) {
+		}
+	}
+
+	@Test
+	void 사용자_잠금에서_실패해_롤백되면_같은_코드로_다시_교환할_수_있다() {
+		// given: 진짜 코드 저장소, 첫 사용자 잠금은 대기 시간 초과로 실패한다
+		WebLoginCodes realCodes = new WebLoginCodes(clock, new SecureRandom());
+		WebSessionService real = new WebSessionService(realCodes, limiter, sessions, users, new SecureRandom(), clock);
+		TransactionTemplate tx = new TransactionTemplate(new SyncOnlyTransactionManager());
+		String code = realCodes.issue(7L).code();
+		given(users.findByIdForUpdate(7L)).willThrow(new PessimisticLockingFailureException("lock wait timeout"))
+				.willReturn(Optional.of(user(7L, Role.ADMIN)));
+
+		// when
+		assertThatThrownBy(() -> tx.execute(status -> real.exchange(code, "1.1.1.1")))
+				.isInstanceOf(PessimisticLockingFailureException.class);
+		WebSessionService.Created created = tx.execute(status -> real.exchange(code, "1.1.1.1"));
+
+		// then
+		assertThat(created.user().id()).isEqualTo(7L);
+		assertThat(realCodes.size()).isZero();
+	}
+
+	@Test
+	void 코드_주인이_운영진이_아니어서_거절되면_코드를_되살리지_않는다() {
+		// given
+		WebLoginCodes realCodes = new WebLoginCodes(clock, new SecureRandom());
+		WebSessionService real = new WebSessionService(realCodes, limiter, sessions, users, new SecureRandom(), clock);
+		TransactionTemplate tx = new TransactionTemplate(new SyncOnlyTransactionManager());
+		String code = realCodes.issue(7L).code();
+		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.MEMBER)));
+
+		// when
+		assertThatThrownBy(() -> tx.execute(status -> real.exchange(code, "1.1.1.1")))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_WEB_CODE_INVALID));
+
+		// then
+		assertThat(realCodes.size()).isZero();
 	}
 }

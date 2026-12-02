@@ -271,4 +271,36 @@ class MemberStatsQueryRepositoryTest {
 		assertThat(appRows).extracting(MemberRow::userId).containsExactly(byApp.getId());
 		assertThat(somoimRows).extracting(MemberRow::userId).containsExactly(bySomoim.getId());
 	}
+
+	@Test
+	void 검색어의_와일드카드와_이스케이프_문자는_글자_그대로_찾는다() {
+		// given
+		for (String nickname : List.of("a_b", "axb", "50%", "500", "a\\b", "a!b", "ab")) {
+			user(nickname, Role.MEMBER);
+		}
+
+		// when, then
+		assertThat(nicknames("a_b")).containsExactly("a_b");
+		assertThat(nicknames("%")).containsExactly("50%");
+		assertThat(nicknames("\\")).containsExactly("a\\b");
+		assertThat(nicknames("!")).containsExactly("a!b");
+	}
+
+	@Test
+	void 소모임_닉네임_검색어도_글자_그대로_찾는다() {
+		// given
+		RosterMember underscore = RosterMember.create("소_모임", null, RosterSource.IMPORT);
+		underscore.linkTo(user("밑줄회원", Role.MEMBER));
+		rosterMemberRepository.save(underscore);
+		RosterMember plain = RosterMember.create("소x모임", null, RosterSource.IMPORT);
+		plain.linkTo(user("엑스회원", Role.MEMBER));
+		rosterMemberRepository.save(plain);
+
+		// when, then
+		assertThat(nicknames("소_모")).containsExactly("밑줄회원");
+	}
+
+	private List<String> nicknames(String q) {
+		return search(q, null, MemberSort.DEFAULT).stream().map(MemberRow::nickname).toList();
+	}
 }

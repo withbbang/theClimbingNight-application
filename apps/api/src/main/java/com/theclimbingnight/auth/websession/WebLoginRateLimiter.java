@@ -26,25 +26,36 @@ public class WebLoginRateLimiter {
 		this.clock = clock;
 	}
 
+	/**
+	 * 키별 기록은 {@code ConcurrentHashMap}의 compute 계열 안에서만 읽고 바꾼다. 정리가 지운 기록에 다른 요청이 몰래 쓰는 경쟁이
+	 * 없다(정리도 키별로 잠그고, 비었을 때만 지운다).
+	 */
 	public void acquire(String ip) {
 		Instant now = clock.instant();
 		Instant cutoff = now.minus(WINDOW);
 		if (attempts.size() > SWEEP_THRESHOLD) {
-			attempts.values().removeIf(q -> {
-				synchronized (q) {
-					return q.isEmpty() || !q.peekLast().isAfter(cutoff);
-				}
-			});
-		}
-		Deque<Instant> queue = attempts.computeIfAbsent(ip, key -> new ArrayDeque<>());
-		synchronized (queue) {
-			while (!queue.isEmpty() && !queue.peekFirst().isAfter(cutoff)) {
-				queue.pollFirst();
+			for (String key : attempts.keySet()) {
+				attempts.computeIfPresent(key, (k, queue) -> {
+					dropExpired(queue, cutoff);
+					return queue.isEmpty() ? null : queue;
+				});
 			}
+		}
+		attempts.compute(ip, (key, existing) -> {
+			Deque<Instant> queue = existing == null ? new ArrayDeque<>() : existing;
+			dropExpired(queue, cutoff);
 			if (queue.size() >= LIMIT) {
+				// 예외는 compute 밖으로 나가고 매핑은 그대로 남는다(지난 기록만 정리된 채).
 				throw new BusinessException(ErrorCode.AUTH_WEB_CODE_RATE_LIMITED);
 			}
 			queue.addLast(now);
+			return queue;
+		});
+	}
+
+	private static void dropExpired(Deque<Instant> queue, Instant cutoff) {
+		while (!queue.isEmpty() && !queue.peekFirst().isAfter(cutoff)) {
+			queue.pollFirst();
 		}
 	}
 }

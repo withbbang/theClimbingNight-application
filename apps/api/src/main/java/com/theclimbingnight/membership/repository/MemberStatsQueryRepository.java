@@ -1,5 +1,6 @@
 package com.theclimbingnight.membership.repository;
 
+import com.theclimbingnight.common.LikePatterns;
 import com.theclimbingnight.membership.dto.MemberSort;
 import com.theclimbingnight.user.entity.Role;
 import jakarta.persistence.EntityManager;
@@ -18,18 +19,20 @@ public class MemberStatsQueryRepository {
 	private static final String FROM_WHERE = "from User u left join RosterMember r on r.user = u "
 			+ "where u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE "
 			+ "and u.role in :roles "
-			+ "and (:q is null or lower(u.nickname) like lower(concat('%', :q, '%')) "
-			+ "or lower(r.somoimNickname) like lower(concat('%', :q, '%')))";
+			+ "and (:q is null or lower(u.nickname) like lower(concat('%', :q, '%')) escape '!' "
+			+ "or lower(r.somoimNickname) like lower(concat('%', :q, '%')) escape '!')";
 
 	@PersistenceContext
 	private EntityManager em;
 
 	/**
+	 * q는 부분일치 검색어(와일드카드는 글자 그대로 찾는다).
 	 * 활성 MEMBER·ADMIN(role이 있으면 그 역할만). 참석 수는 AttendanceRepository.countAttended와 같은 조건,
 	 * 블랙리스트는 취소되지 않은 것만(최근은 벙 시작이 recentFrom 이상).
 	 */
 	public Page<MemberRow> search(String q, Role role, Instant from, Instant to, Instant recentFrom, MemberSort sort,
 			Pageable pageable) {
+		String escaped = LikePatterns.escape(q);
 		List<Role> roles = role == null ? List.of(Role.MEMBER, Role.ADMIN) : List.of(role);
 		String select = "select u.id, u.nickname, u.role, r.id, r.somoimNickname, u.createdAt, "
 				+ "(select count(a) from Attendance a where a.rosterMember = r "
@@ -42,7 +45,7 @@ public class MemberStatsQueryRepository {
 				+ "(select count(p) from Penalty p where p.rosterMember = r and p.revokedAt is null "
 				+ "and p.meetup.startsAt >= :recentFrom) as penaltyRecent ";
 		var query = em.createQuery(select + FROM_WHERE + " order by " + sort.orderBy(), Object[].class)
-				.setParameter("roles", roles).setParameter("q", q).setParameter("from", from).setParameter("to", to)
+				.setParameter("roles", roles).setParameter("q", escaped).setParameter("from", from).setParameter("to", to)
 				.setParameter("recentFrom", recentFrom).setFirstResult((int) pageable.getOffset())
 				.setMaxResults(pageable.getPageSize());
 		List<MemberRow> rows = query.getResultList().stream()
@@ -50,7 +53,7 @@ public class MemberStatsQueryRepository {
 						(Instant) c[5], (Long) c[6], (Long) c[7], (Long) c[8]))
 				.toList();
 		long total = em.createQuery("select count(u) " + FROM_WHERE, Long.class).setParameter("roles", roles)
-				.setParameter("q", q).getSingleResult();
+				.setParameter("q", escaped).getSingleResult();
 		return new PageImpl<>(rows, pageable, total);
 	}
 }

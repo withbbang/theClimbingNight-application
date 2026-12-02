@@ -9,7 +9,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.OptionalLong;
+import java.util.Optional;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Component;
 
@@ -49,17 +49,33 @@ public class WebLoginCodes {
 		return new WebLoginCodeResponse(code, expiresAt.atOffset(ZoneOffset.UTC));
 	}
 
-	/** `-`·공백을 빼고 대문자로 바꿔 찾는다. 있으면 지우면서 사용자 ID를 돌려주고, 없거나 만료됐으면 빈 값. */
-	public synchronized OptionalLong consume(String rawInput) {
+	/** 꺼낸 코드. 교환이 롤백되면 {@link #restore}로 되살린다. */
+	public record Consumed(String code, long userId, Instant expiresAt) {
+	}
+
+	/** `-`·공백을 빼고 대문자로 바꿔 찾는다. 있으면 지우면서 돌려주고, 없거나 만료됐으면 빈 값. */
+	public synchronized Optional<Consumed> consume(String rawInput) {
 		if (rawInput == null) {
-			return OptionalLong.empty();
+			return Optional.empty();
 		}
 		String code = rawInput.replaceAll("[-\\s]", "").toUpperCase(Locale.ROOT);
 		Entry entry = codes.remove(code);
 		if (entry == null || !clock.instant().isBefore(entry.expiresAt())) {
-			return OptionalLong.empty();
+			return Optional.empty();
 		}
-		return OptionalLong.of(entry.userId());
+		return Optional.of(new Consumed(code, entry.userId(), entry.expiresAt()));
+	}
+
+	/**
+	 * 꺼낸 코드를 원래 만료 시각 그대로 되살린다. 이미 만료됐거나, 그사이 이 사용자가 새 코드를 받았거나(사용자당 하나), 같은 코드가
+	 * 다시 쓰이고 있으면 되살리지 않는다.
+	 */
+	public synchronized void restore(Consumed consumed) {
+		if (!clock.instant().isBefore(consumed.expiresAt()) || codes.containsKey(consumed.code())
+				|| codes.values().stream().anyMatch(e -> e.userId() == consumed.userId())) {
+			return;
+		}
+		codes.put(consumed.code(), new Entry(consumed.userId(), consumed.expiresAt()));
 	}
 
 	synchronized int size() {

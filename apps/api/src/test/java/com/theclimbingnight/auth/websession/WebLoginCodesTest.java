@@ -51,7 +51,7 @@ class WebLoginCodesTest {
 		String typed = (code.substring(0, 4) + "-" + code.substring(4)).toLowerCase() + " ";
 
 		// when, then
-		assertThat(deterministic.consume(" " + typed)).hasValue(7L);
+		assertThat(deterministic.consume(" " + typed)).map(WebLoginCodes.Consumed::userId).hasValue(7L);
 	}
 
 	@Test
@@ -60,7 +60,7 @@ class WebLoginCodesTest {
 		String code = codes.issue(7L).code();
 
 		// when, then
-		assertThat(codes.consume(code)).hasValue(7L);
+		assertThat(codes.consume(code)).map(WebLoginCodes.Consumed::userId).hasValue(7L);
 		assertThat(codes.consume(code)).isEmpty();
 	}
 
@@ -94,7 +94,7 @@ class WebLoginCodesTest {
 
 		// when, then
 		assertThat(codes.consume(first)).isEmpty();
-		assertThat(codes.consume(second)).hasValue(7L);
+		assertThat(codes.consume(second)).map(WebLoginCodes.Consumed::userId).hasValue(7L);
 	}
 
 	@Test
@@ -108,5 +108,52 @@ class WebLoginCodesTest {
 
 		// then
 		assertThat(codes.size()).isEqualTo(1);
+	}
+
+	@Test
+	void 꺼낸_코드를_되살리면_남은_시간_안에_다시_쓸_수_있다() {
+		// given
+		String code = codes.issue(7L).code();
+		clock.advance(Duration.ofSeconds(30));
+		WebLoginCodes.Consumed consumed = codes.consume(code).orElseThrow();
+
+		// when
+		codes.restore(consumed);
+
+		// then: 만료 시각은 처음 그대로다
+		clock.advance(Duration.ofSeconds(29));
+		assertThat(codes.consume(code)).contains(consumed);
+		codes.restore(consumed);
+		clock.advance(Duration.ofSeconds(1));
+		assertThat(codes.consume(code)).isEmpty();
+	}
+
+	@Test
+	void 만료된_코드는_되살리지_않는다() {
+		// given
+		String code = codes.issue(7L).code();
+		WebLoginCodes.Consumed consumed = codes.consume(code).orElseThrow();
+		clock.advance(Duration.ofSeconds(60));
+
+		// when
+		codes.restore(consumed);
+
+		// then
+		assertThat(codes.size()).isZero();
+	}
+
+	@Test
+	void 그사이_새_코드를_받았으면_이전_코드를_되살리지_않는다() {
+		// given
+		String first = codes.issue(7L).code();
+		WebLoginCodes.Consumed consumed = codes.consume(first).orElseThrow();
+		String second = codes.issue(7L).code();
+
+		// when
+		codes.restore(consumed);
+
+		// then
+		assertThat(codes.consume(first)).isEmpty();
+		assertThat(codes.consume(second)).map(WebLoginCodes.Consumed::userId).hasValue(7L);
 	}
 }
