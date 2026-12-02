@@ -35,7 +35,11 @@ export default function AdminWebLoginScreen() {
   });
   const requested = useRef(false);
   const now = useNow((time) => nextSecond(expiresAt, time));
-  const secondsLeft = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  // now가 응답 전 시각에 머물러 있는 한 프레임에도 유효 시간을 넘겨 보이지 않게 한다.
+  const secondsLeft = Math.min(
+    WEB_LOGIN_CODE_TTL_MS / 1000,
+    Math.max(0, Math.ceil((expiresAt - now) / 1000)),
+  );
   const live = issue.data !== undefined && secondsLeft > 0;
 
   useEffect(() => {

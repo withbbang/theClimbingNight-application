@@ -11,6 +11,21 @@ jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mo
 jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
 jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
 
+/** 그려진 적이 있는 남은 시간 문구. 다시 그려지기 전의 한 프레임도 놓치지 않는다. */
+const rendered: string[] = [];
+jest.mock('@/components/ui/AppText', () => {
+  const actual = jest.requireActual('@/components/ui/AppText');
+  return {
+    ...actual,
+    AppText: (props: { children?: unknown }) => {
+      if (typeof props.children === 'string' && props.children.endsWith('초 남았어요')) {
+        rendered.push(props.children);
+      }
+      return actual.AppText(props);
+    },
+  };
+});
+
 const CODES = 'POST /web-login-codes';
 const issued = () => ok({ code: 'K7Q2MX4P', expiresAt: new Date(Date.now() + 60_000).toISOString() });
 
@@ -23,7 +38,10 @@ async function tick(ms: number) {
   }
 }
 
-beforeEach(() => startAs('ADMIN'));
+beforeEach(() => {
+  rendered.length = 0;
+  return startAs('ADMIN');
+});
 
 it('shows the code with a dash and the address', async () => {
   mockServer({ [CODES]: issued });
@@ -39,6 +57,19 @@ it('counts down every second', async () => {
   expect(screen.getByText('60초 남았어요')).toBeOnTheScreen();
   await tick(1000);
   expect(screen.getByText('59초 남았어요')).toBeOnTheScreen();
+});
+
+it('never shows more than 60 seconds even when the response is slow', async () => {
+  mockServer({
+    [CODES]: () => {
+      jest.setSystemTime(Date.now() + 2000);
+      return issued();
+    },
+  });
+  await renderApp('/admin/web-login');
+  expect(screen.getByText('60초 남았어요')).toBeOnTheScreen();
+  expect(rendered.length).toBeGreaterThan(0);
+  expect(rendered.every((text) => Number.parseInt(text, 10) <= 60)).toBe(true);
 });
 
 it('hides the code after it expires and asks again only on press', async () => {
