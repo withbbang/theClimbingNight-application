@@ -24,7 +24,7 @@ export function BulkBar({ count, unit = '명', children }: BulkBarProps) {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 32 }}
           transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-          className="sticky bottom-4 z-20 mt-4 flex items-center gap-4 rounded-2xl bg-rail px-5 py-3 text-rail-text shadow-[0_12px_32px_-12px_rgb(16_26_46/0.6)]"
+          className="on-rail sticky bottom-4 z-20 mt-4 flex items-center gap-4 rounded-2xl bg-rail px-5 py-3 text-rail-text shadow-[0_12px_32px_-12px_rgb(16_26_46/0.6)]"
         >
           <p aria-live="polite" className="mr-auto font-semibold">
             <motion.span

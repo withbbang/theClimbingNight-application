@@ -33,3 +33,14 @@ it('uses the given unit', () => {
 
   expect(screen.getByRole('region', { name: '고른 줄 작업' })).toHaveTextContent('3개 골랐어요');
 });
+
+it('uses the rail focus outline', () => {
+  renderWithMotion(
+    <BulkBar count={1}>
+      <button type="button">자격 해제</button>
+    </BulkBar>,
+  );
+
+  // 남색 막대 위에서 초점 외곽선을 밝게 바꾸는 규칙(globals.css .on-rail)을 받는다.
+  expect(screen.getByRole('region', { name: '고른 줄 작업' })).toHaveClass('on-rail');
+});

@@ -31,16 +31,14 @@ it('shows a message and removes it after 4 seconds', async () => {
   act(() => screen.getByRole('button', { name: '알리기' }).click());
 
   // then
-  expect(screen.getAllByRole('status')).toHaveLength(2);
   expect(screen.getAllByText('동호회원으로 내렸어요')).toHaveLength(2);
 
   // 실제 시간도 조금 흐르므로 경계 바로 앞이 아니라 넉넉히 앞에서 본다.
   act(() => vi.advanceTimersByTime(3_000));
-  expect(screen.getAllByRole('status')).toHaveLength(2);
+  expect(screen.getAllByText('동호회원으로 내렸어요')).toHaveLength(2);
 
   act(() => vi.advanceTimersByTime(1_000));
-  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
-  expect(screen.queryByText('동호회원으로 내렸어요')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('동호회원으로 내렸어요')).not.toBeInTheDocument());
 });
 
 it('error toasts use role alert', () => {
@@ -56,5 +54,21 @@ it('error toasts use role alert', () => {
 
   // then
   expect(screen.getByRole('alert')).toHaveTextContent('권한이 없어요');
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+it('keeps a polite live region before any toast', () => {
+  // when
+  renderWithMotion(
+    <ToastProvider>
+      <Trigger message="동호회원으로 내렸어요" />
+    </ToastProvider>,
+  );
+
+  // then
+  const region = screen.getByRole('status', { name: '알림' });
+  expect(region).toHaveAttribute('aria-live', 'polite');
+  expect(region).toBeEmptyDOMElement();
+
+  act(() => screen.getByRole('button', { name: '알리기' }).click());
+  expect(region).toHaveTextContent('동호회원으로 내렸어요');
 });

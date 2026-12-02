@@ -59,13 +59,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext value={api}>
       {children}
-      <div className="pointer-events-none fixed right-6 bottom-6 z-60 flex w-80 flex-col gap-2">
+      {/* 늘 있는 영역이어야 새 알림을 스크린리더가 읽는다. 오류만 alert로 끼어든다. */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label="알림"
+        className="pointer-events-none fixed right-6 bottom-6 z-60 flex w-80 flex-col gap-2"
+      >
         <AnimatePresence initial={false}>
           {items.map((item) => (
             <motion.div
               key={item.id}
               layout
-              role={item.tone === 'error' ? 'alert' : 'status'}
+              role={item.tone === 'error' ? 'alert' : undefined}
               initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, x: 24 }}

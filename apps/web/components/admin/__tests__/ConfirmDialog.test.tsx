@@ -85,7 +85,55 @@ it('disables confirm while pending', async () => {
   await user.click(screen.getByRole('button', { name: '강등' }));
 
   // then
-  expect(within(screen.getByRole('dialog')).getByRole('button', { name: '강등' })).toBeDisabled();
+  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '강등' });
+  expect(confirm).toHaveAttribute('aria-disabled', 'true');
+  await user.click(confirm);
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
+function PendingHarness() {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        강등
+      </button>
+      <ConfirmDialog
+        open={open}
+        title="크림프장인을 동호회원으로 내릴까요?"
+        description="운영진 메뉴가 앱에서 사라져요."
+        confirmLabel="강등"
+        pending={pending}
+        onConfirm={() => setPending(true)}
+        onCancel={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+it('keeps focus inside and closes on Escape after confirm turns pending', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<PendingHarness />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+  const dialog = screen.getByRole('dialog');
+
+  // when
+  await user.click(within(dialog).getByRole('button', { name: '강등' }));
+
+  // then
+  expect(within(dialog).getByRole('button', { name: '강등' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+  await user.tab();
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
 it('returns focus to the opener after closing', async () => {

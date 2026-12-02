@@ -14,7 +14,7 @@ interface ConfirmDialogProps {
   description: string;
   confirmLabel: string;
   tone?: 'danger';
-  /** 요청 중이면 확인 버튼을 막는다. */
+  /** 요청 중이면 확인 버튼을 막는다(초점은 그대로 둔다). */
   pending?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -62,9 +62,7 @@ export function ConfirmDialog({
       return;
     }
     // 초점이 대화상자 밖으로 나가지 않게 처음과 끝을 잇는다.
-    const focusable = Array.from(
-      panelRef.current.querySelectorAll<HTMLElement>('button:not(:disabled)'),
-    );
+    const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>('button'));
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) {
@@ -124,9 +122,10 @@ export function ConfirmDialog({
               <button
                 type="button"
                 className={tone === 'danger' ? adminDangerButtonClass : adminButtonClass}
-                disabled={pending}
+                // disabled를 쓰면 누른 버튼에서 초점이 body로 빠져 Esc와 Tab 가두기가 멈춘다.
+                aria-disabled={pending}
                 aria-busy={pending}
-                onClick={onConfirm}
+                onClick={pending ? undefined : onConfirm}
               >
                 {confirmLabel}
               </button>
