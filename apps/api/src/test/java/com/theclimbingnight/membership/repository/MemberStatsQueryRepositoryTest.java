@@ -19,6 +19,7 @@ import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -223,5 +224,51 @@ class MemberStatsQueryRepositoryTest {
 		assertThat(row.penaltyTotal()).isZero();
 		assertThat(row.penaltyRecent()).isZero();
 		assertThat(row.createdAt()).isNotNull();
+	}
+
+	@Test
+	void 탈퇴자와_USER는_빠지고_MEMBER와_ADMIN만_명부_닉네임과_함께_나온다() {
+		// given
+		User member = user("명부멤버", Role.MEMBER);
+		User adminUser = user("명부운영진", Role.ADMIN);
+		User plain = user("명부일반", Role.USER);
+		User withdrawn = user("명부탈퇴", Role.MEMBER);
+		withdrawn.withdraw(Instant.parse("2026-01-01T00:00:00Z"));
+		RosterMember memberRoster = roster(member);
+		roster(plain);
+
+		// when
+		List<MemberRow> rows = search(null, null, MemberSort.DEFAULT);
+
+		// then: H2가 다른 테스트와 공유되므로 이 테스트의 사용자만 추려서 본다
+		Set<Long> mine = Set.of(member.getId(), adminUser.getId(), plain.getId(), withdrawn.getId());
+		List<MemberRow> filtered = rows.stream().filter(r -> mine.contains(r.userId())).toList();
+		assertThat(filtered).extracting(MemberRow::userId)
+				.containsExactlyInAnyOrder(member.getId(), adminUser.getId());
+		MemberRow memberRow = row(filtered, member);
+		assertThat(memberRow.rosterMemberId()).isEqualTo(memberRoster.getId());
+		assertThat(memberRow.somoimNickname()).isEqualTo("소모임명부멤버");
+		assertThat(memberRow.role()).isEqualTo(Role.MEMBER);
+		assertThat(row(filtered, adminUser).somoimNickname()).isNull();
+	}
+
+	@Test
+	void 앱_닉네임이나_소모임_닉네임으로_대소문자_없이_검색한다() {
+		// given
+		User byApp = user("SearchClimber", Role.MEMBER);
+		User bySomoim = user("검색다른이름", Role.MEMBER);
+		user("검색무관", Role.MEMBER);
+		roster(byApp);
+		RosterMember somoim = RosterMember.create("BigWallSearch", null, RosterSource.IMPORT);
+		somoim.linkTo(bySomoim);
+		rosterMemberRepository.save(somoim);
+
+		// when
+		List<MemberRow> appRows = search("searchclimb", null, MemberSort.DEFAULT);
+		List<MemberRow> somoimRows = search("bigwallsearch", null, MemberSort.DEFAULT);
+
+		// then
+		assertThat(appRows).extracting(MemberRow::userId).containsExactly(byApp.getId());
+		assertThat(somoimRows).extracting(MemberRow::userId).containsExactly(bySomoim.getId());
 	}
 }
