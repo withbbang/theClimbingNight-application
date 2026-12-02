@@ -7,6 +7,7 @@ import { MotionConfig } from 'motion/react';
 import { ToastProvider } from '@/components/admin/Toast';
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { ApiError } from '@/lib/api-error';
+import { errorMessage } from '@/lib/error-message';
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -100,4 +101,27 @@ it('shows an error toast on 401 without invalidating', async () => {
   );
   // 세션이 끝났다면 다시 받아도 401만 늘어난다. 이동 여부는 AdminShell이 정한다.
   expect(invalidate).not.toHaveBeenCalled();
+});
+
+it('uses a custom error message and falls back to the default', async () => {
+  const { wrapper } = setup();
+  const custom = (error: unknown) =>
+    error instanceof ApiError && error.code === 'CLIENT_TIMEOUT' ? '처리 중일 수 있어요.' : null;
+  const fn = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new ApiError('CLIENT_TIMEOUT', '응답이 늦어지고 있습니다.', 0))
+    .mockRejectedValueOnce(new ApiError('COMMON_CONFLICT', '이미 처리됐어요.', 409));
+  const { result } = renderHook(
+    () =>
+      useAdminMutation(fn, keys, {
+        errorMessage: (error) => custom(error) ?? errorMessage(error),
+      }),
+    { wrapper },
+  );
+
+  act(() => result.current.mutate());
+  expect(await screen.findByText('처리 중일 수 있어요.')).toBeInTheDocument();
+
+  act(() => result.current.mutate());
+  expect(await screen.findByText('이미 처리됐어요.')).toBeInTheDocument();
 });

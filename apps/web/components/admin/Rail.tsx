@@ -8,10 +8,11 @@ import { DevicesIcon } from '@phosphor-icons/react/dist/csr/Devices';
 import { SignOutIcon } from '@phosphor-icons/react/dist/csr/SignOut';
 import { motion } from 'motion/react';
 
+import { usePendingRequestCount } from '@/hooks/use-admin-todo';
 import type { UserResponse } from '@/types/api/user';
 
 import { ConfirmDialog } from './ConfirmDialog';
-import { ADMIN_NAV, isCurrent } from './nav';
+import { ADMIN_NAV, isCurrent, type AdminNavItem } from './nav';
 
 interface RailProps {
   me: UserResponse;
@@ -25,9 +26,35 @@ interface RailProps {
 const railButtonClass =
   'flex min-h-10 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-rail-muted hover:bg-rail-text/8 hover:text-rail-text aria-disabled:opacity-50 max-lg:justify-center';
 
+// 두 자리를 넘으면 배지가 메뉴 글자를 밀어내니 줄여 보인다(읽는 이름에는 정확한 수).
+const BADGE_MAX = 99;
+
+/** 메뉴 옆 건수. 홀드 노랑 위 남색 글자라 레일 위에서도 대비가 크다. 0이거나 아직 모르면 없다. */
+function NavBadge({ label, count }: { label: string; count: number | undefined }) {
+  if (!count) {
+    return null;
+  }
+  return (
+    <motion.span
+      key={count}
+      role="img"
+      aria-label={`${label} ${count}건`}
+      initial={{ scale: 0.6, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+      className="hold grid h-5 min-w-6 place-items-center px-1.5 text-xs font-bold text-on-accent tabular-nums max-lg:absolute max-lg:top-0.5 max-lg:right-1 lg:mr-5 lg:ml-auto"
+    >
+      {count > BADGE_MAX ? `${BADGE_MAX}+` : count}
+    </motion.span>
+  );
+}
+
 /** 밤벽 남색 왼쪽 메뉴. 1024px 이상은 글자까지, 768~1023px은 아이콘만 보인다. */
 export function Rail({ me, pathname, pending, onLogout, onLogoutAll }: RailProps) {
   const [askAll, setAskAll] = useState(false);
+  const pendingRequests = usePendingRequestCount();
+  const badgeCount = (badge: AdminNavItem['badge']) =>
+    badge === 'requests' ? pendingRequests.data : undefined;
 
   return (
     <aside className="on-rail bg-rail text-rail-text sticky top-0 flex h-dvh w-20 shrink-0 flex-col lg:w-64">
@@ -45,8 +72,9 @@ export function Rail({ me, pathname, pending, onLogout, onLogoutAll }: RailProps
               </p>
             )}
             <ul className="flex flex-col gap-1">
-              {items.map(({ href, label, icon: Icon }) => {
+              {items.map(({ href, label, icon: Icon, badge }) => {
                 const current = isCurrent(href, pathname);
+                const count = badgeCount(badge);
                 return (
                   <li key={href}>
                     <Link
@@ -60,7 +88,11 @@ export function Rail({ me, pathname, pending, onLogout, onLogoutAll }: RailProps
                       }`}
                     >
                       <Icon aria-hidden size={20} weight={current ? 'fill' : 'regular'} />
-                      <span className="max-lg:sr-only">{label}</span>
+                      {/* 배지가 있으면 배지 이름("승인 대기 3건")이 메뉴 이름이 된다. */}
+                      <span aria-hidden={count ? true : undefined} className="max-lg:sr-only">
+                        {label}
+                      </span>
+                      <NavBadge label={label} count={count} />
                       {current && (
                         // 지금 위치는 홀드 하나가 메뉴 사이를 미끄러져 옮겨 간다.
                         <motion.span

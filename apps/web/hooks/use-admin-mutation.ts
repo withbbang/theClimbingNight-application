@@ -2,12 +2,14 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-quer
 
 import { useToast } from '@/components/admin/Toast';
 import { isAuthRequired } from '@/lib/api-error';
-import { errorMessage } from '@/lib/error-message';
+import { errorMessage as defaultErrorMessage } from '@/lib/error-message';
 
 interface AdminMutationOptions<TData, TVariables> {
   /** 성공하면 보일 알림. */
   success?: string;
   onSuccess?: (data: TData, variables: TVariables) => void;
+  /** 실패 알림 문구. 응답을 받지 못한 경우처럼 화면마다 달리 알려야 할 때 준다. */
+  errorMessage?: (error: unknown) => string;
 }
 
 /**
@@ -30,7 +32,7 @@ export function useAdminMutation<TData, TVariables = void>(
       opts.onSuccess?.(data, variables);
     },
     onError: (error) => {
-      toast.show(errorMessage(error), 'error');
+      toast.show((opts.errorMessage ?? defaultErrorMessage)(error), 'error');
     },
     onSettled: (_data, error) => {
       if (isAuthRequired(error)) {

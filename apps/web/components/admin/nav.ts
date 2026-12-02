@@ -1,6 +1,7 @@
 import type { Icon } from '@phosphor-icons/react';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
+import { UserCheckIcon } from '@phosphor-icons/react/dist/csr/UserCheck';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
 
 export interface AdminNavItem {
@@ -20,11 +21,19 @@ export interface AdminNavGroup {
 /** 레일 메뉴. 06은 처리할 일만 두고, 07·08이 동호회원·운영 묶음을 더한다. */
 export const ADMIN_NAV: AdminNavGroup[] = [
   { group: '', items: [{ href: '/admin', label: '처리할 일', icon: ListChecksIcon }] },
-  { group: '동호회원', items: [{ href: '/admin/members', label: '회원', icon: UsersThreeIcon }] },
+  {
+    group: '동호회원',
+    items: [
+      { href: '/admin/members', label: '회원', icon: UsersThreeIcon },
+      { href: '/admin/requests', label: '승인 대기', icon: UserCheckIcon, badge: 'requests' },
+    ],
+  },
   { group: '운영', items: [{ href: '/admin/admins', label: '운영진', icon: ShieldStarIcon }] },
 ];
 
 /** `/admin`은 정확히 같을 때만, 나머지는 아래 경로까지 지금 위치로 본다. */
 export function isCurrent(href: string, pathname: string) {
-  return href === '/admin' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  return href === '/admin'
+    ? pathname === href
+    : pathname === href || pathname.startsWith(`${href}/`);
 }
