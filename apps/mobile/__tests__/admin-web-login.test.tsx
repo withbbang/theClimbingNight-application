@@ -17,6 +17,7 @@ jest.mock('@/components/ui/AppText', () => {
   const actual = jest.requireActual('@/components/ui/AppText');
   return {
     ...actual,
+    // AppText를 일반 함수로 호출하므로 AppText가 forwardRef/memo가 되면 깨진다.
     AppText: (props: { children?: unknown }) => {
       if (typeof props.children === 'string' && props.children.endsWith('초 남았어요')) {
         rendered.push(props.children);
