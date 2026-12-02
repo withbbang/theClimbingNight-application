@@ -178,7 +178,10 @@ it('closes the note editor on a plain Escape', async () => {
 });
 
 let restoreFetch = () => {};
-afterEach(() => restoreFetch());
+afterEach(() => {
+  restoreFetch();
+  restoreFetch = () => {};
+});
 
 /** 메모 저장(PATCH)을 release()를 부를 때까지 붙잡는다. 끝나면 afterEach에서 fetch를 되돌린다. */
 function holdPatch() {

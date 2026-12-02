@@ -7,6 +7,10 @@ import { CaretUpIcon } from '@phosphor-icons/react/dist/csr/CaretUp';
 import { CaretUpDownIcon } from '@phosphor-icons/react/dist/csr/CaretUpDown';
 import { motion } from 'motion/react';
 
+/**
+ * 한 열에 정렬이 둘일 때. 머리글은 글자 하나와 정렬 버튼 둘("전체"·"최근")로 나뉜다.
+ * 첫째는 sortKey와 sortLabel, 둘째는 extraSort다.
+ */
 type TwoSorts =
   | { sortLabel?: undefined; extraSort?: undefined }
   | { sortLabel: string; extraSort: { sortKey: string; label: string } };
@@ -19,10 +23,6 @@ interface ColumnBase<T> {
   cell: (row: T) => ReactNode;
   /** 있으면 머리글을 눌러 이 키로 정렬한다. */
   sortKey?: string;
-  /**
-   * 한 열에 정렬이 둘일 때. 머리글은 글자 하나와 정렬 버튼 둘("전체"·"최근")로 나뉜다.
-   * 첫째는 sortKey와 sortLabel, 둘째는 이것이다.
-   */
   /** 오른쪽 정렬과 tabular-nums. */
   numeric?: boolean;
 }

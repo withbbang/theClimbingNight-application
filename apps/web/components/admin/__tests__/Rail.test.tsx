@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MotionConfig } from 'motion/react';
 
 import { Rail } from '@/components/admin/Rail';
@@ -57,7 +57,7 @@ it('removes the badge when the pending count drops to zero', async () => {
   await act(() => client.invalidateQueries({ queryKey: ['admin', 'todo', 'pending'] }));
 
   // then
-  await waitForElementToBeRemoved(badge);
+  await waitFor(() => expect(badge).not.toBeInTheDocument());
   expect(within(requestsLink()).queryByLabelText(/승인 대기 \d+건/)).not.toBeInTheDocument();
   expect(requestsLink()).toHaveAccessibleName('승인 대기');
 });
