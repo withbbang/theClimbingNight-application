@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminRosterApi, type RosterListParams } from '@/lib/admin-roster-api';
@@ -8,7 +8,11 @@ import type { RosterImportResponse } from '@/types/api/roster';
 
 export const ADMIN_ROSTER_KEY = ['admin', 'roster'] as const;
 // 승인 대기 화면의 명부 찾기와 후보도 명부를 읽는다.
-const AFFECTED_KEYS = [ADMIN_ROSTER_KEY, ['admin', 'roster-members'], ['admin', 'requests']];
+const READERS_KEYS = [
+  ['admin', 'roster-members'],
+  ['admin', 'requests'],
+];
+const AFFECTED_KEYS = [ADMIN_ROSTER_KEY, ...READERS_KEYS];
 
 export function useAdminRoster(params: RosterListParams) {
   return useQuery({
@@ -18,10 +22,21 @@ export function useAdminRoster(params: RosterListParams) {
   });
 }
 
+/**
+ * 메모를 저장하고 명부 표를 다 받은 뒤에 끝낸다: 편집을 그 뒤에 닫아야 옛 메모가 잠깐 보이지 않는다.
+ */
 export function useUpdateNote(onSuccess: (id: number) => void) {
+  const client = useQueryClient();
   return useAdminMutation(
-    ({ id, note }: { id: number; note: string | null }) => adminRosterApi.updateNote(id, note),
-    AFFECTED_KEYS,
+    async ({ id, note }: { id: number; note: string | null }) => {
+      try {
+        return await adminRosterApi.updateNote(id, note);
+      } finally {
+        await client.invalidateQueries({ queryKey: ADMIN_ROSTER_KEY });
+      }
+    },
+    // 명부 표는 위에서 기다려 받았으니 나머지만 무효화한다.
+    READERS_KEYS,
     { success: '메모를 저장했어요.', onSuccess: (_, { id }) => onSuccess(id) },
   );
 }

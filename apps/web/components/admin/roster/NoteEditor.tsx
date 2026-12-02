@@ -69,7 +69,12 @@ export function NoteEditor({ roster }: { roster: RosterMemberResponse }) {
             onChange={(event) => setDraft(event.target.value)}
             className="min-h-10 min-w-48 flex-1 rounded-xl border border-border/40 bg-background px-3 py-2 text-sm"
           />
-          <button type="submit" disabled={save.isPending} className={adminButtonClass}>
+          {/* 처리 중에도 초점이 빠지지 않게 aria-disabled. 다시 누르는 것은 submit이 막는다. */}
+          <button
+            type="submit"
+            aria-disabled={save.isPending || undefined}
+            className={adminButtonClass}
+          >
             저장
           </button>
           <button

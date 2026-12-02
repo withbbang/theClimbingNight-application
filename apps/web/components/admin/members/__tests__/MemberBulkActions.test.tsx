@@ -20,13 +20,13 @@ async function showAndPick(
 ) {
   const server = mockServer({ [membersPath()]: pageOf(rows), ...routes });
   const user = userEvent.setup();
-  renderMembers();
+  const { client } = renderMembers();
   for (const name of picks) {
     const cell = await screen.findByText(name);
     await user.click(within(cell.closest('tr') as HTMLElement).getByRole('checkbox'));
   }
   const bar = screen.getByRole('region', { name: '고른 줄 작업' });
-  return { server, user, bar };
+  return { server, user, bar, client };
 }
 
 const action = (bar: HTMLElement, name: string) => within(bar).getByRole('button', { name });
@@ -164,4 +164,26 @@ it('returns focus to the table heading after the rows disappear', async () => {
   expect(screen.queryByText('크림프장인')).toBeNull();
   expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('회원 1명');
+});
+
+it('marks the role change log stale after a promotion', async () => {
+  // given
+  const { user, bar, client } = await showAndPick([CRIMP], ['크림프장인'], {
+    'PUT /users/1/role': ok({ userId: 1, role: 'ADMIN' }),
+  });
+  client.setQueryData(['admin', 'role-changes', 0], {
+    items: [],
+    page: 0,
+    size: 20,
+    totalElements: 0,
+    totalPages: 0,
+  });
+
+  // when
+  await user.click(action(bar, '운영진으로 승급'));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '승급' }));
+
+  // then
+  expect(await screen.findByText('1명을 바꿨어요')).toBeInTheDocument();
+  expect(client.getQueryState(['admin', 'role-changes', 0])?.isInvalidated).toBe(true);
 });

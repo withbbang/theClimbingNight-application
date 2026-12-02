@@ -90,8 +90,8 @@ export function useMemberBulkWrite(
       await client.invalidateQueries({ queryKey: ADMIN_MEMBERS_KEY });
       return result;
     },
-    // 회원 목록은 위에서 기다려 받았으니 처리할 일만 더 무효화한다.
-    [['admin', 'todo']],
+    // 회원 목록은 위에서 기다려 받았으니 처리할 일과 운영진 화면의 등급 변경 기록만 더 무효화한다.
+    [['admin', 'todo'], ADMIN_ROLE_CHANGES_KEY],
     { onSuccess },
   );
 }

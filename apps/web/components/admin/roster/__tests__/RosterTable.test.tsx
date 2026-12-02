@@ -2,11 +2,17 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 
 import { RosterTable } from '@/components/admin/roster/RosterTable';
+import { adminRosterApi } from '@/lib/admin-roster-api';
 import { fail, mockServer, ok } from '@/test-utils/server';
+import type { PageResponse } from '@/types/api/common';
+import type { RosterMemberResponse } from '@/types/api/roster';
 
 import { pageOf, renderAdmin, roster } from './fixtures';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
 
@@ -137,6 +143,44 @@ it('cancels the note edit with Escape and keeps it open when saving fails', asyn
   // then
   expect(await screen.findByText('메모는 200자까지예요.')).toBeInTheDocument();
   expect(row.getByRole('textbox')).toBeInTheDocument();
+});
+
+it('closes the note editor only after the new note is back', async () => {
+  // given
+  mockServer({ 'PATCH /roster-members/5': ok(roster(5, { note: '총무' })) });
+  const page = (note: string): PageResponse<RosterMemberResponse> => ({
+    items: [roster(5, { note })],
+    page: 0,
+    size: 50,
+    totalElements: 1,
+    totalPages: 1,
+  });
+  let release: (value: PageResponse<RosterMemberResponse>) => void = () => undefined;
+  const search = vi
+    .spyOn(adminRosterApi, 'search')
+    .mockResolvedValueOnce(page('이전'))
+    .mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+  const user = userEvent.setup();
+  renderAdmin(<RosterTable />);
+  await screen.findByText('소모임5');
+  const row = within(rowOf('소모임5'));
+  await user.click(row.getByRole('button', { name: '메모 수정' }));
+  await user.clear(row.getByRole('textbox'));
+  await user.type(row.getByRole('textbox'), '총무');
+
+  // when
+  await user.click(row.getByRole('button', { name: '저장' }));
+
+  // then
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+  expect(row.getByRole('textbox')).toBeInTheDocument();
+  expect(row.getByRole('button', { name: '저장' })).toHaveAttribute('aria-disabled', 'true');
+  expect(row.getByRole('button', { name: '저장' })).toBeEnabled();
+  await act(async () => release(page('총무')));
+  await waitFor(() => expect(row.queryByRole('textbox')).toBeNull());
+  expect(row.getByText('총무')).toBeInTheDocument();
+  expect(row.queryByText('이전')).toBeNull();
+  expect(row.getByRole('button', { name: '메모 수정' })).toHaveFocus();
 });
 
 it('links to the penalty history', async () => {

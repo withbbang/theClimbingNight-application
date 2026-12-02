@@ -11,10 +11,12 @@ import type {
 } from '@/types/api/membership';
 
 export const ADMIN_REQUESTS_KEY = ['admin', 'requests'] as const;
-// 승인하면 처리할 일 건수(레일 배지 포함)와 회원 표가 바뀐다.
+// 승인하면 처리할 일 건수(레일 배지 포함)와 회원 표, 명부(새 항목·연결 상태)가 바뀐다.
 const AFFECTED_KEYS = [
   ['admin', 'todo'],
   ['admin', 'members'],
+  ['admin', 'roster'],
+  ['admin', 'roster-members'],
 ];
 
 /** 승인 대기 한 페이지(0부터). 페이지를 넘기는 동안 이전 페이지를 그대로 보여 준다. */
