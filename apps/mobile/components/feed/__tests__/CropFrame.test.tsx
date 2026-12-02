@@ -185,9 +185,14 @@ it('keeps the unfiltered view until release when a still hold turns into a slow 
 
   // then: 비교 보기가 꺼졌다 켜지지 않고 그대로다. 손을 떼야 꺼진다
   expect(screen.getByText('필터 전')).toBeOnTheScreen();
-  expect(
-    (getByGestureTestId('crop-hold') as unknown as { config: { maxDist?: number } }).config.maxDist,
-  ).toBeGreaterThan(1000);
+  const holdConfig = (
+    getByGestureTestId('crop-hold') as unknown as {
+      config: { maxDist?: number; shouldCancelWhenOutside?: boolean };
+    }
+  ).config;
+  // 네이티브는 허용 거리를 넘거나 틀 밖으로 나가면 손을 떼기 전에 취소한다. 둘 다 막혀 있어야 한다.
+  expect(holdConfig.maxDist).toBeGreaterThan(1000);
+  expect(holdConfig.shouldCancelWhenOutside).toBe(false);
   await act(async () => {
     pan.end();
     hold.end();

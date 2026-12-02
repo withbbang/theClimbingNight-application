@@ -40,7 +40,7 @@ const PAN_START_DISTANCE = 4;
 /**
  * 꾹 누르기는 손가락이 움직여도 떼기 전까지 끝나지 않게 한다. 거의 멈춘 채 시간이 차 비교 보기가 켜진 뒤 천천히 끌면,
  * 허용 거리(기본 10pt)를 넘는 순간 꺼졌다가 손을 떼면 다시 필터가 돌아와 깜빡인다. 켜진 비교 보기는 손을 뗄 때만 끈다.
- * 끌기·확대가 먼저 시작됐으면 시간이 차도 켜지 않는다(onActivate의 moving 검사).
+ * 틀 밖으로 나가도 취소하지 않는다(shouldCancelWhenOutside). 끌기·확대가 먼저 시작됐으면 시간이 차도 켜지 않는다(onActivate의 moving 검사).
  */
 const HOLD_MAX_DISTANCE = 100_000;
 
@@ -244,6 +244,8 @@ export function CropFrame({
   const hold = useLongPressGesture({
     minDuration: 280,
     maxDistance: HOLD_MAX_DISTANCE,
+    // 기본값(true)이면 틀 밖으로 끌 때 손을 떼기 전에 취소돼 비교 보기가 꺼진다.
+    shouldCancelWhenOutside: false,
     runOnJS: true,
     testID: 'crop-hold',
     onActivate: () => {
