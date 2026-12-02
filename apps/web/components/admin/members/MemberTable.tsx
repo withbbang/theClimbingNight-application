@@ -95,7 +95,7 @@ const COLUMNS: Column<MemberResponse>[] = [
     header: '등급',
     cell: (member) =>
       member.role === 'ADMIN' ? (
-        <span className="hold inline-block bg-rail px-2 py-0.5 text-xs font-semibold text-rail-text">
+        <span className="hold inline-block border border-lift-edge bg-rail px-2 py-0.5 text-xs font-semibold text-rail-text">
           {ROLE_LABEL[member.role]}
         </span>
       ) : (

@@ -42,7 +42,7 @@ function NavBadge({ label, count }: { label: string; count: number | undefined }
       initial={{ scale: 0.6, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 520, damping: 22 }}
-      className="hold grid h-5 min-w-6 place-items-center px-1.5 text-xs font-bold text-on-accent tabular-nums max-lg:absolute max-lg:top-0.5 max-lg:right-1 lg:mr-5 lg:ml-auto"
+      className="hold grid h-5 min-w-6 place-items-center px-1.5 text-xs font-bold text-on-accent tabular-nums max-lg:absolute max-lg:top-0 max-lg:-right-2.5 lg:mr-5 lg:ml-auto"
     >
       {count > BADGE_MAX ? `${BADGE_MAX}+` : count}
     </motion.span>
@@ -99,7 +99,7 @@ export function Rail({ me, pathname, pending, onLogout, onLogoutAll }: RailProps
                           layoutId="rail-current"
                           aria-hidden
                           transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                          className="hold absolute inset-y-0 my-auto block size-2.5 max-lg:left-1.5 lg:right-4"
+                          className="hold absolute inset-y-0 my-auto block size-2.5 max-lg:-left-1 lg:right-4"
                         />
                       )}
                     </Link>

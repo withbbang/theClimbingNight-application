@@ -138,7 +138,7 @@ export function DialogFrame({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 480, damping: 34 }}
-            className="relative w-full max-w-md rounded-3xl bg-surface p-6 text-text shadow-[0_24px_64px_-24px_var(--shadow-rail)]"
+            className="relative w-full max-w-md rounded-3xl border border-lift-edge bg-surface p-6 text-text shadow-[0_24px_64px_-24px_var(--shadow-rail)]"
           >
             <h2 id={`${id}-title`} className="text-lg leading-snug font-bold">
               {title}

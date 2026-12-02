@@ -43,7 +43,7 @@ function Bar({ count, unit, children }: Required<BulkBarProps>) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 32 }}
       transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-      className="on-rail sticky bottom-4 z-20 mt-4 flex items-center gap-4 rounded-2xl bg-rail px-5 py-3 text-rail-text shadow-[0_12px_32px_-12px_var(--shadow-rail)]"
+      className="on-rail sticky bottom-4 z-20 mt-4 flex items-center gap-4 rounded-2xl border border-lift-edge bg-rail px-5 py-3 text-rail-text shadow-[0_12px_32px_-12px_var(--shadow-rail)]"
     >
       <p className="mr-auto font-semibold">
         <motion.span

@@ -129,7 +129,11 @@ export function DataTable<T>({
 
   return (
     <div className="overflow-x-auto rounded-2xl border border-border/40 bg-surface">
-      <table aria-busy={rows === undefined} className="w-full border-collapse text-left text-sm">
+      {/* body의 overflow-wrap: anywhere는 열 최소 폭을 글자 하나로 줄여 좁은 화면에서 "동호회/원"처럼 낱말을 쪼갠다. */}
+      <table
+        aria-busy={rows === undefined}
+        className="w-full border-collapse text-left text-sm wrap-break-word"
+      >
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-border/40 text-muted">
@@ -177,8 +181,9 @@ export function DataTable<T>({
               };
               let headerContent: ReactNode = column.header;
               if (column.sortKey && onSortChange) {
+                // 정렬 버튼은 좌우로 -6px씩 넓게 눌리니, 간격이 좁으면 두 버튼의 누르는 곳이 겹친다.
                 headerContent = column.extraSort ? (
-                  <span className="inline-flex items-center gap-2">
+                  <span className="inline-flex items-center gap-4">
                     {column.header}
                     {sortButton(
                       column.sortKey,
