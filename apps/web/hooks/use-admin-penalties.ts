@@ -26,8 +26,9 @@ export function useRosterPenalties(rosterMemberId: number | null) {
 /**
  * 기록 하나를 취소한다. 사람별 기록을 다 받은 뒤에 끝낸다:
  * 확인 상자가 그 뒤에 닫혀야 초점이 제목으로 간다. 실패해도 다른 운영진이 먼저 취소했을 수 있어 다시 받는다.
+ * 닫을지는 화면이 다시 받은 기록을 보고 정한다.
  */
-export function useRevokePenalty(onSuccess: () => void) {
+export function useRevokePenalty() {
   const client = useQueryClient();
   return useAdminMutation(
     async ({ id, reason }: { id: number; reason: string }) => {
@@ -39,6 +40,6 @@ export function useRevokePenalty(onSuccess: () => void) {
     },
     // 회원 표의 블랙리스트 횟수도 바뀐다.
     [['admin', 'members']],
-    { success: '블랙리스트 기록을 취소했어요.', onSuccess },
+    { success: '블랙리스트 기록을 취소했어요.' },
   );
 }

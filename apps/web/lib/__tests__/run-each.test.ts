@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api-error';
 import { runEach } from '@/lib/run-each';
 
 it('runs one at a time and keeps going after a failure', async () => {
@@ -26,4 +27,25 @@ it('runs one at a time and keeps going after a failure', async () => {
   expect(result.failed).toHaveLength(1);
   expect(result.failed[0].item).toBe(2);
   expect(result.failed[0].error).toEqual(new Error('거절'));
+});
+
+it('stops at the first 401 and marks the rest as failed with it', async () => {
+  // given
+  const expired = new ApiError('AUTH_REQUIRED', '로그인이 필요해요.', 401);
+  const started: number[] = [];
+  const work = async (item: number) => {
+    started.push(item);
+    if (item === 2) {
+      throw expired;
+    }
+  };
+
+  // when
+  const result = await runEach([1, 2, 3, 4], work);
+
+  // then
+  expect(started).toEqual([1, 2]);
+  expect(result.done).toEqual([1]);
+  expect(result.failed.map((f) => f.item)).toEqual([2, 3, 4]);
+  expect(result.failed.every((f) => f.error === expired)).toBe(true);
 });

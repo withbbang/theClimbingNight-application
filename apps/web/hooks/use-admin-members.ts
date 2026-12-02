@@ -39,7 +39,7 @@ export function useRoleChanges(page: number) {
  * 운영진 한 명을 동호회원으로 내린다. 두 목록을 다 받은 뒤에 끝낸다:
  * 확인 상자가 그 뒤에 닫혀야 사라진 줄 대신 제목으로 초점이 간다.
  */
-export function useDemoteAdmin(onSuccess: () => void) {
+export function useDemoteAdmin(onSuccess: (member: MemberResponse) => void) {
   const client = useQueryClient();
   return useAdminMutation(
     async (member: MemberResponse) => {
@@ -54,7 +54,7 @@ export function useDemoteAdmin(onSuccess: () => void) {
       }
     },
     [],
-    { onSuccess },
+    { onSuccess: (_, member) => onSuccess(member) },
   );
 }
 

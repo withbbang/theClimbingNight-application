@@ -74,7 +74,9 @@ it('revokes with a required reason', async () => {
   // when
   const dialog = screen.getByRole('dialog');
   expect(
-    within(dialog).getByText('취소한 기록은 횟수에서 빠지고, 본인에게 사유가 보여요.'),
+    within(dialog).getByText(
+      "크림프님의 '벙1' 기록을 취소해요. 취소한 기록은 횟수에서 빠지고, 본인에게 사유가 보여요.",
+    ),
   ).toBeInTheDocument();
   const confirm = within(dialog).getByRole('button', { name: '기록 취소 확정' });
   expect(confirm).toBeDisabled();
@@ -90,10 +92,13 @@ it('revokes with a required reason', async () => {
   expect(screen.getByRole('heading', { level: 1, name: '크림프' })).toHaveFocus();
 });
 
-it('shows the already-revoked message', async () => {
+it('shows the already-revoked message and closes once the record is gone', async () => {
   // given
   mockServer({
-    [PATH]: rosterOf([penalty(1)]),
+    [PATH]: firstThen(
+      rosterOf([penalty(1)]),
+      rosterOf([penalty(1, { active: false, revokeReason: '다른 운영진' })]),
+    ),
     'POST /penalties/1/revoke': fail(
       409,
       'PENALTY_ALREADY_REVOKED',
@@ -110,6 +115,28 @@ it('shows the already-revoked message', async () => {
 
   // then
   expect(await screen.findByText('이미 취소된 블랙리스트 기록입니다.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('heading', { level: 1, name: '크림프' })).toHaveFocus();
+});
+
+it('keeps the dialog and the reason when the record is still active after a failure', async () => {
+  // given
+  mockServer({
+    [PATH]: rosterOf([penalty(1)]),
+    'POST /penalties/1/revoke': fail(500, 'COMMON_INTERNAL', '잠시 후 다시 시도해 주세요.'),
+  });
+  const user = userEvent.setup();
+  renderAdmin(<PenaltyDetail rosterId={7} />);
+  await user.click(await screen.findByRole('button', { name: '벙1 기록 취소' }));
+
+  // when
+  await user.type(screen.getByRole('textbox', { name: '취소 사유' }), '사유');
+  await user.click(screen.getByRole('button', { name: '기록 취소 확정' }));
+
+  // then
+  expect(await screen.findByText('잠시 후 다시 시도해 주세요.')).toBeInTheDocument();
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: '취소 사유' })).toHaveValue('사유');
 });
 
 describe('not found', () => {

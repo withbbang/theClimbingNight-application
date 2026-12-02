@@ -258,7 +258,7 @@ it('bulk approves after confirming and reports both counts', async () => {
   await user.click(within(dialog).getByRole('button', { name: '모두 승인' }));
 
   // then
-  expect(await screen.findByText('3건을 승인했어요. 2건은 그대로 남았어요.')).toBeInTheDocument();
+  expect(await screen.findByText('3건을 승인했어요. 2건은 처리하지 못했어요. 다른 운영진이 먼저 처리했을 수 있어요.')).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.queryByText('크림프장인')).not.toBeInTheDocument();
 });

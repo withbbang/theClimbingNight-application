@@ -12,6 +12,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { useAdminMembers } from '@/hooks/use-admin-members';
 import { errorMessage } from '@/lib/error-message';
 import { formatDate } from '@/lib/kst';
+import { ROLE_LABEL } from '@/lib/member-labels';
 import type { MemberListParams } from '@/lib/admin-member-api';
 import type { MemberPeriod, MemberResponse } from '@/types/api/member';
 
@@ -32,12 +33,6 @@ const ROLES: { value: MemberListParams['role']; label: string }[] = [
   { value: 'MEMBER', label: '동호회원' },
   { value: 'ADMIN', label: '운영진' },
 ];
-
-export const ROLE_LABEL: Record<MemberResponse['role'], string> = {
-  ADMIN: '운영진',
-  MEMBER: '동호회원',
-  USER: '일반회원',
-};
 
 function Attendance({ attendance }: { attendance: MemberResponse['attendance'] }) {
   if (attendance.rate === null) {

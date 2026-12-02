@@ -7,7 +7,9 @@ import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { adminButtonClass, adminDangerButtonClass } from '@/components/admin/styles';
 import { useToast } from '@/components/admin/Toast';
 import { useMemberBulkWrite, type MemberBulkKind } from '@/hooks/use-admin-members';
+import { isAuthRequired } from '@/lib/api-error';
 import { errorMessage } from '@/lib/error-message';
+import { objectParticle } from '@/lib/korean';
 import type { MemberResponse } from '@/types/api/member';
 
 interface MemberBulkActionsProps {
@@ -21,15 +23,6 @@ interface MemberBulkActionsProps {
 
 // 오류 알림이 화면을 덮지 않게 이름별 알림은 이만큼만 띄우고 나머지는 한 줄로 센다.
 const MAX_FAILURE_TOASTS = 3;
-
-/** 마지막 글자에 받침이 있으면 '을', 없으면 '를'. 한글이 아니면 둘 다 적는다. */
-export function objectParticle(word: string) {
-  const code = word.charCodeAt(word.length - 1) - 0xac00;
-  if (code < 0 || code > 11171) {
-    return '을(를)';
-  }
-  return code % 28 === 0 ? '를' : '을';
-}
 
 function confirmCopy(kind: MemberBulkKind, members: MemberResponse[]) {
   const names = members.map((member) => member.nickname).join(', ');
@@ -69,11 +62,17 @@ export function MemberBulkActions({ selected, onDone, returnFocus }: MemberBulkA
         'success',
       );
     }
-    for (const { item, error } of failed.slice(0, MAX_FAILURE_TOASTS)) {
+    // 401에서 멈춘 나머지는 이름별로 알리지 않고 한 번만 알린다(세션은 다시 받는 목록의 401로 셸이 확인한다).
+    const stopped = failed.filter(({ error }) => isAuthRequired(error));
+    const named = failed.filter(({ error }) => !isAuthRequired(error));
+    for (const { item, error } of named.slice(0, MAX_FAILURE_TOASTS)) {
       toast.show(`${item.nickname}: ${errorMessage(error)}`, 'error');
     }
-    if (failed.length > MAX_FAILURE_TOASTS) {
-      toast.show(`그 밖에 ${failed.length - MAX_FAILURE_TOASTS}명도 하지 못했어요.`, 'error');
+    if (named.length > MAX_FAILURE_TOASTS) {
+      toast.show(`그 밖에 ${named.length - MAX_FAILURE_TOASTS}명도 하지 못했어요.`, 'error');
+    }
+    if (stopped.length > 0) {
+      toast.show(`${stopped.length}명은 하지 못했어요. ${errorMessage(stopped[0].error)}`, 'error');
     }
     // 줄이 빠지는 같은 커밋에서 닫아야 확인 상자가 제목으로 초점을 돌린다.
     onDone();

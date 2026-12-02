@@ -28,7 +28,10 @@ import { RosterChoice } from './RosterChoice';
 function bulkResultMessage({ approvedCount, skippedCount }: BulkApproveResponse) {
   const approved =
     approvedCount > 0 ? `${approvedCount}건을 승인했어요.` : '한꺼번에 승인할 신청이 없었어요.';
-  return skippedCount > 0 ? `${approved} ${skippedCount}건은 그대로 남았어요.` : approved;
+    // skipped는 대상이었지만 처리 중 실패한 수다.
+  return skippedCount > 0
+    ? `${approved} ${skippedCount}건은 처리하지 못했어요. 다른 운영진이 먼저 처리했을 수 있어요.`
+    : approved;
 }
 
 function TableError({ error, onRetry }: { error: unknown; onRetry: () => void }): ReactNode {

@@ -4,13 +4,19 @@ import { useRef, useState } from 'react';
 
 import Link from 'next/link';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { ReasonDialog } from '@/components/admin/ReasonDialog';
 import { adminDangerButtonClass, adminGhostButtonClass } from '@/components/admin/styles';
-import { useRevokePenalty, useRosterPenalties } from '@/hooks/use-admin-penalties';
+import {
+  ADMIN_PENALTIES_KEY,
+  useRevokePenalty,
+  useRosterPenalties,
+} from '@/hooks/use-admin-penalties';
 import { isNotFound } from '@/lib/api-error';
 import { errorMessage } from '@/lib/error-message';
 import { formatDate } from '@/lib/kst';
-import type { PenaltyResponse } from '@/types/api/penalty';
+import type { PenaltyResponse, RosterPenaltiesResponse } from '@/types/api/penalty';
 
 const TYPE_LABEL: Record<PenaltyResponse['type'], string> = {
   LATE_CANCEL: '늦은 취소',
@@ -35,11 +41,40 @@ function Missing() {
 /** 한 사람의 블랙리스트 기록. 취소는 사유를 받아 한 건씩 한다. */
 export function PenaltyDetail({ rosterId }: { rosterId: number | null }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const client = useQueryClient();
   const query = useRosterPenalties(rosterId);
   // 닫히는 동안에도 문구가 비지 않게 묻던 기록은 그대로 두고 열림만 끈다.
   const [asking, setAsking] = useState<PenaltyResponse | null>(null);
   const [open, setOpen] = useState(false);
-  const revoke = useRevokePenalty(() => setOpen(false));
+  const revoke = useRevokePenalty();
+
+  /** 방금 다시 받은 기록에서 이 기록이 더는 활성이 아닌지. 쓰기가 다시 받기를 기다린 뒤라 캐시가 새것이다. */
+  function isGone(id: number) {
+    const fresh = client.getQueryData<RosterPenaltiesResponse>([
+      ...ADMIN_PENALTIES_KEY,
+      'roster',
+      rosterId,
+    ]);
+    return fresh !== undefined && !fresh.penalties.some((p) => p.id === id && p.active);
+  }
+
+  function onRevoke(reason: string) {
+    if (!asking || revoke.isPending) {
+      return;
+    }
+    const { id } = asking;
+    revoke.mutate(
+      { id, reason },
+      {
+        // 취소됐거나 다른 운영진이 먼저 취소했으면 닫는다. 대상이 남아 있으면 적은 사유를 지키려 열어 둔다.
+        onSettled: (_data, error) => {
+          if (!error || isGone(id)) {
+            setOpen(false);
+          }
+        },
+      },
+    );
+  }
 
   if (rosterId === null || isNotFound(query.error)) {
     return <Missing />;
@@ -134,17 +169,17 @@ export function PenaltyDetail({ rosterId }: { rosterId: number | null }) {
       <ReasonDialog
         open={open}
         title={asking ? `${asking.meetupTitle} 기록을 취소할까요?` : ''}
-        description="취소한 기록은 횟수에서 빠지고, 본인에게 사유가 보여요."
+        description={
+          asking
+            ? `${roster.somoimNickname}님의 '${asking.meetupTitle}' 기록을 취소해요. 취소한 기록은 횟수에서 빠지고, 본인에게 사유가 보여요.`
+            : ''
+        }
         reasonLabel="취소 사유"
         confirmLabel="기록 취소 확정"
         tone="danger"
         pending={revoke.isPending}
         returnFocus={() => headingRef.current}
-        onConfirm={(reason) => {
-          if (asking) {
-            revoke.mutate({ id: asking.id, reason });
-          }
-        }}
+        onConfirm={onRevoke}
         onCancel={() => setOpen(false)}
       />
     </div>

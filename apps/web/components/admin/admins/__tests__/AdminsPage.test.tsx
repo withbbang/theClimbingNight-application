@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'motion/react';
 
 import { AdminsPage } from '@/components/admin/admins/AdminsPage';
 import { member } from '@/components/admin/members/__tests__/fixtures';
 import { ToastProvider } from '@/components/admin/Toast';
+import { adminMemberApi } from '@/lib/admin-member-api';
 import { fail, mockServer, ok, type Reply } from '@/test-utils/server';
 import type { RoleChangeLogResponse } from '@/types/api/role-change';
 
@@ -35,6 +36,8 @@ const entry = (id: number, over: Partial<RoleChangeLogResponse> = {}): RoleChang
   createdAt: '2026-11-24T19:30:00+09:00',
   ...over,
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 const ME_ROUTE = { '/users/me': ok({ id: 1, nickname: '볼더왕', role: 'ADMIN' }) };
 
@@ -95,6 +98,7 @@ it('demotes after confirming and refetches both lists', async () => {
 
   // then
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByText('슬랩요정님을 동호회원으로 바꿨어요')).toBeInTheDocument();
   expect(server.calls.find((c) => c.method === 'PUT')).toMatchObject({
     path: '/users/7/role',
     body: { role: 'MEMBER' },
@@ -106,7 +110,7 @@ it('demotes after confirming and refetches both lists', async () => {
   expect(heading).toHaveFocus();
 });
 
-it('shows the last-admin refusal message', async () => {
+it('shows the last-admin refusal message and closes the dialog', async () => {
   // given
   mockServer({
     ...ME_ROUTE,
@@ -123,6 +127,33 @@ it('shows the last-admin refusal message', async () => {
 
   // then
   expect(await screen.findByText('운영진이 한 명은 있어야 해요.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // 줄이 남았으니 연 버튼으로 초점이 돌아간다.
+  expect(screen.getByRole('button', { name: '슬랩요정 운영진에서 내리기' })).toHaveFocus();
+});
+
+it('marks the row buttons busy while demoting', async () => {
+  // given
+  mockServer({ ...ME_ROUTE, [ADMINS_PATH]: adminsReply(), [LOG_PATH()]: logOf([]) });
+  let finish: () => void = () => undefined;
+  vi.spyOn(adminMemberApi, 'changeRole').mockReturnValue(
+    new Promise((resolve) => (finish = () => resolve({ userId: 7, role: 'MEMBER' }))),
+  );
+  const user = userEvent.setup();
+  renderAdmins();
+  const row = await screen.findByRole('button', { name: '슬랩요정 운영진에서 내리기' });
+  expect(row).not.toHaveAttribute('aria-disabled');
+  await user.click(row);
+
+  // when
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '내리기' }));
+
+  // then
+  expect(
+    screen.getByRole('button', { name: '슬랩요정 운영진에서 내리기', hidden: true }),
+  ).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => finish());
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
 it('shows role changes newest first with a placeholder for withdrawn users', async () => {

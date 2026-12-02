@@ -187,3 +187,31 @@ it('marks the role change log stale after a promotion', async () => {
   expect(await screen.findByText('1명을 바꿨어요')).toBeInTheDocument();
   expect(client.getQueryState(['admin', 'role-changes', 0])?.isInvalidated).toBe(true);
 });
+
+it('stops at a 401 and says so once instead of by name', async () => {
+  // given
+  const expired = fail(401, 'AUTH_REQUIRED', '로그인이 필요해요.');
+  const { server, user, bar } = await showAndPick(
+    [ADMIN_A, ADMIN_B, ADMIN_C],
+    ['볼더왕', '슬랩요정', '홀드지기'],
+    {
+      'PUT /users/11/role': ok({ userId: 11, role: 'MEMBER' }),
+      'PUT /users/12/role': expired,
+      'PUT /users/13/role': expired,
+    },
+  );
+
+  // when
+  await user.click(action(bar, '운영진에서 내리기'));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '내리기' }));
+
+  // then
+  expect(await screen.findByText('1명을 바꿨어요')).toBeInTheDocument();
+  const alerts = await screen.findAllByRole('alert');
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]).not.toHaveTextContent('슬랩요정');
+  expect(server.calls.filter((call) => call.method === 'PUT').map((call) => call.path)).toEqual([
+    '/users/11/role',
+    '/users/12/role',
+  ]);
+});

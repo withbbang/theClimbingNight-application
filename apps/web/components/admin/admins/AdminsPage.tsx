@@ -5,8 +5,6 @@ import { useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
-import { objectParticle } from '@/components/admin/members/MemberBulkActions';
-import { ROLE_LABEL } from '@/components/admin/members/MemberTable';
 import { adminDangerButtonClass, adminGhostButtonClass } from '@/components/admin/styles';
 import { useToast } from '@/components/admin/Toast';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -14,7 +12,9 @@ import { Pagination } from '@/components/ui/Pagination';
 import { useAdminMe } from '@/hooks/use-admin-me';
 import { useAdminList, useDemoteAdmin, useRoleChanges } from '@/hooks/use-admin-members';
 import { errorMessage } from '@/lib/error-message';
+import { objectParticle } from '@/lib/korean';
 import { formatDate, formatDateTime } from '@/lib/kst';
+import { ROLE_LABEL } from '@/lib/member-labels';
 import type { MemberResponse } from '@/types/api/member';
 import type { RoleChangeLogResponse } from '@/types/api/role-change';
 
@@ -73,12 +73,9 @@ export function AdminsPage() {
   const [asking, setAsking] = useState<MemberResponse | null>(null);
   const [open, setOpen] = useState(false);
 
-  const demote = useDemoteAdmin(() => {
-    if (asking) {
-      toast.show(`${asking.nickname}님을 동호회원으로 바꿨어요`, 'success');
-    }
-    setOpen(false);
-  });
+  const demote = useDemoteAdmin((member) =>
+    toast.show(`${member.nickname}님을 동호회원으로 바꿨어요`, 'success'),
+  );
 
   const columns: Column<MemberResponse>[] = [
     {
@@ -111,7 +108,12 @@ export function AdminsPage() {
             type="button"
             className={adminDangerButtonClass}
             aria-label={`${admin.nickname} 운영진에서 내리기`}
+            // 처리 중에는 disabled 대신 aria-disabled: 초점이 빠지지 않게.
+            aria-disabled={demote.isPending || undefined}
             onClick={() => {
+              if (demote.isPending) {
+                return;
+              }
               setAsking(admin);
               setOpen(true);
             }}
@@ -206,8 +208,9 @@ export function AdminsPage() {
         pending={demote.isPending}
         returnFocus={() => headingRef.current}
         onConfirm={() => {
-          if (asking) {
-            demote.mutate(asking);
+          if (asking && !demote.isPending) {
+            // 성공이든 실패든 끝나면 닫는다. 쓰기가 목록을 다시 받은 뒤 끝나므로 초점은 제목으로 간다.
+            demote.mutate(asking, { onSettled: () => setOpen(false) });
           }
         }}
         onCancel={() => setOpen(false)}
