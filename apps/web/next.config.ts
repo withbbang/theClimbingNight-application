@@ -21,6 +21,15 @@ const config: NextConfig = {
           { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
         ],
       },
+      // 관리자 화면은 검색에 나오지 않고, 로그아웃 뒤 뒤로 가기로 보이지 않게 한다.
+      // '/admin/:path*'만으로는 '/admin' 자체가 빠질 수 있어 둘 다 둔다.
+      ...['/admin', '/admin/:path*'].map((source) => ({
+        source,
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      })),
     ];
   },
 };

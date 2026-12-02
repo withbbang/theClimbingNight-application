@@ -1,0 +1,195 @@
+import type { ReactElement } from 'react';
+
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MotionConfig } from 'motion/react';
+
+import { AdminShell } from '@/components/admin/AdminShell';
+import { ToastProvider } from '@/components/admin/Toast';
+import { adminFetch } from '@/lib/api';
+import { fail, mockServer, ok } from '@/test-utils/server';
+
+const replace = vi.fn();
+let pathname = '/admin';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace }),
+  usePathname: () => pathname,
+}));
+
+const admin = { id: 1, nickname: '크림프장인', role: 'ADMIN' };
+const authRequired = fail(401, 'AUTH_REQUIRED', '로그인이 필요해요.');
+
+function renderShell(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const result = render(
+    <QueryClientProvider client={client}>
+      <MotionConfig skipAnimations>
+        <ToastProvider>
+          <AdminShell>{ui}</AdminShell>
+        </ToastProvider>
+      </MotionConfig>
+    </QueryClientProvider>,
+  );
+  return { client, ...result };
+}
+
+function Probe({ path }: { path: string }) {
+  useQuery({ queryKey: ['probe', path], queryFn: () => adminFetch(path) });
+  return null;
+}
+
+beforeEach(() => {
+  replace.mockClear();
+  pathname = '/admin';
+});
+
+it('redirects to login with next when me is 401', async () => {
+  mockServer({ '/users/me': authRequired });
+
+  renderShell(<p>본문</p>);
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin'));
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('본문')).not.toBeInTheDocument();
+});
+
+it('shows the blocked screen for a non-admin', async () => {
+  mockServer({ '/users/me': ok({ id: 2, nickname: '슬랩요정', role: 'MEMBER' }) });
+
+  renderShell(<p>본문</p>);
+
+  expect(await screen.findByText('운영진만 볼 수 있어요')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument();
+  expect(screen.queryByText('본문')).not.toBeInTheDocument();
+});
+
+it('shows the blocked screen when me is 403', async () => {
+  mockServer({ '/users/me': fail(403, 'AUTH_FORBIDDEN', '권한이 없어요.') });
+
+  renderShell(<p>본문</p>);
+
+  expect(await screen.findByText('운영진만 볼 수 있어요')).toBeInTheDocument();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it('shows the error and retries', async () => {
+  let reply = fail(500, 'COMMON_INTERNAL', '잠시 후 다시 시도해 주세요.');
+  mockServer({ '/users/me': () => reply });
+
+  renderShell(<p>본문</p>);
+
+  expect(await screen.findByText('잠시 후 다시 시도해 주세요.')).toBeInTheDocument();
+  reply = ok(admin);
+  await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(await screen.findByText('본문')).toBeInTheDocument();
+});
+
+it('renders the rail with my nickname for an admin', async () => {
+  mockServer({ '/users/me': ok(admin) });
+
+  renderShell(<p>본문</p>);
+
+  expect(await screen.findByText('본문')).toBeInTheDocument();
+  const rail = screen.getByRole('navigation', { name: '운영 메뉴' });
+  expect(within(rail).getByRole('link', { name: '처리할 일' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(screen.getByText('크림프장인')).toBeInTheDocument();
+});
+
+it('hides the console and shows the notice on small screens', async () => {
+  mockServer({ '/users/me': ok(admin) });
+
+  renderShell(<p>본문</p>);
+
+  await screen.findByText('본문');
+  const notice = screen.getByText(/PC나 태블릿에서 열어 주세요/).closest('[data-small-screen]');
+  const consoleRoot = screen.getByText('본문').closest('[data-console]');
+  expect(notice).toHaveClass('md:hidden');
+  expect(consoleRoot).toHaveClass('hidden', 'md:flex');
+});
+
+it('redirects once when a later query fails with 401', async () => {
+  pathname = '/admin/members';
+  mockServer({ '/users/me': ok(admin), '/a': authRequired, '/b': authRequired });
+
+  const { client } = renderShell(
+    <>
+      <Probe path="/a" />
+      <Probe path="/b" />
+    </>,
+  );
+
+  client.setQueryData(['admin', 'members'], ['크림프장인']);
+  await waitFor(() => expect(replace).toHaveBeenCalled());
+  // 두 쿼리가 모두 끝날 때까지 기다린 뒤 다시 센다.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
+  // 화면에 붙은 쿼리는 비운 뒤 다시 받으니, 붙지 않은 목록이 사라졌는지로 본다.
+  expect(client.getQueryData(['admin', 'members'])).toBeUndefined();
+});
+
+it('logs out and goes to login', async () => {
+  const server = mockServer({
+    '/users/me': ok(admin),
+    'DELETE /web-sessions/current': { status: 204 },
+  });
+  const { client } = renderShell(<p>본문</p>);
+  await screen.findByText('본문');
+  client.setQueryData(['admin', 'members'], ['크림프장인']);
+
+  await userEvent.click(screen.getByRole('button', { name: '로그아웃' }));
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login'));
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(
+    server.calls.some((c) => c.method === 'DELETE' && c.path === '/web-sessions/current'),
+  ).toBe(true);
+  expect(client.getQueryData(['admin', 'members'])).toBeUndefined();
+});
+
+it('treats a 401 logout as logged out', async () => {
+  mockServer({ '/users/me': ok(admin), 'DELETE /web-sessions/current': authRequired });
+  renderShell(<p>본문</p>);
+  await screen.findByText('본문');
+
+  await userEvent.click(screen.getByRole('button', { name: '로그아웃' }));
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('shows a toast when logout fails otherwise', async () => {
+  mockServer({
+    '/users/me': ok(admin),
+    'DELETE /web-sessions/current': fail(500, 'COMMON_INTERNAL', '잠시 후 다시 시도해 주세요.'),
+  });
+  renderShell(<p>본문</p>);
+  await screen.findByText('본문');
+
+  await userEvent.click(screen.getByRole('button', { name: '로그아웃' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('잠시 후 다시 시도해 주세요.');
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it('asks before logging out everywhere', async () => {
+  const server = mockServer({ '/users/me': ok(admin), 'DELETE /web-sessions': { status: 204 } });
+  renderShell(<p>본문</p>);
+  await screen.findByText('본문');
+
+  await userEvent.click(screen.getByRole('button', { name: '모든 기기에서 로그아웃' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(server.calls.some((c) => c.method === 'DELETE')).toBe(false);
+
+  await userEvent.click(within(dialog).getByRole('button', { name: '모두 로그아웃' }));
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login'));
+  expect(server.calls.some((c) => c.method === 'DELETE' && c.path === '/web-sessions')).toBe(true);
+});

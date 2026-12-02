@@ -11,6 +11,8 @@
   --border: #7c8aa5;
   --hold-off: #cbd5e6;
   --danger: #b3261e;
+  /* 위험색 위의 글자. 라이트 6.5:1, 다크 7.6:1, 레일 안 8.5:1. */
+  --on-danger: #ffffff;
   /* 관리자 레일은 두 모드 모두 밤벽 남색이다. */
   --rail: #101a2e;
   --rail-text: #eef2f8;
@@ -26,6 +28,7 @@
     --border: #6e7f9f;
     --hold-off: #2b3b5e;
     --danger: #ff9b91;
+    --on-danger: #18243d;
   }
 }
 
@@ -41,6 +44,7 @@
   --color-border: var(--border);
   --color-hold-off: var(--hold-off);
   --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
   --color-rail: var(--rail);
   --color-rail-text: var(--rail-text);
   --color-rail-muted: var(--rail-muted);
@@ -82,6 +86,7 @@
   /* 레일 남색 위에서는 두 모드 모두 밝은 위험색(다크 값)이어야 읽힌다. */
   .on-rail {
     --danger: #ff9b91;
+    --on-danger: #101a2e;
   }
 
   /* 같은 이유로 외곽선도 밝아야 보인다. */
