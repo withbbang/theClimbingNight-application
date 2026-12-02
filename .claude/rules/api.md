@@ -36,3 +36,4 @@ paths:
 - 관리자 웹 쿠키 세션(`tcn_admin`): `@RequireRole(ADMIN)`·`@AdminWebApi` 핸들러에서만 통하고 `@BearerOnly`에서는 절대 안 통한다. `Authorization` 헤더가 있으면 쿠키는 무시한다. `@PublicApi`에서는 무효·만료 쿠키를 무시하고 비로그인으로 통과시킨다(무효 `Authorization` 헤더가 401인 것과 다르다).
 - 쿠키로 인증된 GET·HEAD·OPTIONS 외 요청은 `AdminWebCsrfGuard`(`X-Admin-Web: 1` 헤더 + Origin 검사)를 거친다. 실패는 403 `AUTH_CSRF_REJECTED`.
 - 운영진 수를 판정하는 쓰기(등급 변경·탈퇴)는 `UserRepository.findActiveAdminsAndUserForUpdate`로 운영진 행과 대상 사용자를 잠그고 판정한다.
+- 관리자 웹이 부르는 API 중 `@RequireRole(ADMIN)`이 아닌 것(예: `GET /meetups`)에는 `@AdminWebApi`를 달고, 쿠키로 부르는 통합 테스트(`AdminWebSessionIntegrationTest`)를 더한다. 없으면 쿠키를 무시해 401이 난다.

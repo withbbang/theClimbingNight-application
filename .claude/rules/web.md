@@ -22,7 +22,7 @@ paths:
 - import 순서: react → next → 외부 패키지 → `@/` 절대경로 → 상대경로. 절대경로는 `@/`만 사용.
 - 접근성: 버튼은 `<button>`, 링크는 `<Link>`. `div onClick` 금지.
 - `react-hooks/set-state-in-effect` lint가 effect 안 setState를 막는다 → 상태를 effect로 동기화하지 말고 렌더에서 파생해 쓴다.
-- 관리자 API는 `adminFetch`(`X-Admin-Web: 1`)로만 부른다. 세션 쿠키는 `Path=/api`라 Next 서버는 세션을 모르니 로그인 확인은 클라이언트(`AdminShell`)에서 한다. 401은 `AdminShell`이 한 곳에서 로그인으로 보낸다.
+- 관리자 API는 `adminFetch`(`X-Admin-Web: 1`)로만 부른다. 세션 쿠키는 `Path=/api`라 Next 서버는 세션을 모르니 로그인 확인은 클라이언트(`AdminShell`)에서 한다. 401은 `AdminShell`이 한 곳에서 처리한다. 내 정보(`['admin','me']`)의 401은 바로 로그인으로 보내고, 다른 요청의 401은 내 정보를 다시 받아 그것도 401일 때만 보낸다(쿠키를 받지 않는 API의 401을 만료로 오해하지 않게).
 - 로그인 `next` 쿼리 값은 `lib/safe-next.ts`의 `safeNext`로만 쓴다.
 - 관리자 쓰기는 `hooks/use-admin-mutation.ts`로 하고, 되돌리기 어려운 동작은 `ConfirmDialog`를 거친다. 표는 `components/ui/DataTable`, 고르기 작업은 `BulkBar`.
 - 남색 레일 면(Rail·BulkBar·로그인 카드)에는 `.on-rail`을 붙인다. 안에서 포커스 윤곽은 `--rail-text`, `--danger`는 `#ff9b91`, `--on-danger`는 `#101a2e`가 된다.
