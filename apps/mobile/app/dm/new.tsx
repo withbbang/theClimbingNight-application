@@ -37,8 +37,13 @@ function NewConversation() {
 
   // 선택이나 방 이름을 바꾸면 앞선 실패 안내는 더는 맞지 않는다.
   function clearErrors() {
-    resetDirect();
-    resetGroup();
+    // 보내는 중에 reset하면 진행 중인 요청과 끊겨 결과·오류가 화면에 오지 않는다. 끝난 오류만 지운다.
+    if (!direct.isPending) {
+      resetDirect();
+    }
+    if (!group.isPending) {
+      resetGroup();
+    }
   }
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);

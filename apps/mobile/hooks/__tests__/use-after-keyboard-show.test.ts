@@ -101,7 +101,7 @@ it('cancels the pending run on unmount', async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
-it('cancels the earlier pending run when the condition no longer holds', async () => {
+it('keeps the earlier pending run when a later event no longer meets the condition', async () => {
   // given
   jest.replaceProperty(Platform, 'OS', 'ios');
   let near = true;
@@ -109,12 +109,12 @@ it('cancels the earlier pending run when the condition no longer holds', async (
   await renderHook(() => useAfterKeyboardShow(() => near, run));
   show('keyboardWillShow', 250);
 
-  // when: 기다리는 사이 다시 이벤트가 왔는데 조건이 아니면
+  // when: 줄어드는 도중 다시 이벤트(QuickType 막대 등)가 왔고, 스크롤 위치가 바뀌어 조건이 거짓이면
   near = false;
   jest.advanceTimersByTime(100);
   show('keyboardWillShow', 250);
   jest.advanceTimersByTime(1000);
 
-  // then
-  expect(run).not.toHaveBeenCalled();
+  // then: 첫 이벤트가 잡은 스크롤은 그대로 한 번 부른다
+  expect(run).toHaveBeenCalledTimes(1);
 });

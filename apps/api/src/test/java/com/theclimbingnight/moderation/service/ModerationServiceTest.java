@@ -924,4 +924,18 @@ class ModerationServiceTest {
 		verify(users).findByIdForUpdate(ADMIN);
 		verify(users, never()).findAllByIdForShare(anyCollection());
 	}
+
+	@Test
+	void 자기_자신이_대상인_프로필_조치는_그새_탈퇴했으면_AUTH_REQUIRED고_신고를_닫지_않는다() {
+		// given
+		User withdrawn = user(ADMIN, "운영진");
+		withdrawn.withdraw(NOW);
+		given(users.findByIdForUpdate(ADMIN)).willReturn(Optional.of(withdrawn));
+
+		// when / then
+		assertThatThrownBy(() -> service.act(ADMIN, ReportTargetType.USER, ADMIN, Action.CLEAR_BIO))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_REQUIRED));
+		verify(reports, never()).findAllByTargetTypeAndTargetIdAndStatus(any(), anyLong(), any());
+	}
 }

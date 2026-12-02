@@ -10,7 +10,7 @@ function setCurrent(state: AppStateStatus | null) {
 
 it.each([
   ['active', true],
-  ['inactive', false],
+  ['inactive', true],
   ['background', false],
 ] as const)('starts as %s -> %s, the same as the change event', async (state, expected) => {
   setCurrent(state);
@@ -33,8 +33,11 @@ it('follows change events', async () => {
   });
   const { result } = await renderHook(() => useAppActive());
 
-  await act(async () => handler('inactive'));
+  await act(async () => handler('background'));
   expect(result.current).toBe(false);
+  await act(async () => handler('inactive'));
+  expect(result.current).toBe(true);
+  await act(async () => handler('background'));
   await act(async () => handler('active'));
   expect(result.current).toBe(true);
 });

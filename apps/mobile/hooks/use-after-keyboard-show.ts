@@ -28,11 +28,12 @@ export function useAfterKeyboardShow(when: () => boolean, run: () => void) {
     const subscription = Keyboard.addListener(
       ios ? 'keyboardWillShow' : 'keyboardDidShow',
       (event) => {
-        // 앞서 예약한 것은 이번 판단과 상관없이 취소한다(조건이 아니면 부르지 않는다).
-        clearTimeout(timer);
+        // 조건이 아니면 앞서 예약한 것도 그대로 둔다. 줄어드는 도중 다시 오는 이벤트(QuickType 막대 등)에서는
+        // 스크롤 위치가 바뀌어 조건이 거짓일 수 있는데, 첫 이벤트가 잡은 스크롤을 지우면 끝까지 내려가지 않는다.
         if (!latest.current.when()) {
           return;
         }
+        clearTimeout(timer);
         const wait = ios ? (event?.duration ?? 0) + KEYBOARD_SETTLE_MARGIN_MS : ANDROID_SETTLE_MS;
         timer = setTimeout(() => latest.current.run(), wait);
       },

@@ -313,7 +313,8 @@ public class ModerationService {
 	 */
 	private Optional<User> lockAdminAndUser(long adminId, long userId) {
 		if (adminId == userId) {
-			return lockedUser(userId);
+			// 운영진 본인이 대상이면 같은 행이라, 탈퇴했으면 lockAdmin처럼 인증이 필요하다.
+			return Optional.of(lockedUser(userId).orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED)));
 		}
 		if (adminId < userId) {
 			lockAdmin(adminId);

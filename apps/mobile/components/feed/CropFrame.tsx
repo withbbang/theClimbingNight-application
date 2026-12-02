@@ -177,7 +177,7 @@ export function CropFrame({
     },
     onActivate: () => {
       'worklet';
-      moving.set(true);
+      if (panning.get()) moving.set(true);
     },
     onUpdate: (event) => {
       'worklet';
@@ -202,7 +202,8 @@ export function CropFrame({
     },
     onActivate: () => {
       'worklet';
-      moving.set(true);
+      // 시작 알림 없이 온 확대는 finish가 moving을 되돌리지 않으니 세우지 않는다.
+      if (pinching.get()) moving.set(true);
     },
     onUpdate: (event) => {
       'worklet';

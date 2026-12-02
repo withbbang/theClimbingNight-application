@@ -196,3 +196,24 @@ it('clears the error banner when the selection changes', async () => {
 
   expect(screen.queryByText('이 사용자에게는 메시지를 보낼 수 없어요.')).toBeNull();
 });
+
+it('keeps the error of a request that was in flight while the selection changed', async () => {
+  await startAs('USER');
+  let reply: (value: ReturnType<typeof fail>) => void = () => {};
+  mockServer({
+    [SEARCH]: ok([user(2, '클라이밍왕')]),
+    'POST /dm/rooms/direct': () => new Promise((resolve) => (reply = resolve)),
+  });
+  await renderApp('/dm/new');
+  await search('클라');
+  await press('클라이밍왕');
+  await press('대화 시작');
+
+  // when: 응답 전에 선택을 바꾸고, 그 뒤 요청이 실패하면
+  await press('클라이밍왕 빼기');
+  await act(async () => reply(fail(403, 'DM_CANNOT_SEND', '이 사용자에게는 메시지를 보낼 수 없어요.')));
+  await flush();
+
+  // then: 오류가 화면에 온다
+  expect(screen.getByText('이 사용자에게는 메시지를 보낼 수 없어요.')).toBeOnTheScreen();
+});
