@@ -13,5 +13,6 @@ app:
     jwt-secret: ${JWT_SECRET:local-only-dev-secret-never-use-in-production-0123456789}
   admin-web:
     cookie-secure: false
+    dev-login-enabled: true
     extra-allowed-origins:
       - http://localhost:3000

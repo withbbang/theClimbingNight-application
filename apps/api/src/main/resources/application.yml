@@ -26,6 +26,8 @@ spring:
 app:
   admin-web:
     cookie-secure: true
+    # 개발용 로그인 코드 API(POST /api/v1/dev/web-login-codes). local 프로필이면서 이 값이 true일 때만 뜬다. 운영에서 켜지 않는다.
+    dev-login-enabled: false
     extra-allowed-origins: []
   auth:
     jwt-secret: ${JWT_SECRET}

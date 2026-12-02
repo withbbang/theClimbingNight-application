@@ -95,7 +95,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' --http1.1 \
 ### 1-6. 관리자 웹
 
 - 주소는 `https://<PUBLIC_HOST>/admin`이다. 새 컨테이너·환경변수는 없다(web 컨테이너 `mem_limit: 256m` 그대로).
-- **api는 반드시 `SPRING_PROFILES_ACTIVE=prod`(워커는 `prod,worker`)로 띄운다.** 기본 프로필은 `local`이라, 빠뜨리면 개발용 로그인 코드 발급(`POST /api/v1/dev/web-login-codes`, `DevWebLoginCodeController`)이 열리고 쿠키 `Secure`도 꺼진다. `compose.yml`은 이미 `prod`로 두었으니 바꾸지 않는다.
+- **api는 반드시 `SPRING_PROFILES_ACTIVE=prod`(워커는 `prod,worker`)로 띄운다.** 기본 프로필은 `local`이라, 빠뜨리면 쿠키 `Secure`가 꺼진다. 개발용 로그인 코드 발급(`POST /api/v1/dev/web-login-codes`, `DevWebLoginCodeController`)은 local 프로필과 `app.admin-web.dev-login-enabled=true`가 둘 다 있어야 뜨는데, 이 값은 `application-local.yml`에만 있고(기본 `false`) 환경변수로 받지 않는다. 운영 이미지에서 켜지 않는다. `compose.yml`은 이미 `prod`로 두었으니 바꾸지 않는다.
 - 첫 ADMIN은 DB에서 직접 지정한다: `UPDATE users SET role = 'ADMIN' WHERE id = <회원 번호>;` (명부에 연결된 동호회원이어야 한다). 그 뒤 운영진은 관리자 웹 `/admin/admins`·`/admin/members`에서 지정·해제한다. 마지막 운영진은 강등·탈퇴가 막힌다.
 - 로그인: 운영 앱(운영진 계정) → 마이 → 운영진 메뉴 → 웹 로그인에서 코드를 받아 PC의 `/admin/login`에 넣는다. 코드는 60초짜리이고 운영 앱에 로그인할 수 있어야 받는다. 개발용 코드 발급은 운영에 없다.
 - 배포 뒤 확인:
@@ -104,7 +104,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' --http1.1 \
   3. 다른 출처에서의 쓰기가 막힌다: `X-Admin-Web: 1`을 붙이고 Origin만 `https://evil.example`로 바꿔 보낸 쿠키 인증 POST·PUT·DELETE는 403 `AUTH_CSRF_REJECTED`.
   4. 운영 DB에서 Flyway V17(`web_sessions`, `role_change_logs`)이 `validate`를 통과해 api가 기동했다.
   5. `sudo docker stats --no-stream`에서 web이 256MB 안이다.
-  6. `POST /api/v1/dev/web-login-codes`가 404다(prod 프로필 확인).
+  6. `POST /api/v1/dev/web-login-codes`가 404다(prod 프로필 확인. local 프로필이어도 `dev-login-enabled`가 꺼져 있으면 404).
 
 ## 2. Cloudflare Tunnel
 
