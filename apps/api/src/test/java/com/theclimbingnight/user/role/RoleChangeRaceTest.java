@@ -10,7 +10,9 @@ import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.user.entity.Role;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
+import com.theclimbingnight.user.service.UserService;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -27,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 두 운영진이 서로를 동시에 강등할 때 운영진이 0명이 되지 않는지 실제 행 잠금으로 확인한다. A의 강등이 잠금을 쥔 채 래치로 서 있는
- * 동안 B의 강등이 잠금을 기다리는지 보고, A가 커밋한 뒤 B가 이미 운영진이 아니라 거절되는지 본다.
+ * 동안 B의 강등이 잠금을 기다리는지 보고, A가 커밋한 뒤 B가 이미 운영진이 아니라 거절되는지 본다. 강등과 탈퇴가 겹치는 경우도 본다.
  */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:role-race;MODE=MySQL;LOCK_TIMEOUT=10000")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -38,6 +40,7 @@ class RoleChangeRaceTest {
 	private static final long BLOCKED_MILLIS = 500;
 
 	@Autowired RoleChangeService roleChangeService;
+	@Autowired UserService userService;
 	@Autowired UserRepository users;
 	@Autowired RoleChangeLogRepository logs;
 	@Autowired WebSessionRepository webSessions;
@@ -46,12 +49,14 @@ class RoleChangeRaceTest {
 
 	private final CountDownLatch held = new CountDownLatch(1);
 	private final CountDownLatch release = new CountDownLatch(1);
+	private final List<Long> created = new ArrayList<>();
 
 	@AfterEach
 	void tearDown() {
 		release.countDown();
 		logs.deleteAll();
 		webSessions.deleteAll();
+		users.deleteAllById(created);
 	}
 
 	private void hold() {
@@ -75,7 +80,9 @@ class RoleChangeRaceTest {
 	private User admin(String nickname) {
 		User user = User.create(nickname);
 		user.changeRole(Role.ADMIN);
-		return users.save(user);
+		User saved = users.save(user);
+		created.add(saved.getId());
+		return saved;
 	}
 
 	@Test
@@ -113,5 +120,35 @@ class RoleChangeRaceTest {
 			assertThat(log.getCreatedAt()).isNotNull();
 		});
 		assertThat(webSessions.findAll()).noneMatch(session -> session.getUserId() == b.getId());
+	}
+
+	@Test
+	void 강등과_탈퇴가_겹치면_운영진이_남는다() throws Exception {
+		// given: 운영진 A·B·C
+		User a = admin("경합운영진A");
+		User b = admin("경합운영진B");
+		User c = admin("경합운영진C");
+
+		// when: A가 B를 강등하고 커밋 전에 멈춘 동안 C가 탈퇴한다
+		CompletableFuture<Void> demotion = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			roleChangeService.change(a.getId(), b.getId(), Role.MEMBER);
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<Void> withdrawal = CompletableFuture.runAsync(() -> userService.withdraw(c.getId()));
+		assertBlocked(withdrawal);
+		release.countDown();
+		demotion.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+		// then: C는 탈퇴하고 운영진은 A 한 명이 남는다
+		withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+		assertThat(users.findById(c.getId()).orElseThrow().isActive()).isFalse();
+		assertThat(users.findAll()).filteredOn(u -> u.getRole() == Role.ADMIN && u.isActive())
+				.extracting(User::getId).containsExactly(a.getId());
+
+		// and: 마지막 운영진 A는 탈퇴할 수 없다
+		assertThatThrownBy(() -> userService.withdraw(a.getId())).isInstanceOfSatisfying(BusinessException.class,
+				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USER_WITHDRAW_LAST_ADMIN));
+		assertThat(users.findById(a.getId()).orElseThrow().isActive()).isTrue();
 	}
 }

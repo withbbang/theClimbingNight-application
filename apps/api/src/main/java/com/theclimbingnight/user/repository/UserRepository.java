@@ -1,6 +1,8 @@
 package com.theclimbingnight.user.repository;
 
+import com.theclimbingnight.user.entity.Role;
 import com.theclimbingnight.user.entity.User;
+import com.theclimbingnight.user.entity.UserStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -14,6 +16,8 @@ import org.springframework.data.repository.query.Param;
 public interface UserRepository extends JpaRepository<User, Long> {
 
 	boolean existsByNicknameIgnoreCase(String nickname);
+
+	long countByRoleAndStatus(Role role, UserStatus status);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select u from User u where u.id = :id")

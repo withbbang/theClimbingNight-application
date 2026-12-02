@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.theclimbingnight.auth.entity.RefreshToken;
 import com.theclimbingnight.auth.repository.RefreshTokenRepository;
+import com.theclimbingnight.auth.websession.WebSession;
+import com.theclimbingnight.auth.websession.WebSessionRepository;
 import com.theclimbingnight.comment.dto.CommentDisplay;
 import com.theclimbingnight.comment.dto.CommentResponse;
 import com.theclimbingnight.comment.entity.Comment;
@@ -52,6 +54,7 @@ class WithdrawalDataIntegrationTest {
 	@Autowired UserService userService;
 	@Autowired UserRepository userRepository;
 	@Autowired RefreshTokenRepository refreshTokenRepository;
+	@Autowired WebSessionRepository webSessionRepository;
 	@Autowired InquiryRepository inquiryRepository;
 	@Autowired MembershipRequestRepository membershipRequestRepository;
 	@Autowired RosterMemberRepository rosterMemberRepository;
@@ -92,6 +95,7 @@ class WithdrawalDataIntegrationTest {
 		membershipRequestRepository.deleteAllInBatch();
 		rosterMemberRepository.deleteAllInBatch();
 		refreshTokenRepository.deleteAllInBatch();
+		webSessionRepository.deleteAllInBatch();
 	}
 
 	private void fill(User user, String key) {
@@ -135,6 +139,20 @@ class WithdrawalDataIntegrationTest {
 				.containsExactlyInAnyOrder("소모임a", "소모임b");
 		assertThat(rosterMemberRepository.findByUserId(leaving.getId())).isEmpty();
 		assertThat(rosterMemberRepository.findByUserId(staying.getId())).isPresent();
+	}
+
+	@Test
+	void 탈퇴하면_웹_세션이_지워진다() {
+		// given
+		webSessionRepository.save(WebSession.create(leaving.getId(), "a".repeat(64), NOW));
+		webSessionRepository.save(WebSession.create(staying.getId(), "b".repeat(64), NOW));
+
+		// when
+		userService.withdraw(leaving.getId());
+
+		// then
+		assertThat(webSessionRepository.findAll()).extracting(WebSession::getUserId)
+				.containsExactly(staying.getId());
 	}
 
 	@Test

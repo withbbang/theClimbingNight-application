@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -131,6 +132,22 @@ class AccountWithdrawalServiceTest {
 		verify(userService).withdraw(7L);
 		verify(revoker, never()).exchange(any(), any());
 		verify(revoker, never()).revoke(any());
+	}
+
+	@Test
+	void 마지막_운영진이면_Apple_토큰을_건드리지_않는다() {
+		// given
+		identity(SocialProvider.APPLE, "apple-user");
+		willThrow(new BusinessException(ErrorCode.USER_WITHDRAW_LAST_ADMIN)).given(userService).ensureNotLastAdmin(7L);
+
+		// when
+		BusinessException e = catchThrowableOfType(BusinessException.class, () -> service.withdraw(7L, "c1"));
+
+		// then
+		assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USER_WITHDRAW_LAST_ADMIN);
+		verify(revoker, never()).exchange(any(), any());
+		verify(revoker, never()).revoke(any());
+		verify(userService, never()).withdraw(anyLong());
 	}
 
 }
