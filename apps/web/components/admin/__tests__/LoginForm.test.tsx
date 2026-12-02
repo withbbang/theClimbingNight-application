@@ -96,3 +96,20 @@ it('explains where to get a code', () => {
   renderWithQuery(<LoginForm />);
   expect(screen.getByText(/앱 › 내 정보 › 운영진 메뉴 › 웹 로그인/)).toBeInTheDocument();
 });
+
+it('clears the error once the code is edited', async () => {
+  const message = '코드가 맞지 않거나 시간이 지났어요. 앱에서 새 코드를 받아 주세요.';
+  mockServer({ 'POST /web-sessions': fail(400, 'AUTH_WEB_CODE_INVALID', message) });
+  renderWithQuery(<LoginForm />);
+  const field = screen.getByLabelText('로그인 코드');
+  await userEvent.type(field, 'K7Q2MX4P');
+  await userEvent.click(screen.getByRole('button', { name: '로그인' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+
+  await userEvent.type(field, '{Backspace}');
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(field).toHaveAttribute('aria-invalid', 'false');
+  expect(field).not.toHaveAttribute('aria-describedby');
+});

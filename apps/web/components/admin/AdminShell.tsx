@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 
 import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 
-import { useAdminMe } from '@/hooks/use-admin-me';
+import { ADMIN_ME_KEY, useAdminMe } from '@/hooks/use-admin-me';
 import { adminAuthApi } from '@/lib/admin-auth-api';
 import { isAuthRequired, isForbidden } from '@/lib/api-error';
 import { errorMessage } from '@/lib/error-message';
@@ -18,10 +18,13 @@ import { useToast } from './Toast';
 
 /** 로그아웃 요청은 401이어도 이미 나간 것이라 전역 401 처리(next를 단 이동)에서 뺀다. */
 const LOGOUT_META = { logout: true };
+const ADMIN_ME_HASH = hashKey(ADMIN_ME_KEY);
 
 /**
  * 관리자 화면의 틀. 로그인 확인은 클라이언트에서 한다(세션 쿠키가 Path=/api라 Next 서버는 모른다).
- * 어떤 관리자 조회·쓰기든 401이 오면 캐시를 비우고 로그인 화면으로 한 번만 보낸다.
+ * 내 정보 조회가 401이면 캐시를 비우고 로그인 화면으로 한 번만 보낸다.
+ * 다른 조회·쓰기의 401은 그 API가 운영진 웹 쿠키를 받지 않는 경우일 수도 있어서, 세션을 다시 확인해
+ * 그것도 401일 때만 보낸다. 세션이 살아 있으면 실패한 화면이 자기 오류를 보여 준다.
  */
 export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -48,11 +51,38 @@ export function AdminShell({ children }: { children: ReactNode }) {
     leave(`/admin/login?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [leave, pathname]);
 
+  // 동시에 온 401들이 확인 요청 하나를 같이 기다리게 한다.
+  const checking = useRef<Promise<void> | null>(null);
+  const recheckSession = useCallback(() => {
+    if (leaving.current || checking.current) {
+      return;
+    }
+    checking.current = client
+      .fetchQuery({ queryKey: ADMIN_ME_KEY, queryFn: adminAuthApi.me, staleTime: 0 })
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          if (isAuthRequired(error)) {
+            toLogin();
+          }
+        },
+      )
+      .finally(() => {
+        checking.current = null;
+      });
+  }, [client, toLogin]);
+
   useEffect(() => {
     const unsubscribeQueries = client.getQueryCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'error') {
-        if (isAuthRequired(event.action.error)) {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'error' &&
+        isAuthRequired(event.action.error)
+      ) {
+        if (event.query.queryHash === ADMIN_ME_HASH) {
           toLogin();
+        } else {
+          recheckSession();
         }
       }
     });
@@ -63,14 +93,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
         !event.mutation.meta?.logout &&
         isAuthRequired(event.action.error)
       ) {
-        toLogin();
+        recheckSession();
       }
     });
     return () => {
       unsubscribeQueries();
       unsubscribeMutations();
     };
-  }, [client, toLogin]);
+  }, [client, toLogin, recheckSession]);
 
   // 구독보다 먼저 끝난 401도 놓치지 않는다.
   useEffect(() => {

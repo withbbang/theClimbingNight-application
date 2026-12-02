@@ -56,7 +56,13 @@ export function LoginForm() {
         <input
           id="admin-code"
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => {
+            setInput(event.target.value);
+            // 고치기 시작하면 지난 코드의 오류는 더 맞지 않는다.
+            if (login.isError) {
+              login.reset();
+            }
+          }}
           autoComplete="one-time-code"
           inputMode="text"
           autoCapitalize="characters"

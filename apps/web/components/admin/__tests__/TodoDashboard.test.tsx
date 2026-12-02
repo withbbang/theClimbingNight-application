@@ -111,3 +111,16 @@ it('keeps other cards when one count fails', async () => {
   await userEvent.click(retry);
   expect(await screen.findByText('3')).toBeInTheDocument();
 });
+
+it('paints cards and meetup rows only with theme color tokens', async () => {
+  renderDashboard({ [MEETUPS]: ok([meetup(1, {})]) });
+
+  const meetupLink = await screen.findByRole('link', { name: /벙1/ });
+  await screen.findByText('12');
+  const cards = screen.getAllByRole('link').filter((link) => link !== meetupLink);
+  // 색은 globals.css 변수에서만 가져온다. 팔레트 색(white 등)을 쓰면 테마와 따로 논다.
+  for (const element of [...cards, meetupLink]) {
+    expect(element.className).not.toMatch(/\bwhite\b/);
+    expect(element).toHaveClass('bg-surface/60', 'hover:bg-surface');
+  }
+});

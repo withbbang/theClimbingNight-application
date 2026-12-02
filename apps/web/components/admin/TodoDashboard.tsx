@@ -38,7 +38,7 @@ interface CountCardProps {
 
 function CountCard({ href, title, query }: CountCardProps) {
   const cardClass =
-    'flex min-h-32 flex-col justify-between gap-4 rounded-2xl bg-white/60 p-5 dark:bg-white/5';
+    'flex min-h-32 flex-col justify-between gap-4 rounded-2xl bg-surface/60 p-5 dark:bg-surface';
   if (query.data === undefined) {
     return (
       <div className={cardClass}>
@@ -65,7 +65,7 @@ function CountCard({ href, title, query }: CountCardProps) {
   return (
     <Link
       href={href}
-      className={`${cardClass} press hover:bg-white focus-visible:outline-2 dark:hover:bg-white/10`}
+      className={`${cardClass} press hover:bg-surface focus-visible:outline-2 dark:hover:bg-hold-off`}
     >
       <h2 className="text-sm font-semibold">{title}</h2>
       {query.data > 0 ? (
@@ -110,7 +110,7 @@ export function TodoDashboard() {
                   >
                     <Link
                       href={`/admin/meetups/${meetup.id}`}
-                      className="press flex min-h-14 items-center justify-between gap-4 rounded-xl bg-white/60 px-5 py-3 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10"
+                      className="press flex min-h-14 items-center justify-between gap-4 rounded-xl bg-surface/60 px-5 py-3 hover:bg-surface dark:bg-surface dark:hover:bg-hold-off"
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-semibold">{meetup.title}</span>

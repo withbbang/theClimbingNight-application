@@ -106,7 +106,10 @@ it('keeps vertical padding in the scrolling menu so the focus outline is not cli
   renderShell(<p>본문</p>);
 
   await screen.findByText('본문');
-  expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toHaveClass('overflow-y-auto', 'py-1.5');
+  expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toHaveClass(
+    'overflow-y-auto',
+    'py-1.5',
+  );
 });
 
 it('hides the console and shows the notice on small screens', async () => {
@@ -121,9 +124,52 @@ it('hides the console and shows the notice on small screens', async () => {
   expect(consoleRoot).toHaveClass('hidden', 'md:flex');
 });
 
-it('redirects once when a later query fails with 401', async () => {
+/** 처음 한 번은 운영진으로 답하고, 그다음부터는 세션이 끝난 것처럼 401을 준다. */
+function meThenExpired() {
+  let first = true;
+  return () => {
+    if (first) {
+      first = false;
+      return ok(admin);
+    }
+    return authRequired;
+  };
+}
+
+const meCalls = (server: ReturnType<typeof mockServer>) =>
+  server.paths.filter((path) => path === '/users/me').length;
+
+it('keeps the screen when another query is 401 but the session is still valid', async () => {
+  const server = mockServer({ '/users/me': ok(admin), '/a': authRequired });
+
+  renderShell(<Probe path="/a" />);
+
+  await waitFor(() => expect(meCalls(server)).toBe(2));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(meCalls(server)).toBe(2);
+  expect(replace).not.toHaveBeenCalled();
+  expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toBeInTheDocument();
+});
+
+it('redirects with next when another query is 401 and the session check is 401 too', async () => {
   pathname = '/admin/members';
-  mockServer({ '/users/me': ok(admin), '/a': authRequired, '/b': authRequired });
+  mockServer({ '/users/me': meThenExpired(), '/a': authRequired });
+
+  renderShell(<Probe path="/a" />);
+
+  await waitFor(() => expect(replace).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
+});
+
+it('checks the session once and redirects once when two queries are 401 together', async () => {
+  pathname = '/admin/members';
+  const server = mockServer({
+    '/users/me': meThenExpired(),
+    '/a': authRequired,
+    '/b': authRequired,
+  });
 
   const { client } = renderShell(
     <>
@@ -138,8 +184,42 @@ it('redirects once when a later query fails with 401', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
+  // 처음 받은 것 + 확인 한 번. 그 뒤 비운 캐시를 다시 받는 건 로그인 화면으로 가는 중이라 세지 않는다.
+  expect(meCalls(server)).toBeLessThanOrEqual(3);
   // 화면에 붙은 쿼리는 비운 뒤 다시 받으니, 붙지 않은 목록이 사라졌는지로 본다.
   expect(client.getQueryData(['admin', 'members'])).toBeUndefined();
+});
+
+it('shares one session check when two queries are 401 while the session is valid', async () => {
+  const server = mockServer({ '/users/me': ok(admin), '/a': authRequired, '/b': authRequired });
+
+  renderShell(
+    <>
+      <Probe path="/a" />
+      <Probe path="/b" />
+    </>,
+  );
+
+  await waitFor(() => expect(meCalls(server)).toBe(2));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(meCalls(server)).toBe(2);
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it('rechecks the session when a mutation is 401', async () => {
+  const server = mockServer({ '/users/me': meThenExpired(), 'POST /x': authRequired });
+
+  const { client } = renderShell(<p>본문</p>);
+  await screen.findByText('본문');
+  void client
+    .getMutationCache()
+    .build(client, { mutationFn: () => adminFetch('/x', { method: 'POST' }) })
+    .execute(undefined)
+    .catch(() => undefined);
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin'));
+  expect(meCalls(server)).toBeGreaterThanOrEqual(2);
+  expect(replace).toHaveBeenCalledTimes(1);
 });
 
 it('logs out and goes to login', async () => {

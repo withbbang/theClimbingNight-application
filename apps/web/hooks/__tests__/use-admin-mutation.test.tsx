@@ -82,7 +82,7 @@ it('shows the error message toast', async () => {
   expect(screen.queryByText('처리했어요')).not.toBeInTheDocument();
 });
 
-it('leaves a 401 to the shell without a toast', async () => {
+it('leaves a 401 to the shell without a toast or refetching', async () => {
   const { invalidate, wrapper } = setup();
   const { result } = renderHook(
     () =>
@@ -96,6 +96,7 @@ it('leaves a 401 to the shell without a toast', async () => {
   act(() => result.current.mutate());
 
   await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(invalidate).toHaveBeenCalled();
+  // 세션이 끝났다면 다시 받아도 401만 늘어난다. 이동 여부는 AdminShell이 정한다.
+  expect(invalidate).not.toHaveBeenCalled();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
