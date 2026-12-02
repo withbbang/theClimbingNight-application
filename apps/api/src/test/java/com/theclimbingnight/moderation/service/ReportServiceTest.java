@@ -3,8 +3,11 @@ package com.theclimbingnight.moderation.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -33,11 +36,14 @@ import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -68,6 +74,16 @@ class ReportServiceTest {
 		service = new ReportService(reports, posts, comments, counter, users, blocks, scheduler, events,
 				mock(DmMessageRepository.class), mock(DmRoomMemberRepository.class),
 				mock(com.theclimbingnight.moderation.repository.DmReportScopeRepository.class));
+		lenient().when(users.findAllByIdForShare(anyCollection())).thenAnswer(inv -> {
+			Collection<Long> ids = inv.getArgument(0);
+			return ids.stream().map(ReportServiceTest::user).toList();
+		});
+	}
+
+	private static User user(long id) {
+		User user = User.create("u" + id);
+		ReflectionTestUtils.setField(user, "id", id);
+		return user;
 	}
 
 	private Post givenPost(PostStatus status) {
@@ -410,5 +426,89 @@ class ReportServiceTest {
 	private static void assertNotFound(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
 		assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COMMON_NOT_FOUND));
+	}
+
+	@Test
+	void 글_신고는_신고자_행을_먼저_공유_잠금한_뒤_게시물을_잠근다() {
+		// given
+		givenPost(PostStatus.VISIBLE);
+		givenOpenCounts(0L);
+
+		// when
+		service.submit(REPORTER, postReport(ReportReason.SPAM));
+
+		// then
+		InOrder order = inOrder(users, posts, reports);
+		order.verify(users).findAllByIdForShare(List.of(REPORTER));
+		order.verify(posts).findByIdForUpdate(POST_ID);
+		order.verify(reports).saveAndFlush(any(Report.class));
+	}
+
+	@Test
+	void 댓글_신고는_신고자_행을_먼저_공유_잠금한_뒤_게시물과_댓글을_잠근다() {
+		// given
+		givenPost(PostStatus.VISIBLE);
+		givenComment(CommentStatus.VISIBLE);
+		given(reports.countByTargetTypeAndTargetIdAndStatus(ReportTargetType.COMMENT, COMMENT_ID, ReportStatus.OPEN))
+				.willReturn(0L);
+
+		// when
+		service.submit(REPORTER, commentReport(ReportReason.SPAM));
+
+		// then
+		InOrder order = inOrder(users, posts, comments, reports);
+		order.verify(users).findAllByIdForShare(List.of(REPORTER));
+		order.verify(posts).findByIdForUpdate(POST_ID);
+		order.verify(comments).findByIdForUpdate(COMMENT_ID);
+		order.verify(reports).saveAndFlush(any(Report.class));
+	}
+
+	@Test
+	void 그새_탈퇴한_신고자는_AUTH_REQUIRED고_게시물을_잠그지_않는다() {
+		// given
+		User withdrawn = user(REPORTER);
+		withdrawn.withdraw(Instant.parse("2026-11-26T00:00:00Z"));
+		given(users.findAllByIdForShare(List.of(REPORTER))).willReturn(List.of(withdrawn));
+
+		// when / then
+		assertThatThrownBy(() -> service.submit(REPORTER, postReport(ReportReason.SPAM)))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_REQUIRED));
+		verify(posts, never()).findByIdForUpdate(anyLong());
+		verify(reports, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void 사용자_신고는_id가_작은_신고자를_먼저_공유_잠금하고_대상을_잠근다() {
+		// given
+		given(users.findByIdForUpdate(9L)).willReturn(Optional.of(user(9L)));
+		given(reports.countByTargetTypeAndTargetIdAndStatus(ReportTargetType.USER, 9L, ReportStatus.OPEN))
+				.willReturn(0L);
+
+		// when
+		service.submit(REPORTER, new ReportCreateRequest(ReportTargetType.USER, 9L, ReportReason.SPAM, null));
+
+		// then
+		InOrder order = inOrder(users, reports);
+		order.verify(users).findAllByIdForShare(List.of(REPORTER));
+		order.verify(users).findByIdForUpdate(9L);
+		order.verify(reports).saveAndFlush(any(Report.class));
+	}
+
+	@Test
+	void 사용자_신고는_id가_작은_대상을_먼저_잠그고_신고자를_공유_잠금한다() {
+		// given
+		given(users.findByIdForUpdate(1L)).willReturn(Optional.of(user(1L)));
+		given(reports.countByTargetTypeAndTargetIdAndStatus(ReportTargetType.USER, 1L, ReportStatus.OPEN))
+				.willReturn(0L);
+
+		// when
+		service.submit(REPORTER, new ReportCreateRequest(ReportTargetType.USER, 1L, ReportReason.SPAM, null));
+
+		// then
+		InOrder order = inOrder(users, reports);
+		order.verify(users).findByIdForUpdate(1L);
+		order.verify(users).findAllByIdForShare(List.of(REPORTER));
+		order.verify(reports).saveAndFlush(any(Report.class));
 	}
 }

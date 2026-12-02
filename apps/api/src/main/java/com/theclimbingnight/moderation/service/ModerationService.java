@@ -175,6 +175,16 @@ public class ModerationService {
 		}
 		boolean comment = targetType == ReportTargetType.COMMENT;
 		boolean dm = targetType == ReportTargetType.DM_MESSAGE;
+		// reports.handled_by 외래키 검사가 운영진 users 행에 공유 잠금을 건다. 대상 행보다 먼저 잠가 탈퇴(사용자 → 게시물)와
+		// 순서를 맞춘다. 프로필 조치는 대상 사용자 행과 함께 id 오름차순으로 잠근다. DM 메시지 조치는 탈퇴가 메시지 행을
+		// 잠그지 않아 순환이 없으므로 메시지 행만 잠근다.
+		Optional<User> target = Optional.empty();
+		if (profileAction) {
+			target = lockAdminAndUser(adminId, targetId);
+		}
+		else if (!dm) {
+			lockAdmin(adminId);
+		}
 		switch (action) {
 			case HIDE -> {
 				if (dm) {
@@ -219,16 +229,16 @@ public class ModerationService {
 				}
 			}
 			case REMOVE_PROFILE_IMAGE -> {
-				lockedUser(targetId).ifPresent(this::takeDownProfileImage);
+				target.ifPresent(this::takeDownProfileImage);
 				close(targetType, targetId, ReportStatus.ACTIONED, adminId);
 			}
 			case CLEAR_BIO -> {
-				lockedUser(targetId).ifPresent(u -> u.changeBio(null));
+				target.ifPresent(u -> u.changeBio(null));
 				close(targetType, targetId, ReportStatus.ACTIONED, adminId);
 			}
 			case REMOVE_PROFILE -> {
 				// 사진과 자기소개를 한 트랜잭션에서 함께 내린다. 사용자 행은 한 번만 잠근다.
-				lockedUser(targetId).ifPresent(u -> {
+				target.ifPresent(u -> {
 					takeDownProfileImage(u);
 					u.changeBio(null);
 				});
@@ -289,6 +299,29 @@ public class ModerationService {
 	/** 탈퇴했거나 없는 사용자면 비어 있다. 신고는 그래도 닫는다. 사용자 행을 먼저 잠근다(탈퇴와 같은 순서). */
 	private Optional<User> lockedUser(long userId) {
 		return users.findByIdForUpdate(userId).filter(User::isActive);
+	}
+
+	/** 신고 처리자로 기록할 운영진 행을 공유 잠금한다. 그새 탈퇴했으면 인증이 필요하다. */
+	private void lockAdmin(long adminId) {
+		users.findAllByIdForShare(List.of(adminId)).stream().filter(User::isActive).findFirst()
+				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
+	}
+
+	/**
+	 * 운영진(공유)과 대상 사용자(배타) 행을 id 오름차순으로 잠근다. 자기 자신이 대상이면 배타 잠금 한 번으로 외래키 검사도 덮는다
+	 * (공유 잠금 뒤 배타로 올리면 다른 공유 잠금과 교착할 수 있다).
+	 */
+	private Optional<User> lockAdminAndUser(long adminId, long userId) {
+		if (adminId == userId) {
+			return lockedUser(userId);
+		}
+		if (adminId < userId) {
+			lockAdmin(adminId);
+			return lockedUser(userId);
+		}
+		Optional<User> locked = lockedUser(userId);
+		lockAdmin(adminId);
+		return locked;
 	}
 
 	/**

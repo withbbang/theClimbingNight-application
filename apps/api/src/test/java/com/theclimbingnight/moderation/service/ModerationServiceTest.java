@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,6 +59,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +67,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
@@ -102,6 +105,10 @@ class ModerationServiceTest {
 				new PostResponseMapper(urls), urls, avatars, profileImages, clock,
 				mock(DmMessageRepository.class), mock(DmReportContext.class), mock(com.theclimbingnight.dm.service.DmImageCleanup.class),
 				mock(org.springframework.context.ApplicationEventPublisher.class));
+		lenient().when(users.findAllByIdForShare(anyCollection())).thenAnswer(inv -> {
+			Collection<Long> ids = inv.getArgument(0);
+			return ids.stream().map(id -> user(id, "u" + id)).toList();
+		});
 	}
 
 	private Post givenPost(PostStatus status) {
@@ -821,5 +828,100 @@ class ModerationServiceTest {
 	private static void assertValidationFailed(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
 		assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COMMON_VALIDATION_FAILED));
+	}
+
+	@Test
+	void 글_조치는_운영진_행을_먼저_공유_잠금한_뒤_게시물을_잠근다() {
+		// given
+		givenPost(PostStatus.VISIBLE);
+		givenMedia();
+		givenOpenReport(ReportTargetType.POST, POST_ID);
+
+		// when
+		service.act(ADMIN, ReportTargetType.POST, POST_ID, Action.HIDE);
+
+		// then
+		InOrder order = inOrder(users, posts, reports);
+		order.verify(users).findAllByIdForShare(List.of(ADMIN));
+		order.verify(posts).findByIdForUpdate(POST_ID);
+		order.verify(reports).findAllByTargetTypeAndTargetIdAndStatus(ReportTargetType.POST, POST_ID, ReportStatus.OPEN);
+	}
+
+	@Test
+	void 댓글_조치는_운영진_행을_먼저_공유_잠금한_뒤_게시물과_댓글을_잠근다() {
+		// given
+		givenPost(PostStatus.VISIBLE);
+		givenComment(CommentStatus.VISIBLE);
+		givenOpenReport(ReportTargetType.COMMENT, COMMENT_ID);
+
+		// when
+		service.act(ADMIN, ReportTargetType.COMMENT, COMMENT_ID, Action.HIDE);
+
+		// then
+		InOrder order = inOrder(users, posts, comments);
+		order.verify(users).findAllByIdForShare(List.of(ADMIN));
+		order.verify(posts).findByIdForUpdate(POST_ID);
+		order.verify(comments).findByIdForUpdate(COMMENT_ID);
+	}
+
+	@Test
+	void 그새_탈퇴한_운영진은_AUTH_REQUIRED고_게시물을_잠그지_않는다() {
+		// given
+		User withdrawn = user(ADMIN, "운영진");
+		withdrawn.withdraw(NOW);
+		given(users.findAllByIdForShare(List.of(ADMIN))).willReturn(List.of(withdrawn));
+
+		// when / then
+		assertThatThrownBy(() -> service.act(ADMIN, ReportTargetType.POST, POST_ID, Action.HIDE))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_REQUIRED));
+		verify(posts, never()).findByIdForUpdate(anyLong());
+	}
+
+	@Test
+	void 프로필_조치는_id가_작은_운영진을_먼저_공유_잠금하고_대상을_잠근다() {
+		// given
+		given(users.findByIdForUpdate(9L)).willReturn(Optional.of(user(9L, "대상")));
+		givenOpenReport(ReportTargetType.USER, 9L);
+
+		// when
+		service.act(ADMIN, ReportTargetType.USER, 9L, Action.CLEAR_BIO);
+
+		// then
+		InOrder order = inOrder(users, reports);
+		order.verify(users).findAllByIdForShare(List.of(ADMIN));
+		order.verify(users).findByIdForUpdate(9L);
+		order.verify(reports).findAllByTargetTypeAndTargetIdAndStatus(ReportTargetType.USER, 9L, ReportStatus.OPEN);
+	}
+
+	@Test
+	void 프로필_조치는_id가_작은_대상을_먼저_잠그고_운영진을_공유_잠금한다() {
+		// given
+		long admin = 20L;
+		given(users.findByIdForUpdate(9L)).willReturn(Optional.of(user(9L, "대상")));
+		givenOpenReport(ReportTargetType.USER, 9L);
+
+		// when
+		service.act(admin, ReportTargetType.USER, 9L, Action.CLEAR_BIO);
+
+		// then
+		InOrder order = inOrder(users, reports);
+		order.verify(users).findByIdForUpdate(9L);
+		order.verify(users).findAllByIdForShare(List.of(admin));
+		order.verify(reports).findAllByTargetTypeAndTargetIdAndStatus(ReportTargetType.USER, 9L, ReportStatus.OPEN);
+	}
+
+	@Test
+	void 자기_자신이_대상인_프로필_조치는_행을_한_번만_배타_잠금한다() {
+		// given
+		given(users.findByIdForUpdate(ADMIN)).willReturn(Optional.of(user(ADMIN, "운영진")));
+		givenOpenReport(ReportTargetType.USER, ADMIN);
+
+		// when
+		service.act(ADMIN, ReportTargetType.USER, ADMIN, Action.CLEAR_BIO);
+
+		// then
+		verify(users).findByIdForUpdate(ADMIN);
+		verify(users, never()).findAllByIdForShare(anyCollection());
 	}
 }

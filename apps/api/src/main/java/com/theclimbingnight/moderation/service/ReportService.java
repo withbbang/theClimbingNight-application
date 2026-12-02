@@ -29,6 +29,7 @@ import com.theclimbingnight.moderation.repository.UserBlockRepository;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -38,6 +39,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 신고 접수와 자동 숨김. 대상 행(게시물·사용자)을 잠근 트랜잭션 안에서 열린 신고 수를 세므로, 동시에 신고가 몰려도
  * 첫 신고 알림은 한 번만 나가고 자동 숨김도 한 번만 일어난다.
+ * <p>reports.reporter_id 외래키 검사가 신고자 users 행에 공유 잠금을 걸므로, 글·댓글 신고는 탈퇴(사용자 → 게시물)와 같은
+ * 순서로 신고자 행을 먼저 공유 잠금한다. 사용자 신고는 두 users 행을 id 오름차순으로 잠근다. DM 메시지 신고는 탈퇴가
+ * 메시지 행을 잠그지 않아 순환이 없으므로 메시지 행만 잠근다.
  */
 @Service
 @Transactional(readOnly = true)
@@ -90,6 +94,7 @@ public class ReportService {
 	}
 
 	private void submitPost(long reporterId, ReportCreateRequest request) {
+		lockReporter(reporterId);
 		Post post = posts.findByIdForUpdate(request.targetId())
 				.filter(p -> p.getDeletedAt() == null && REPORTABLE.contains(p.getStatus()))
 				.orElseThrow(ReportService::notFound);
@@ -111,6 +116,7 @@ public class ReportService {
 	 * 댓글 엔티티는 게시물을 잠근 뒤 처음 읽는다(그 전에 올리면 잠금 뒤 상태 재확인이 낡은 값을 본다).
 	 */
 	private void submitComment(long reporterId, ReportCreateRequest request) {
+		lockReporter(reporterId);
 		long postId = comments.findLivePostIdById(request.targetId()).orElseThrow(ReportService::notFound);
 		Post post = posts.findByIdForUpdate(postId)
 				.filter(p -> p.getDeletedAt() == null && REPORTABLE.contains(p.getStatus()))
@@ -138,8 +144,25 @@ public class ReportService {
 		if (request.targetId() == reporterId) {
 			throw new BusinessException(ErrorCode.REPORT_SELF);
 		}
-		users.findByIdForUpdate(request.targetId()).filter(User::isActive).orElseThrow(ReportService::notFound);
+		// 대상은 배타, 신고자는 공유 잠금이다. 서로를 동시에 신고해도 교착하지 않게 id 오름차순으로 잠근다.
+		if (reporterId < request.targetId()) {
+			lockReporter(reporterId);
+			lockTargetUser(request.targetId());
+		} else {
+			lockTargetUser(request.targetId());
+			lockReporter(reporterId);
+		}
 		save(reporterId, request);
+	}
+
+	private void lockTargetUser(long userId) {
+		users.findByIdForUpdate(userId).filter(User::isActive).orElseThrow(ReportService::notFound);
+	}
+
+	/** 신고 행이 참조할 신고자 users 행을 공유 잠금한다. 그새 탈퇴했으면 인증이 필요하다. */
+	private void lockReporter(long reporterId) {
+		users.findAllByIdForShare(List.of(reporterId)).stream().filter(User::isActive).findFirst()
+				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
 	}
 
 	/**
