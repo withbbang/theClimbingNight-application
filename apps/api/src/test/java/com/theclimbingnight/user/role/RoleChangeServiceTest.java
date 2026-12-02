@@ -75,6 +75,17 @@ class RoleChangeServiceTest {
 	}
 
 	@Test
+	void USER를_동호회원으로_바로_올릴_수_없다() {
+		// given
+		locked(2L, user(1L, Role.ADMIN), user(3L, Role.ADMIN), user(2L, Role.USER));
+
+		// when, then
+		assertError(() -> service.change(1L, 2L, Role.MEMBER), ErrorCode.USER_ROLE_NOT_MEMBER);
+		verify(logs, never()).save(any());
+		verify(webSessions, never()).logoutAll(anyLong());
+	}
+
+	@Test
 	void USER_역할로는_바꿀_수_없다() {
 		// when, then
 		assertError(() -> service.change(1L, 2L, Role.USER), ErrorCode.COMMON_VALIDATION_FAILED);

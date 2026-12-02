@@ -70,6 +70,10 @@ public class RoleChangeService {
 				throw new BusinessException(ErrorCode.USER_ROLE_NOT_MEMBER);
 			}
 		} else {
+			// MEMBER로는 ADMIN만 내린다. USER→MEMBER는 명부 연결이 필요해 가입 승인 흐름으로만 한다.
+			if (from != Role.ADMIN) {
+				throw new BusinessException(ErrorCode.USER_ROLE_NOT_MEMBER);
+			}
 			if (activeAdmins.stream().noneMatch(u -> u.getId() != targetId)) {
 				throw new BusinessException(ErrorCode.USER_ROLE_LAST_ADMIN);
 			}
