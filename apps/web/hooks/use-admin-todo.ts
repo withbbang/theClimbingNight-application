@@ -1,0 +1,43 @@
+import { useQuery } from '@tanstack/react-query';
+
+import { adminFetch } from '@/lib/api';
+import { addDays, todayKst } from '@/lib/kst';
+import type { PageResponse } from '@/types/api/common';
+import type { MeetupSummaryResponse } from '@/types/api/meetup';
+
+const count = (path: string) => async () =>
+  (await adminFetch<PageResponse<unknown>>(path)).totalElements;
+
+const endedAt = (meetup: MeetupSummaryResponse) =>
+  new Date(meetup.endsAt ?? meetup.startsAt).getTime();
+
+/** 처리할 일 첫 화면. 건수 셋과 최근 끝난 벙을 따로 받아, 하나가 실패해도 나머지는 보인다. */
+export function useAdminTodo() {
+  const today = todayKst();
+  const from = addDays(today, -7);
+  return {
+    pending: useQuery({
+      queryKey: ['admin', 'todo', 'pending'],
+      queryFn: count('/membership-requests?status=PENDING&page=0&size=1'),
+    }),
+    openInquiries: useQuery({
+      queryKey: ['admin', 'todo', 'inquiries'],
+      queryFn: count('/inquiries?status=OPEN&page=0&size=1'),
+    }),
+    reportTargets: useQuery({
+      queryKey: ['admin', 'todo', 'reports'],
+      queryFn: count('/report-targets?page=0&size=1'),
+    }),
+    recentMeetups: useQuery({
+      queryKey: ['admin', 'todo', 'meetups', from, today],
+      queryFn: () => adminFetch<MeetupSummaryResponse[]>(`/meetups?from=${from}&to=${today}`),
+      // 끝난 시각 비교는 받은 뒤 한다. 이미 끝난 것만, 늦게 끝난 순.
+      select: (meetups) => {
+        const now = Date.now();
+        return meetups
+          .filter((meetup) => meetup.status !== 'CANCELED' && endedAt(meetup) < now)
+          .sort((a, b) => endedAt(b) - endedAt(a));
+      },
+    }),
+  };
+}
