@@ -308,6 +308,7 @@ function Info({ room, myId }: { room: DmRoomResponse; myId: number }) {
       </View>
       {group ? <Invite room={room} activeCount={active.length} /> : null}
       <ConfirmAction
+        tone="danger"
         label="나가기"
         confirmLabel="나가기"
         message={message}

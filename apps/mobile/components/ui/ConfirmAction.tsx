@@ -21,6 +21,15 @@ interface ConfirmPanelProps {
   error?: string | null;
   /** 함께 보이는 입력. */
   children?: ReactNode;
+  /** 'danger'면 확인 버튼을 위험 색으로 칠한다. */
+  tone?: 'default' | 'danger';
+}
+
+/** 위험 동작 버튼의 색. 확인 버튼은 면, 펼치기 버튼은 테두리와 글자. */
+function dangerColors(danger: string, onDanger: string, solid: boolean) {
+  return solid
+    ? { background: danger, text: onDanger, border: danger }
+    : { background: 'transparent', text: danger, border: danger };
 }
 
 const named = (target: string | undefined, text: string) => (target ? `${target} ${text}` : text);
@@ -36,6 +45,7 @@ export function ConfirmPanel({
   disabled = false,
   error,
   children,
+  tone = 'default',
 }: ConfirmPanelProps) {
   const { colors, motion, radius, space } = useTheme();
   const reduced = useReducedMotion();
@@ -76,6 +86,7 @@ export function ConfirmPanel({
         accessibilityLabel={named(target, confirmLabel)}
         loading={loading}
         disabled={disabled}
+        colors={tone === 'danger' ? dangerColors(colors.danger, colors.onAccent, true) : undefined}
         onPress={() => void confirm()}
       />
       <Button
@@ -106,6 +117,7 @@ export function ConfirmAction({
   variant = 'secondary',
   ...panel
 }: ConfirmActionProps) {
+  const { colors } = useTheme();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const left = useLeft();
@@ -125,6 +137,9 @@ export function ConfirmAction({
         label={label}
         accessibilityLabel={named(panel.target, label)}
         variant={variant}
+        colors={
+          panel.tone === 'danger' ? dangerColors(colors.danger, colors.onAccent, false) : undefined
+        }
         disabled={locked}
         onPress={() => setOpen(true)}
       />

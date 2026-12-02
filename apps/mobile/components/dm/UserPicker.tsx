@@ -175,6 +175,11 @@ export function UserPicker({ selected, onChange, excludeIds = [], max }: UserPic
         autoCorrect={false}
         returnKeyType="search"
       />
+      {full ? (
+        <AppText tone="muted" accessibilityLiveRegion="polite">
+          {max === 0 ? '방이 가득 찼어요' : `최대 ${max}명까지 고를 수 있어요`}
+        </AppText>
+      ) : null}
       {selected.length > 0 ? (
         <View style={[styles.chips, { gap: space(2) }]}>
           {selected.map((user) => (

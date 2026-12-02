@@ -179,3 +179,20 @@ it('does not treat /dm/new as a room id', async () => {
 
   expect(screen.getByLabelText('닉네임으로 찾기')).toBeOnTheScreen();
 });
+
+it('clears the error banner when the selection changes', async () => {
+  await startAs('USER');
+  mockServer({
+    [SEARCH]: ok([user(2, '클라이밍왕')]),
+    'POST /dm/rooms/direct': fail(403, 'DM_CANNOT_SEND', '이 사용자에게는 메시지를 보낼 수 없어요.'),
+  });
+  await renderApp('/dm/new');
+  await search('클라');
+  await press('클라이밍왕');
+  await press('대화 시작');
+  expect(screen.getByText('이 사용자에게는 메시지를 보낼 수 없어요.')).toBeOnTheScreen();
+
+  await press('클라이밍왕 빼기');
+
+  expect(screen.queryByText('이 사용자에게는 메시지를 보낼 수 없어요.')).toBeNull();
+});

@@ -61,3 +61,27 @@ it('names the target for screen readers', async () => {
   await press('별이 내보내기');
   expect(screen.getByRole('button', { name: '별이 내보낼게요' })).toBeOnTheScreen();
 });
+
+it('keeps the default look without a tone', async () => {
+  await show(async () => true);
+  expect(screen.getByRole('button', { name: '내보내기' })).not.toHaveStyle({
+    borderColor: '#B3261E',
+  });
+});
+
+it('paints the buttons with the danger color when the tone is danger', async () => {
+  await render(
+    <ConfirmAction
+      tone="danger"
+      label="나가기"
+      confirmLabel="나갈게요"
+      message="되돌릴 수 없어요."
+      onConfirm={async () => true}
+    />,
+  );
+  expect(screen.getByRole('button', { name: '나가기' })).toHaveStyle({ borderColor: '#B3261E' });
+  await press('나가기');
+  expect(screen.getByRole('button', { name: '나갈게요' })).toHaveStyle({
+    backgroundColor: '#B3261E',
+  });
+});

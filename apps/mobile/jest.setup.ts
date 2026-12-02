@@ -97,3 +97,6 @@ beforeEach(() => {
 afterEach(() => {
   mockDmSockets.forEach((socket) => socket.stop());
 });
+
+// RN의 Jest mock은 AppState.currentState를 함수로 둔다. 실제 앱처럼 앞에 떠 있는 상태를 기본값으로 둔다.
+require('react-native').AppState.currentState = 'active';

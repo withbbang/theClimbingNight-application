@@ -2,7 +2,11 @@ import { Keyboard, Platform, type KeyboardEvent } from 'react-native';
 
 import { renderHook } from '@testing-library/react-native';
 
-import { KEYBOARD_SETTLE_MARGIN_MS, useAfterKeyboardShow } from '@/hooks/use-after-keyboard-show';
+import {
+  ANDROID_SETTLE_MS,
+  KEYBOARD_SETTLE_MARGIN_MS,
+  useAfterKeyboardShow,
+} from '@/hooks/use-after-keyboard-show';
 
 let listeners: Map<string, (event: KeyboardEvent) => void>;
 let remove: jest.Mock;
@@ -41,7 +45,7 @@ it('runs on iOS only after the keyboard animation and the layout catch-up', asyn
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it('runs right away on Android after the keyboard is shown', async () => {
+it('runs on Android only after the layout has had a moment to shrink', async () => {
   // given
   jest.replaceProperty(Platform, 'OS', 'android');
   const run = jest.fn();
@@ -49,10 +53,12 @@ it('runs right away on Android after the keyboard is shown', async () => {
 
   // when
   show('keyboardDidShow', 0);
-  jest.advanceTimersByTime(0);
+  jest.advanceTimersByTime(ANDROID_SETTLE_MS - 1);
 
   // then
   expect(listeners.has('keyboardWillShow')).toBe(false);
+  expect(run).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
   expect(run).toHaveBeenCalledTimes(1);
 });
 
@@ -92,5 +98,23 @@ it('cancels the pending run on unmount', async () => {
 
   // then
   expect(remove).toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('cancels the earlier pending run when the condition no longer holds', async () => {
+  // given
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  let near = true;
+  const run = jest.fn();
+  await renderHook(() => useAfterKeyboardShow(() => near, run));
+  show('keyboardWillShow', 250);
+
+  // when: 기다리는 사이 다시 이벤트가 왔는데 조건이 아니면
+  near = false;
+  jest.advanceTimersByTime(100);
+  show('keyboardWillShow', 250);
+  jest.advanceTimersByTime(1000);
+
+  // then
   expect(run).not.toHaveBeenCalled();
 });

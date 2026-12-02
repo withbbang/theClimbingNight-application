@@ -32,6 +32,14 @@ function NewConversation() {
   const isGroup = selected.length >= 2;
   const pending = direct.isPending || group.isPending;
   const error = direct.error ?? group.error;
+  const { reset: resetDirect } = direct;
+  const { reset: resetGroup } = group;
+
+  // 선택이나 방 이름을 바꾸면 앞선 실패 안내는 더는 맞지 않는다.
+  function clearErrors() {
+    resetDirect();
+    resetGroup();
+  }
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
@@ -81,7 +89,13 @@ function NewConversation() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: space(4), paddingBottom: space(4) }}
         >
-          <UserPicker selected={selected} onChange={setSelected} />
+          <UserPicker
+            selected={selected}
+            onChange={(next) => {
+              clearErrors();
+              setSelected(next);
+            }}
+          />
           {isGroup ? (
             <Animated.View
               entering={
@@ -96,7 +110,10 @@ function NewConversation() {
               <TextField
                 label="방 이름 (선택)"
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(text) => {
+                  clearErrors();
+                  setTitle(text);
+                }}
                 maxLength={TITLE_MAX}
                 placeholder="비워 두면 멤버 이름으로 보여요"
                 onFocus={() => {
