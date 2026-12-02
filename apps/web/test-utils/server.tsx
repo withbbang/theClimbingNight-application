@@ -15,20 +15,43 @@ export const fail = (status: number, code: string, message: string): Reply => ({
   body: { success: false, error: { code, message } },
 });
 
-/** 경로별 응답을 정한다. 없는 경로는 네트워크 오류다. */
+export interface Call {
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+/**
+ * 경로별 응답을 정한다. 키가 'POST /web-sessions'처럼 메서드로 시작하면 그 메서드만, 경로만이면 GET이다.
+ * 없는 경로는 네트워크 오류다.
+ */
 export function mockServer(routes: Record<string, Reply | (() => Reply)>) {
-  const calls: string[] = [];
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+  const calls: Call[] = [];
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace('/api/v1', '');
-    calls.push(path);
-    const route = routes[path];
+    const method = init?.method ?? 'GET';
+    const rawBody = init?.body;
+    calls.push({
+      method,
+      path,
+      headers: (init?.headers ?? {}) as Record<string, string>,
+      body: typeof rawBody === 'string' ? JSON.parse(rawBody) : rawBody,
+    });
+    const route =
+      method === 'GET' ? (routes[`GET ${path}`] ?? routes[path]) : routes[`${method} ${path}`];
     if (!route) {
       throw new TypeError('Failed to fetch');
     }
     const reply = typeof route === 'function' ? route() : route;
     return new Response(reply.body ? JSON.stringify(reply.body) : null, { status: reply.status });
   });
-  return { calls };
+  return {
+    calls,
+    get paths() {
+      return calls.map((c) => c.path);
+    },
+  };
 }
 
 export function renderWithQuery(ui: ReactElement) {

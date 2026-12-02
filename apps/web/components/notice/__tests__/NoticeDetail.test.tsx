@@ -56,11 +56,11 @@ it('offers a retry on a server error', async () => {
 it.each(['abc', '0', '-1', '1.5', '9007199254740993'])(
   'does not call the API for the bad id %s',
   (raw) => {
-    const { calls } = mockServer({});
+    const server = mockServer({});
     renderWithQuery(<NoticeDetail id={parseId(raw)} />);
 
     expect(screen.getByText('없는 공지예요')).toBeInTheDocument();
-    expect(calls).toEqual([]);
+    expect(server.paths).toEqual([]);
   },
 );
 

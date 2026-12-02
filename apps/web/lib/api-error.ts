@@ -30,3 +30,11 @@ export function badResponseError(status: number) {
 export function isNotFound(error: unknown) {
   return error instanceof ApiError && error.code === 'COMMON_NOT_FOUND';
 }
+
+export function isAuthRequired(error: unknown) {
+  return error instanceof ApiError && error.status === 401 && error.code === 'AUTH_REQUIRED';
+}
+
+export function isForbidden(error: unknown) {
+  return error instanceof ApiError && error.status === 403 && error.code === 'AUTH_FORBIDDEN';
+}
