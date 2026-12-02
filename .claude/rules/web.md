@@ -12,7 +12,7 @@ paths:
 - 상태: 서버 상태는 React Query. 전역 UI 상태가 정말 필요할 때만 Redux Toolkit 도입, 그 전엔 로컬 state.
 - 웹뷰 화면은 모바일 화면 폭 기준으로 만들고(관리자 화면 `app/admin/`은 PC 폭 기준, 768px 미만은 안내만), 다른 사이트 링크는 `ExternalLink`로 연다 (앱이 시스템 브라우저로 넘김). 앱과 주고받는 메시지가 생기면 `apps/mobile/types/bridge.ts`와 같은 타입을 쓴다.
 - 소개·굿즈·약관 문안은 `content/`에 둔다. 정해지지 않은 값은 `[확인 필요: 무엇]`으로 적고 지어내지 않는다 (남아 있으면 배포하지 않음. `docs/content-todo.md`에도 적음). 개인정보처리방침은 `apps/api`가 실제로 저장·삭제하는 것과 맞춘다.
-- 색은 `app/globals.css`의 변수만 쓴다. 값은 `apps/mobile/lib/theme.ts`와 같게 유지한다. 코드에 색 hex를 쓰지 않는다. 애니메이션은 `transform`·`opacity`만, `prefers-reduced-motion`을 지킨다. 공개 페이지는 CSS, 관리자 화면은 `motion`(`motion/react`) 허용(루트 `MotionConfig reducedMotion="user"`).
+- 색은 `app/globals.css`의 변수만 쓴다. 값은 `apps/mobile/lib/theme.ts`와 같게 유지한다. 코드에 색 hex를 쓰지 않는다. 애니메이션은 `transform`·`opacity`만, `prefers-reduced-motion`을 지킨다. 공개 페이지는 CSS, 관리자 화면은 `motion`(`motion/react`) 허용. `MotionConfig reducedMotion="user"`와 `ToastProvider`는 `app/admin/layout.tsx`에 있고, 공개 페이지는 `motion`·토스트를 불러오지 않는다.
 - 운영진이 쓴 마크다운은 `components/notice/Markdown.tsx`로만 그린다 (`rehype-raw` 금지).
 - 관리자 페이지는 `app/admin/` 아래. 권한 검사는 API가 하고, 웹은 `AUTH_FORBIDDEN`을 받으면 막는 화면만 보여준다.
 - 디렉토리: `app/`(라우트) · `components/ui/`(범용) · `components/<feature>/`(도메인) · `hooks/` · `lib/` · `types/api/`.
@@ -26,6 +26,7 @@ paths:
 - 로그인 `next` 쿼리 값은 `lib/safe-next.ts`의 `safeNext`로만 쓴다.
 - 관리자 쓰기는 `hooks/use-admin-mutation.ts`로 하고, 되돌리기 어려운 동작은 `ConfirmDialog`를 거친다. 표는 `components/ui/DataTable`, 고르기 작업은 `BulkBar`.
 - 사유를 받는 확인(거절·기록 취소 등)은 `components/admin/ReasonDialog`로 한다.
+- 쓰기 뒤 목록을 다시 받은 다음 끝내야 하면 `useAdminMutation`의 `awaitInvalidate`, 오류 블록은 `SectionError`, 고르기 묶음은 `Segmented`, 검색 지연은 `useDebouncedValue`를 쓰고 새로 만들지 않는다.
 - 여러 명 쓰기는 `lib/run-each.ts`의 `runEach`로 차례로 보낸다. 실패해도 계속하고 결과는 이름별로 알린다. 단, 첫 401에서 멈추고 남은 항목은 실패로 넘겨 한 번만 알린다.
 - 검색어·기간·등급·정렬 등 표를 바꾸는 조건이 바뀌면 페이지를 0으로, 고른 줄을 비운다.
 - 줄이 사라지는 쓰기는 다시 받은 뒤 닫고, 확인 상자에 `returnFocus`로 표 제목(h1)을 넘겨 초점이 `body`로 빠지지 않게 한다.

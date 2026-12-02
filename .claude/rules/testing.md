@@ -19,6 +19,7 @@ paths:
 - 앱 화면 테스트에서 쿼리 상태 변화는 `flush()` 뒤에야 화면에 반영된다. `AppState.addEventListener`는 이미 mock이니 `mockRestore`하지 않는다.
 - 앱 Jest는 `jest.setup.ts`에서 `@/lib/dm-socket`을 전역 mock한다(가짜 소켓, 기본 'connecting'). 연결이 열린 상태가 필요하면 `FakeWebSocket.last().open()`을 부르고, 그 직후 목록·배지·방 정보를 한 번 더 받는 것을 감안한다. 열지 않으면 DM 대체 조회(방 10초, 목록·배지·방 정보 30초)가 돈다.
 - web: Vitest + Testing Library. `data-testid`는 최후 수단.
+- web: 고정 대기나 `isFetching()` 유휴 대기 대신 끝 상태의 긍정 신호(보이는 요소, 요청 수)를 기다린 뒤 부정 단언을 한다. 막는 처리를 검사하는 테스트는 그 처리를 잠시 지워 실패하는지 확인한다.
 - api: JUnit 5 + AssertJ. `assertThat(...)` 체인 사용, `assertEquals` 금지.
 - 테스트 하나에 검증 주제 하나. given / when / then 주석으로 구획.
 - 실패하는 테스트를 `skip` / `@Disabled` 로 덮지 않는다. 고치거나 이유를 적고 사용자에게 알린다.
