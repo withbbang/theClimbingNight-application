@@ -1,4 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
+import { AddressBookIcon } from '@phosphor-icons/react/dist/csr/AddressBook';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
 import { UserCheckIcon } from '@phosphor-icons/react/dist/csr/UserCheck';
@@ -26,6 +27,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { href: '/admin/members', label: '회원', icon: UsersThreeIcon },
       { href: '/admin/requests', label: '승인 대기', icon: UserCheckIcon, badge: 'requests' },
+      { href: '/admin/roster', label: '명부', icon: AddressBookIcon },
     ],
   },
   { group: '운영', items: [{ href: '/admin/admins', label: '운영진', icon: ShieldStarIcon }] },

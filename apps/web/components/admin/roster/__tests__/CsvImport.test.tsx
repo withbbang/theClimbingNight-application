@@ -1,0 +1,122 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { CsvImport } from '@/components/admin/roster/CsvImport';
+import { fail, mockServer, ok } from '@/test-utils/server';
+
+import { renderAdmin } from './fixtures';
+
+const csv = (name = 'roster.csv', size = 10) =>
+  new File([new Uint8Array(size)], name, { type: 'text/csv' });
+
+const input = () => screen.getByLabelText('명부 CSV 파일');
+
+async function pickAndUpload(file: File) {
+  const user = userEvent.setup({ applyAccept: false });
+  await user.upload(input(), file);
+  await user.click(screen.getByRole('button', { name: '올리기' }));
+}
+
+it('uploads the file as multipart and shows the result', async () => {
+  // given
+  const server = mockServer({
+    'POST /roster-members/import': ok({
+      addedCount: 12,
+      skipped: [{ line: 3, somoimNickname: '중복이', reason: '이미 있는 닉네임' }],
+      errors: [{ line: 7, reason: '닉네임이 비어 있음' }],
+    }),
+  });
+  renderAdmin(<CsvImport />);
+  const file = csv();
+
+  // when
+  await pickAndUpload(file);
+
+  // then
+  expect(await screen.findByText(/명을 추가했어요/)).toHaveTextContent('12명을 추가했어요');
+  const sent = server.calls[0].body as FormData;
+  expect(sent).toBeInstanceOf(FormData);
+  expect(sent.get('file')).toBe(file);
+  expect(server.calls[0].headers['Content-Type']).toBeUndefined();
+  expect(screen.getByText('중복이')).toBeInTheDocument();
+  expect(screen.getByText('이미 있는 닉네임')).toBeInTheDocument();
+  expect(screen.getByText('닉네임이 비어 있음')).toBeInTheDocument();
+});
+
+it('says when there is nothing skipped or wrong', async () => {
+  // given
+  mockServer({ 'POST /roster-members/import': ok({ addedCount: 2, skipped: [], errors: [] }) });
+  renderAdmin(<CsvImport />);
+
+  // when
+  await pickAndUpload(csv());
+
+  // then
+  expect(await screen.findByText('건너뛴 줄이 없어요')).toBeInTheDocument();
+  expect(screen.getByText('오류가 없어요')).toBeInTheDocument();
+});
+
+it('blocks files over 1MB before sending', async () => {
+  // given
+  const server = mockServer({});
+  renderAdmin(<CsvImport />);
+
+  // when
+  const user = userEvent.setup({ applyAccept: false });
+  await user.upload(input(), csv('big.csv', 1024 * 1024 + 1));
+
+  // then
+  expect(screen.getByText('1MB 이하 파일만 올릴 수 있어요.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '올리기' })).toBeDisabled();
+  expect(server.calls).toHaveLength(0);
+});
+
+it('accepts only .csv files', async () => {
+  // given
+  const server = mockServer({});
+  renderAdmin(<CsvImport />);
+
+  // when
+  const user = userEvent.setup({ applyAccept: false });
+  await user.upload(input(), csv('roster.xlsx'));
+
+  // then
+  expect(input()).toHaveAttribute('accept', '.csv,text/csv');
+  expect(screen.getByText('CSV 파일을 골라 주세요.')).toBeInTheDocument();
+  expect(server.calls).toHaveLength(0);
+});
+
+it('shows the API message for a bad CSV', async () => {
+  // given
+  mockServer({
+    'POST /roster-members/import': fail(
+      400,
+      'ROSTER_CSV_ENCODING',
+      'CSV 파일을 UTF-8로 저장해 다시 올려 주세요.',
+    ),
+  });
+  renderAdmin(<CsvImport />);
+
+  // when
+  await pickAndUpload(csv());
+
+  // then
+  expect(
+    await screen.findByText('CSV 파일을 UTF-8로 저장해 다시 올려 주세요.'),
+  ).toBeInTheDocument();
+});
+
+it('tells the user an import may have finished after a network failure', async () => {
+  // given: 등록되지 않은 경로는 네트워크 오류(CLIENT_NETWORK)다
+  mockServer({});
+  renderAdmin(<CsvImport />);
+
+  // when
+  await pickAndUpload(csv());
+
+  // then
+  expect(
+    await screen.findByText('올라갔는지 확인하지 못했어요. 명부를 검색해 본 뒤 다시 올려 주세요.'),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/이미 있는 닉네임은 건너뛰니/)).toBeInTheDocument();
+});
