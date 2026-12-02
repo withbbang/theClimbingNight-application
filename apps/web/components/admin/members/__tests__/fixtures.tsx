@@ -49,7 +49,7 @@ export function membersPath({
   return `/members?${params.toString()}`;
 }
 
-export function renderMembers() {
+export function renderMembers(initialRole?: 'MEMBER' | 'ADMIN' | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return {
     client,
@@ -57,7 +57,7 @@ export function renderMembers() {
       <QueryClientProvider client={client}>
         <ToastProvider>
           <MotionConfig skipAnimations>
-            <MemberTable />
+            <MemberTable initialRole={initialRole} />
           </MotionConfig>
         </ToastProvider>
       </QueryClientProvider>,

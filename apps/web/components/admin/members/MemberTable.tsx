@@ -33,7 +33,7 @@ const ROLES: { value: MemberListParams['role']; label: string }[] = [
   { value: 'ADMIN', label: '운영진' },
 ];
 
-const ROLE_LABEL: Record<MemberResponse['role'], string> = {
+export const ROLE_LABEL: Record<MemberResponse['role'], string> = {
   ADMIN: '운영진',
   MEMBER: '동호회원',
   USER: '일반회원',
@@ -180,12 +180,12 @@ function TableError({ error, onRetry }: { error: unknown; onRetry: () => void })
  * 회원 큰 표. 검색·등급·기간·정렬·페이지를 바꾸면 첫 페이지로 가고 고른 줄을 비운다
  * (보이지 않는 줄을 바꾸는 일이 없게).
  */
-export function MemberTable() {
+export function MemberTable({ initialRole = null }: { initialRole?: MemberListParams['role'] }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState('');
   const [params, setParams] = useState<MemberListParams>({
     q: '',
-    role: null,
+    role: initialRole,
     period: 'QUARTER',
     sort: DEFAULT_SORT,
     page: 0,

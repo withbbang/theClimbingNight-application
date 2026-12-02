@@ -16,6 +16,48 @@ export function useAdminMembers(params: MemberListParams) {
   });
 }
 
+export const ADMIN_ROLE_CHANGES_KEY = ['admin', 'role-changes'] as const;
+
+/** 운영진 전부. 키가 회원 표 아래라 회원 화면의 승급·강등이 끝나면 함께 다시 받는다. */
+export function useAdminList() {
+  return useQuery({
+    queryKey: [...ADMIN_MEMBERS_KEY, 'admins'],
+    queryFn: adminMemberApi.admins,
+  });
+}
+
+/** 등급 변경 기록 한 페이지(0부터). */
+export function useRoleChanges(page: number) {
+  return useQuery({
+    queryKey: [...ADMIN_ROLE_CHANGES_KEY, page],
+    queryFn: () => adminMemberApi.roleChanges(page),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * 운영진 한 명을 동호회원으로 내린다. 두 목록을 다 받은 뒤에 끝낸다:
+ * 확인 상자가 그 뒤에 닫혀야 사라진 줄 대신 제목으로 초점이 간다.
+ */
+export function useDemoteAdmin(onSuccess: () => void) {
+  const client = useQueryClient();
+  return useAdminMutation(
+    async (member: MemberResponse) => {
+      try {
+        await adminMemberApi.changeRole(member.userId, 'MEMBER');
+      } finally {
+        // 실패해도 다른 운영진이 먼저 바꿨을 수 있으니 다시 받는다.
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ADMIN_MEMBERS_KEY }),
+          client.invalidateQueries({ queryKey: ADMIN_ROLE_CHANGES_KEY }),
+        ]);
+      }
+    },
+    [],
+    { onSuccess },
+  );
+}
+
 export type MemberBulkKind = 'promote' | 'demote' | 'revoke';
 
 export interface MemberBulkVariables {

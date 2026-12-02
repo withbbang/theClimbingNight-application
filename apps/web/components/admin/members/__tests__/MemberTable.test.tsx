@@ -228,3 +228,16 @@ it('shows the next step when nobody matches', async () => {
     await screen.findByText('찾는 회원이 없어요 — 앱 닉네임이나 소모임 닉네임으로 찾을 수 있어요.'),
   ).toBeInTheDocument();
 });
+
+it('starts with the role given by the link', async () => {
+  // given
+  const server = mockServer({ [membersPath({ role: 'MEMBER' })]: pageOf([member(1)]) });
+
+  // when
+  renderMembers('MEMBER');
+
+  // then
+  expect(await screen.findByText('회원1')).toBeInTheDocument();
+  expect(server.paths).toEqual([membersPath({ role: 'MEMBER' })]);
+  expect(screen.getByRole('button', { name: '동호회원' })).toHaveAttribute('aria-pressed', 'true');
+});
