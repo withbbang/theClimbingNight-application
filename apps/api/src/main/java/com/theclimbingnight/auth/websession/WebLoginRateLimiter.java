@@ -9,10 +9,12 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Component;
 
 /** 한 IP가 60초에 10번까지 코드를 교환해 볼 수 있다. 맞든 틀리든 센다. 메모리에 두는 슬라이딩 윈도우. */
 @Component
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class WebLoginRateLimiter {
 
 	static final int LIMIT = 10;

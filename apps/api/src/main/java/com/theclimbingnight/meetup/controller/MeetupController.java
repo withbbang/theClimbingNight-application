@@ -52,6 +52,7 @@ public class MeetupController {
 		return ApiResponse.success(meetupQueryService.list(user.id(), from, to));
 	}
 
+	@AdminWebApi
 	@RequireRole(Role.MEMBER)
 	@GetMapping("/{id}")
 	public ApiResponse<MeetupDetailResponse> get(@CurrentUser AuthenticatedUser user, @PathVariable long id) {

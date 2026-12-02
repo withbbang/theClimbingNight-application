@@ -89,6 +89,11 @@ class WorkerContextTest {
 			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmEventListener.class)).isEmpty();
 			assertThat(context.getBeansOfType(com.theclimbingnight.dm.realtime.DmEventPublisher.class)).isEmpty();
 			assertThat(context.containsBean("dmEventExecutor")).isFalse();
+			// 관리자 웹 전용 빈도 서블릿 웹 앱에서만 뜬다
+			assertThat(context.getBeansOfType(com.theclimbingnight.auth.websession.WebSessionCookies.class)).isEmpty();
+			assertThat(context.getBeansOfType(com.theclimbingnight.auth.websession.AdminWebCsrfGuard.class)).isEmpty();
+			assertThat(context.getBeansOfType(com.theclimbingnight.auth.websession.WebLoginRateLimiter.class))
+					.isEmpty();
 			assertThat(context.getBeansOfType(
 					org.springframework.web.socket.config.annotation.WebSocketConfigurer.class)).isEmpty();
 			assertThat(context).isNotInstanceOf(WebServerApplicationContext.class)

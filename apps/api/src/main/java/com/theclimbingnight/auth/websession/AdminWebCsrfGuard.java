@@ -4,11 +4,13 @@ import com.theclimbingnight.common.BusinessException;
 import com.theclimbingnight.common.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Set;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
 /** 쿠키로 인증하는 쓰기 요청이 우리 관리자 웹 화면에서 온 것인지 확인한다. X-Forwarded-Host는 보지 않는다. */
 @Component
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AdminWebCsrfGuard {
 
 	public static final String HEADER = "X-Admin-Web";

@@ -9,10 +9,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.theclimbingnight.auth.service.JwtTokenService;
 import com.theclimbingnight.auth.websession.WebSessionRepository;
+import com.theclimbingnight.meetup.repository.MeetupRepository;
 import com.theclimbingnight.user.entity.Role;
 import com.theclimbingnight.user.entity.User;
 import com.theclimbingnight.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -50,10 +52,17 @@ class AdminWebSessionIntegrationTest {
 	@Autowired
 	JwtTokenService jwtTokenService;
 
+	@Autowired
+	MeetupRepository meetupRepository;
+
+	private final List<Long> createdMeetupIds = new ArrayList<>();
+
 	private final List<Long> createdUserIds = new ArrayList<>();
 
 	@AfterEach
 	void clean() {
+		meetupRepository.deleteAllById(createdMeetupIds);
+		createdMeetupIds.clear();
 		webSessionRepository.deleteAll(webSessionRepository.findAll().stream()
 				.filter(session -> createdUserIds.contains(session.getUserId())).toList());
 		userRepository.deleteAllById(createdUserIds);
@@ -119,6 +128,28 @@ class AdminWebSessionIntegrationTest {
 		// when, then
 		mockMvc.perform(get("/api/v1/meetups").param("from", "2026-11-25").param("to", "2026-12-02").cookie(cookie))
 				.andExpect(status().isOk());
+	}
+
+	@Test
+	void 운영진_웹_쿠키로_벙_상세를_본다() throws Exception {
+		// given: 명단 비공개 벙
+		User admin = saveUser("웹세션벙상세", Role.ADMIN);
+		Cookie cookie = login(admin);
+		OffsetDateTime startsAt = OffsetDateTime.now().plusDays(3);
+		String body = "{\"title\":\"웹세션벙\",\"placeName\":\"암장\",\"startsAt\":\"" + startsAt + "\","
+				+ "\"endsAt\":\"" + startsAt.plusHours(3) + "\",\"capacity\":10,\"participantsVisible\":false}";
+		String created = mockMvc.perform(fromAdminWeb(post("/api/v1/meetups")).cookie(cookie)
+				.contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		long meetupId = objectMapper.readTree(created).at("/data/id").asLong();
+		createdMeetupIds.add(meetupId);
+
+		// when, then: 운영진이므로 명단이 채워진다(빈 배열)
+		mockMvc.perform(get("/api/v1/meetups/" + meetupId).cookie(cookie))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.meetup.id").value(meetupId))
+				.andExpect(jsonPath("$.data.participants").isArray());
 	}
 
 	@Test

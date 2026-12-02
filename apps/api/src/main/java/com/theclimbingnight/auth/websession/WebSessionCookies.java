@@ -4,11 +4,13 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
 /** 관리자 웹 세션 쿠키를 만들고 읽는다. */
 @Component
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class WebSessionCookies {
 
 	public static final String NAME = "tcn_admin";

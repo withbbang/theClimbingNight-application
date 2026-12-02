@@ -194,7 +194,7 @@ A를 고른 이유: 소셜 키 없이 지금 바로 만들고 확인할 수 있�
 | `PUT /api/v1/meetups/{id}/attendances` | ADMIN | 7-2 |
 | `PATCH /api/v1/roster-members/{id}` | ADMIN | 7-3 |
 
-관리자 웹이 읽는 기존 API에 `@AdminWebApi`를 붙인 것: `GET /api/v1/meetups`(06에서 붙임). 07 회원 화면이 부르는 API는 모두 `@RequireRole(Role.ADMIN)`이라 쿠키가 통해 더 붙인 것이 없다.
+관리자 웹이 읽는 기존 API에 `@AdminWebApi`를 붙인 것: `GET /api/v1/meetups`(06에서 붙임), `GET /api/v1/meetups/{id}`(08). 07 회원 화면이 부르는 API는 모두 `@RequireRole(Role.ADMIN)`이라 쿠키가 통해 더 붙인 것이 없다.
 
 에러 코드(추가 8개, `api-conventions` 스킬 표에도 넣는다):
 
