@@ -100,10 +100,11 @@ curl -sS -o /dev/null -w '%{http_code}\n' --http1.1 \
 - 로그인: 운영 앱(운영진 계정) → 마이 → 운영진 메뉴 → 웹 로그인에서 코드를 받아 PC의 `/admin/login`에 넣는다. 코드는 60초짜리이고 운영 앱에 로그인할 수 있어야 받는다. 개발용 코드 발급은 운영에 없다.
 - 배포 뒤 확인:
   1. 코드 교환 응답의 `Set-Cookie: tcn_admin`에 `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`가 있다.
-  2. 다른 출처에서의 쓰기가 막힌다: `Origin: https://evil.example`로 보낸 쿠키 인증 POST·PUT·DELETE는 403 `AUTH_CSRF_REJECTED`.
-  3. 운영 DB에서 Flyway V17(`web_sessions`, `role_change_logs`)이 `validate`를 통과해 api가 기동했다.
-  4. `sudo docker stats --no-stream`에서 web이 256MB 안이다.
-  5. `POST /api/v1/dev/web-login-codes`가 404다(prod 프로필 확인).
+  2. 우리 화면에서의 쓰기는 통과한다: `Origin: https://<PUBLIC_HOST>`와 `X-Admin-Web: 1`을 붙여 보낸 쿠키 인증 쓰기 요청(예: 관리자 웹에서 명부 메모 저장, `PATCH /api/v1/roster-members/{id}`)이 200이다.
+  3. 다른 출처에서의 쓰기가 막힌다: `X-Admin-Web: 1`을 붙이고 Origin만 `https://evil.example`로 바꿔 보낸 쿠키 인증 POST·PUT·DELETE는 403 `AUTH_CSRF_REJECTED`.
+  4. 운영 DB에서 Flyway V17(`web_sessions`, `role_change_logs`)이 `validate`를 통과해 api가 기동했다.
+  5. `sudo docker stats --no-stream`에서 web이 256MB 안이다.
+  6. `POST /api/v1/dev/web-login-codes`가 404다(prod 프로필 확인).
 
 ## 2. Cloudflare Tunnel
 
