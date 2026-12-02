@@ -32,7 +32,7 @@ class RosterCommandServiceTest {
 		// given
 		RosterMember member = RosterMember.create("철수", "이전", RosterSource.IMPORT);
 		ReflectionTestUtils.setField(member, "id", 1L);
-		given(repository.findById(1L)).willReturn(Optional.of(member));
+		given(repository.findByIdForUpdate(1L)).willReturn(Optional.of(member));
 
 		// when
 		RosterMemberResponse response = service.updateNote(1L, "  신입 회원  ");
@@ -47,7 +47,7 @@ class RosterCommandServiceTest {
 		// given
 		RosterMember member = RosterMember.create("철수", "이전", RosterSource.IMPORT);
 		ReflectionTestUtils.setField(member, "id", 1L);
-		given(repository.findById(1L)).willReturn(Optional.of(member));
+		given(repository.findByIdForUpdate(1L)).willReturn(Optional.of(member));
 
 		// when
 		RosterMemberResponse response = service.updateNote(1L, "   ");
@@ -60,7 +60,7 @@ class RosterCommandServiceTest {
 	@Test
 	void 없는_명부는_404다() {
 		// given
-		given(repository.findById(9L)).willReturn(Optional.empty());
+		given(repository.findByIdForUpdate(9L)).willReturn(Optional.empty());
 
 		// when, then
 		assertThatThrownBy(() -> service.updateNote(9L, "a")).isInstanceOfSatisfying(BusinessException.class,

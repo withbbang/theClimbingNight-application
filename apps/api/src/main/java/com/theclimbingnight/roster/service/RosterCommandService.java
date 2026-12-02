@@ -18,10 +18,13 @@ public class RosterCommandService {
 		this.rosterMemberRepository = rosterMemberRepository;
 	}
 
-	/** 메모를 바꾼다. strip() 뒤 빈 값이면 null로 저장한다. 없는 명부는 COMMON_NOT_FOUND. */
+	/**
+	 * 메모를 바꾼다. strip() 뒤 빈 값이면 null로 저장한다. 없는 명부는 COMMON_NOT_FOUND. 행을 잠그고 읽어, 동시에 커밋된 승인
+	 * 연결(user_id)을 전체 열 UPDATE가 낡은 값으로 덮지 않게 한다.
+	 */
 	@Transactional
 	public RosterMemberResponse updateNote(long id, String note) {
-		RosterMember member = rosterMemberRepository.findById(id)
+		RosterMember member = rosterMemberRepository.findByIdForUpdate(id)
 				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 		String stripped = note == null ? null : note.strip();
 		member.changeNote(stripped == null || stripped.isEmpty() ? null : stripped);
