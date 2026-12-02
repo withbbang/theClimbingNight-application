@@ -24,3 +24,12 @@ export function useAdminMeetups(month: string) {
     placeholderData: keepPreviousData,
   });
 }
+
+/** 벙 한 건(수정·복제 화면). 쿠키로 읽는 운영진용 상세. */
+export function useAdminMeetup(id: number | null) {
+  return useQuery({
+    queryKey: meetupKeys.detail(id ?? 0),
+    queryFn: () => adminMeetupApi.get(id as number),
+    enabled: id !== null,
+  });
+}

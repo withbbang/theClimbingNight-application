@@ -10,3 +10,14 @@ export function errorMessage(error: unknown): string {
     ? error.message
     : '문제가 생겼습니다. 잠시 후 다시 시도해 주세요.';
 }
+
+/** 만드는 요청이 응답 없이 끝났을 수 있다. 다시 보내면 둘이 되므로 목록을 먼저 확인하게 한다. */
+export function createErrorMessage(error: unknown): string {
+  if (
+    error instanceof ApiError &&
+    (error.code === 'CLIENT_TIMEOUT' || error.code === 'CLIENT_NETWORK')
+  ) {
+    return '이미 올라갔을 수 있어요. 목록을 새로고침해 확인한 뒤 다시 해 주세요.';
+  }
+  return errorMessage(error);
+}
