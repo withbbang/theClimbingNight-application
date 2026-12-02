@@ -155,13 +155,42 @@ it('does not turn the filter off when the long press fires during a pinch', asyn
   expect(screen.queryByText('필터 전')).toBeNull();
 });
 
-it('starts dragging before the finger leaves the long press range', async () => {
+it('starts dragging after a small move so ordinary drags begin before the hold time', async () => {
   // given / when
   await show();
 
-  // then: 끌기가 꾹 누르기 허용 거리(기본 10pt)보다 먼저 시작돼야 천천히 끌 때 꾹 누르기가 켜지지 않는다.
+  // then: 끌기가 작은 움직임에 바로 시작돼야, 꾹 누르기 시간이 찰 때 moving이 서 있어 비교 보기가 켜지지 않는다.
   const config = (id: string) =>
-    (getByGestureTestId(id) as unknown as { config: { minDist?: number; maxDist?: number } }).config;
-  const holdRange = config('crop-hold').maxDist ?? 10;
-  expect(config('crop-pan').minDist).toBeLessThan(holdRange);
+    (getByGestureTestId(id) as unknown as { config: { minDist?: number } }).config;
+  expect(config('crop-pan').minDist).toBeLessThanOrEqual(4);
+});
+
+it('keeps the unfiltered view until release when a still hold turns into a slow drag', async () => {
+  // given: 손가락을 거의 멈춘 채 꾹 누르기 시간이 먼저 찼다
+  await show();
+  const pan = createGestureController('crop-pan');
+  const hold = createGestureController('crop-hold');
+  await act(async () => {
+    pan.begin();
+    hold.begin();
+    hold.activate();
+  });
+  expect(screen.getByText('필터 전')).toBeOnTheScreen();
+
+  // when: 그 뒤 천천히 끌기 시작하면
+  await act(async () => {
+    pan.activate({ translationX: 0, translationY: 0 });
+    pan.update({ translationX: 30, translationY: 0 });
+  });
+
+  // then: 비교 보기가 꺼졌다 켜지지 않고 그대로다. 손을 떼야 꺼진다
+  expect(screen.getByText('필터 전')).toBeOnTheScreen();
+  expect(
+    (getByGestureTestId('crop-hold') as unknown as { config: { maxDist?: number } }).config.maxDist,
+  ).toBeGreaterThan(1000);
+  await act(async () => {
+    pan.end();
+    hold.end();
+  });
+  expect(screen.queryByText('필터 전')).toBeNull();
 });
