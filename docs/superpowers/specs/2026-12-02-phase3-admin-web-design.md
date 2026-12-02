@@ -121,7 +121,7 @@ A를 고른 이유: 소셜 키 없이 지금 바로 만들고 확인할 수 있�
 
 ### 5-5. CSRF **(제안)**
 
-`SameSite=Strict`에 더해, 쿠키로 인증된 `GET`·`HEAD`가 아닌 요청은 아래 두 가지를 모두 만족해야 한다. 아니면 403 `AUTH_CSRF_REJECTED`.
+`SameSite=Strict`에 더해, 쿠키로 인증된 `GET`·`HEAD`·`OPTIONS`가 아닌 요청은 아래 두 가지를 모두 만족해야 한다. 아니면 403 `AUTH_CSRF_REJECTED`.
 
 - `X-Admin-Web: 1` 헤더가 있다(다른 사이트의 폼·단순 요청은 커스텀 헤더를 못 붙이고, 같은 출처가 아니면 CORS가 막는다. API는 CORS를 열지 않는다).
 - `Origin` 헤더가 있고, 그 값이 다음 둘 중 하나와 맞는다.

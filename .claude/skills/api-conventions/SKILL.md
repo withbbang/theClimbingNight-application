@@ -79,10 +79,19 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 | `DM_NOT_GROUP` | 409 | 1:1 대화에서는 할 수 없어요. |
 | `DM_RATE_LIMITED` | 429 | 메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요. |
 | `DM_IMAGE_UPLOAD_INCOMPLETE` | 409 | 사진이 아직 올라가지 않았어요. 다시 올려 주세요. |
+| `AUTH_WEB_CODE_INVALID` | 400 | 코드가 맞지 않거나 시간이 지났어요. 앱에서 새 코드를 받아 주세요. |
+| `AUTH_WEB_CODE_RATE_LIMITED` | 429 | 코드를 너무 여러 번 입력했어요. 1분 뒤 다시 해 주세요. |
+| `AUTH_CSRF_REJECTED` | 403 | 요청을 확인하지 못했어요. 페이지를 새로 고친 뒤 다시 해 주세요. |
+| `USER_ROLE_SELF` | 400 | 자기 자신의 등급은 바꿀 수 없어요. |
+| `USER_ROLE_LAST_ADMIN` | 409 | 운영진이 한 명은 있어야 해요. |
+| `USER_ROLE_NOT_MEMBER` | 409 | 명부에 연결된 동호회원만 운영진이 될 수 있어요. |
+| `USER_ROLE_UNCHANGED` | 409 | 이미 그 등급이에요. |
+| `USER_WITHDRAW_LAST_ADMIN` | 409 | 운영진이 한 명은 있어야 해요. 다른 회원을 운영진으로 지정한 뒤 탈퇴해 주세요. |
 
 - `REPORT_SELF`는 내 글뿐 아니라 나 자신(사용자 대상)을 신고해도 같은 코드다.
 - 401은 두 종류다. `AUTH_REQUIRED`는 세션이 없거나 만료된 것이라 로그인 화면으로 보내고, `AUTH_INVALID_SOCIAL_TOKEN`은 소셜 토큰 검증 실패라 세션 만료가 아니다.
 - `@PublicApi` 엔드포인트도 `Authorization` 헤더가 있는데 무효·만료면 401 `AUTH_REQUIRED`를 준다. 헤더가 아예 없을 때만 비로그인으로 처리한다.
+- 관리자 웹은 `Authorization` 헤더 대신 `tcn_admin` 쿠키 세션을 쓴다. `@PublicApi`에서는 무효·만료 쿠키를 무시하고 비로그인으로 처리한다(헤더 무효만 401). 쿠키로 인증된 쓰기는 `X-Admin-Web: 1`과 Origin이 맞지 않으면 403 `AUTH_CSRF_REJECTED`다.
 - 리프레시 토큰은 회전하며 한 번만 쓸 수 있다. 클라이언트는 리프레시 요청을 single-flight(동시에 하나만)로 보내야 한다. 같은 토큰의 중복 요청은 `AUTH_REQUIRED`(401)를 받는다.
 
 도메인별 코드는 기능을 만들 때 이 표에 추가한다.

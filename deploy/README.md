@@ -14,7 +14,7 @@
 | `nginx/default.conf` | `/api/*`·`/*` 분기, 접속 기록 형식 |
 | `.env.example` | `deploy/.env` 키 목록 (5장) |
 | `backup.sh` | DB 덤프, NAS 30개 보관 + R2 사본 (4장) |
-| `scripts/import-roster.sh` | 명부 CSV 일괄 등록 |
+| `scripts/import-roster.sh` | 명부 CSV 일괄 등록 (비상용. 평소엔 관리자 웹 `/admin/roster`) |
 
 `master`에 푸시하면 `.github/workflows/deploy.yml`이 이미지를 만들어 GHCR에 올리고, SSH로 NAS에 `deploy/`를 복사한 뒤 `compose pull && up` 한다.
 
@@ -91,6 +91,19 @@ curl -sS -o /dev/null -w '%{http_code}\n' --http1.1 \
 ```
 
 티켓을 넣어 101이 나오면 `--max-time 3`으로 끊는다(연결이 열린 채로 기다리므로). 앱에서는 DM 화면을 연 채로 상대가 보낸 메시지가 바로 뜨는지로 확인한다.
+
+### 1-6. 관리자 웹
+
+- 주소는 `https://<PUBLIC_HOST>/admin`이다. 새 컨테이너·환경변수는 없다(web 컨테이너 `mem_limit: 256m` 그대로).
+- **api는 반드시 `SPRING_PROFILES_ACTIVE=prod`(워커는 `prod,worker`)로 띄운다.** 기본 프로필은 `local`이라, 빠뜨리면 개발용 로그인 코드 발급(`POST /api/v1/dev/web-login-codes`, `DevWebLoginCodeController`)이 열리고 쿠키 `Secure`도 꺼진다. `compose.yml`은 이미 `prod`로 두었으니 바꾸지 않는다.
+- 첫 ADMIN은 DB에서 직접 지정한다: `UPDATE users SET role = 'ADMIN' WHERE id = <회원 번호>;` (명부에 연결된 동호회원이어야 한다). 그 뒤 운영진은 관리자 웹 `/admin/admins`·`/admin/members`에서 지정·해제한다. 마지막 운영진은 강등·탈퇴가 막힌다.
+- 로그인: 운영 앱(운영진 계정) → 마이 → 운영진 메뉴 → 웹 로그인에서 코드를 받아 PC의 `/admin/login`에 넣는다. 코드는 60초짜리이고 운영 앱에 로그인할 수 있어야 받는다. 개발용 코드 발급은 운영에 없다.
+- 배포 뒤 확인:
+  1. 코드 교환 응답의 `Set-Cookie: tcn_admin`에 `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`가 있다.
+  2. 다른 출처에서의 쓰기가 막힌다: `Origin: https://evil.example`로 보낸 쿠키 인증 POST·PUT·DELETE는 403 `AUTH_CSRF_REJECTED`.
+  3. 운영 DB에서 Flyway V17(`web_sessions`, `role_change_logs`)이 `validate`를 통과해 api가 기동했다.
+  4. `sudo docker stats --no-stream`에서 web이 256MB 안이다.
+  5. `POST /api/v1/dev/web-login-codes`가 404다(prod 프로필 확인).
 
 ## 2. Cloudflare Tunnel
 

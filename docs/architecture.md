@@ -124,7 +124,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | 비로그인 | 누구나 | 동호회 소개, 공지, 굿즈 링크 보기 |
 | USER (일반회원) | 앱 가입자 | 위 + 문의, 동호회원 인증 신청, (2단계) 피드·댓글·좋아요, (3단계) DM |
 | MEMBER (동호회원) | 운영진 승인을 받은 사람 | 위 + 벙 일정 조회·신청·취소, 내 참석률 |
-| ADMIN (운영진) | DB에서 직접 지정 (관리자 웹이 생기면 거기서) | 위 + 벙 개설·수정·취소, 참석 보정, 블랙리스트 조회·취소, 동호회원 승인·해제, 공지 작성, 문의 답변 |
+| ADMIN (운영진) | 첫 운영진은 DB에서 직접 지정, 그 뒤로는 관리자 웹에서 지정·해제 (운영진이 한 명은 남아야 함) | 위 + 벙 개설·수정·취소, 참석 보정, 블랙리스트 조회·취소, 동호회원 승인·해제, 공지 작성, 문의 답변 |
 
 권한 검사는 모두 API에서 한다. 화면에서 숨기는 것은 보조 수단이다.
 
@@ -153,7 +153,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 [앱 계정] ── 인증 신청(소모임 닉네임 입력) → 운영진 승인
 ```
 
-**출시 전 명부 채우기:** 운영진이 기존 동호회원 400~500명의 소모임 닉네임을 CSV로 정리하면 명부에 일괄 등록한다. 이후 소모임에서 넘어오는 회원도 같은 방법으로 주기적으로 추가한다. 1단계에서는 관리자 웹이 없으므로, ADMIN 토큰으로 호출하는 CSV 등록 API와 이를 부르는 스크립트(`deploy/scripts/`)로 처리한다 (제안). 같은 CSV를 다시 올려도 중복 생성되지 않게, 이미 있는 닉네임은 건너뛰고 결과(추가·건너뜀·오류 행)를 돌려준다.
+**출시 전 명부 채우기:** 운영진이 기존 동호회원 400~500명의 소모임 닉네임을 CSV로 정리하면 명부에 일괄 등록한다. 이후 소모임에서 넘어오는 회원도 같은 방법으로 주기적으로 추가한다. 관리자 웹(`/admin/roster`)에서 CSV를 올려 등록한다. ADMIN 토큰으로 호출하는 같은 API를 부르는 스크립트(`deploy/scripts/`)는 비상용으로 남긴다. 같은 CSV를 다시 올려도 중복 생성되지 않게, 이미 있는 닉네임은 건너뛰고 결과(추가·건너뜀·오류 행)를 돌려준다.
 
 흐름:
 1. USER가 "동호회원 인증"에서 소모임 닉네임을 입력해 신청한다. 대기 중 신청은 한 사람당 하나.
@@ -238,7 +238,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | [운영진] 벙 개설·수정·복제·취소 | 네이티브 | ADMIN | 1 |
 | [운영진] 신청자 관리(내보내기·늦은 취소 기록), 참석 보정 | 네이티브 | ADMIN | 1 |
 | [운영진] 동호회원 승인 대기·일괄 승인, 회원 목록·자격 해제, 블랙리스트 | 네이티브 | ADMIN | 1 |
-| [운영진] 명부 CSV 일괄 등록 | 스크립트 + API (관리자 웹 전까지) | ADMIN | 1 |
+| [운영진] 명부 CSV 일괄 등록 | 관리자 웹 (`/admin/roster`). 스크립트 + API는 비상용 | ADMIN | 1 |
 | [운영진] 공지 작성·수정·삭제, 문의 답변 | 네이티브 | ADMIN | 1 |
 | 공지 목록·상세 | 웹뷰 | 전체 | 1 |
 | 동호회 소개 | 웹뷰 | 전체 | 1 |
@@ -250,7 +250,8 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | 프로필(`/users/{id}`, 사진 격자), 프로필 편집(`/settings/profile`, 사진·자기소개) | 네이티브 | USER 이상 | 2 |
 | [운영진] 신고 목록 (`/admin/reports`, 숨김·복원·기각) | 네이티브 | ADMIN | 2 |
 | DM (`/dm`, `/dm/new`, `/dm/[id]`, `/dm/[id]/info`, [설계](superpowers/specs/2026-11-30-phase3-dm-design.md)) | 네이티브 | USER 이상 | 3 |
-| 관리자 웹 | 웹 (`apps/web/app/admin`) | ADMIN | 3 |
+| [운영진] 웹 로그인 (`/admin/web-login`, 운영진 메뉴 항목, 코드를 받아 보여 주고 60초 카운트다운) | 네이티브 | ADMIN | 3 |
+| 관리자 웹 (`/admin/*`: login, 처리할 일, members, requests, roster, penalties, meetups, notices, inquiries, reports, admins, settings. [설계](superpowers/specs/2026-12-02-phase3-admin-web-design.md) 9장) | 웹 (`apps/web/app/admin`) | ADMIN | 3 |
 
 탭 구성 (제안): 홈 / 벙 / (2단계) 피드 / 굿즈 / 마이. 벙 탭은 MEMBER가 아니면 "동호회원 인증" 안내를 보여준다. 운영진 화면은 마이 탭 안의 "운영진 메뉴"로 들어간다.
 
@@ -365,6 +366,13 @@ notification_settings  + dm
 ```
 
 읽음은 `dm_reads` 테이블 없이 `dm_room_members.last_read_message_id`로 처리한다.
+
+3단계 관리자 웹은 [설계 문서](superpowers/specs/2026-12-02-phase3-admin-web-design.md) 8장을 따른다(Flyway `V17__admin_web.sql`).
+
+```
+web_sessions      id, user_id, token_hash(SHA-256, UNIQUE), created_at, last_used_at   -- 쿠키 tcn_admin의 세션. 마지막 사용 후 7일 또는 만든 지 30일 중 먼저 오면 만료. 로그아웃·강등·탈퇴 때 삭제
+role_change_logs  id, actor_user_id, target_user_id, from_role, to_role, created_at     -- 운영진 등급 변경 기록. 탈퇴해도 남김(회원 번호만 가리킴)
+```
 
 ## 11. 기능별 세부
 

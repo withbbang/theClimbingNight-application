@@ -31,3 +31,6 @@ paths:
 - 공개 API(`@PublicApi`): `Authorization` 헤더가 없으면 비로그인으로 처리하지만, 헤더가 있는데 무효이거나 만료됐으면 공개 API도 401 `AUTH_REQUIRED`다(만료된 사용자가 비로그인으로 보이는 것을 막고, 클라이언트가 갱신 후 재시도하게 한다).
 - 워커 프로필(`SPRING_PROFILES_ACTIVE=prod,worker`): 웹 서버·Flyway·`@Scheduled`가 돌지 않는다. 새 `@Scheduled` 작업은 `app.scheduling.enabled`로 묶여(`SchedulingConfig`) 워커에서 꺼지므로, 그 설정 아래에 둔다. 워커 작업은 `MediaWorkerLoop` 스레드가 처리한다.
 - 워커 줄: `media_jobs.lane`이 `MAIN`(`media-worker`, 사진·그 밖)과 `VIDEO`(`media-worker-video`, 영상 `PROCESS`와 영상 변환을 다시 하는 `RELEASE`)다. `findClaimable`은 `lane`으로 거르고 `requeueStale`은 MAIN 루프만 돈다(`STALE_AFTER` 15분). 영상 줄은 종료 신호에 ffmpeg를 끊고 시도 횟수 그대로 `QUEUED`로 돌린다.
+- 관리자 웹 쿠키 세션(`tcn_admin`): `@RequireRole(ADMIN)`·`@AdminWebApi` 핸들러에서만 통하고 `@BearerOnly`에서는 절대 안 통한다. `Authorization` 헤더가 있으면 쿠키는 무시한다. `@PublicApi`에서는 무효·만료 쿠키를 무시하고 비로그인으로 통과시킨다(무효 `Authorization` 헤더가 401인 것과 다르다).
+- 쿠키로 인증된 GET·HEAD·OPTIONS 외 요청은 `AdminWebCsrfGuard`(`X-Admin-Web: 1` 헤더 + Origin 검사)를 거친다. 실패는 403 `AUTH_CSRF_REJECTED`.
+- 운영진 수를 판정하는 쓰기(등급 변경·탈퇴)는 `UserRepository.findActiveAdminsAndUserForUpdate`로 운영진 행과 대상 사용자를 잠그고 판정한다.
