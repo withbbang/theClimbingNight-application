@@ -74,20 +74,22 @@ public class WebSessionService {
 		WebSession session = found.get();
 		Instant now = clock.instant();
 		if (!session.isValidAt(now)) {
-			sessions.delete(session);
+			sessions.deleteByIdIfExists(session.getId());
 			return Optional.empty();
 		}
 		Optional<User> user = users.findById(session.getUserId()).filter(WebSessionService::isActiveAdmin);
 		if (user.isEmpty()) {
 			return Optional.empty();
 		}
-		session.touch(now);
+		if (session.needsTouchAt(now)) {
+			sessions.touch(session.getId(), now, now.minus(WebSession.TOUCH_INTERVAL));
+		}
 		return Optional.of(new AuthenticatedUser(session.getUserId(), Role.ADMIN));
 	}
 
 	@Transactional
 	public void logout(String rawToken) {
-		sessions.findByTokenHash(hash(rawToken)).ifPresent(sessions::delete);
+		sessions.deleteByTokenHashIfExists(hash(rawToken));
 	}
 
 	@Transactional

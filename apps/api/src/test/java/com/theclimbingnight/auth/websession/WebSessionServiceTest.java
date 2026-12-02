@@ -3,6 +3,7 @@ package com.theclimbingnight.auth.websession;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -101,6 +102,7 @@ class WebSessionServiceTest {
 	void 만료된_세션은_지우고_빈_값이다() {
 		// given
 		WebSession session = WebSession.create(7L, "h", clock.instant().minus(Duration.ofDays(8)));
+		ReflectionTestUtils.setField(session, "id", 3L);
 		given(sessions.findByTokenHash(WebSessionService.hash("raw"))).willReturn(Optional.of(session));
 
 		// when
@@ -108,7 +110,7 @@ class WebSessionServiceTest {
 
 		// then
 		assertThat(result).isEmpty();
-		verify(sessions).delete(session);
+		verify(sessions).deleteByIdIfExists(3L);
 	}
 
 	@Test
@@ -123,20 +125,45 @@ class WebSessionServiceTest {
 	}
 
 	@Test
-	void 유효한_세션은_1분마다만_touch한다() {
+	void 마지막_사용에서_1분_안이면_사용_시각을_갱신하지_않는다() {
+		// given
+		WebSession session = WebSession.create(7L, "h", clock.instant());
+		ReflectionTestUtils.setField(session, "id", 3L);
+		given(sessions.findByTokenHash(WebSessionService.hash("raw"))).willReturn(Optional.of(session));
+		given(users.findById(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
+		clock.advance(Duration.ofSeconds(60));
+
+		// when, then
+		assertThat(service.authenticate("raw")).contains(new AuthenticatedUser(7L, Role.ADMIN));
+		verify(sessions, never()).touch(anyLong(), any(), any());
+	}
+
+	@Test
+	void 마지막_사용에서_1분이_넘었으면_조건부_쿼리로_갱신한다() {
 		// given
 		Instant created = clock.instant();
 		WebSession session = WebSession.create(7L, "h", created);
+		ReflectionTestUtils.setField(session, "id", 3L);
 		given(sessions.findByTokenHash(WebSessionService.hash("raw"))).willReturn(Optional.of(session));
 		given(users.findById(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
+		clock.advance(Duration.ofSeconds(61));
 
-		// when, then
-		clock.advance(Duration.ofSeconds(30));
-		assertThat(service.authenticate("raw")).contains(new AuthenticatedUser(7L, Role.ADMIN));
+		// when
+		Optional<AuthenticatedUser> result = service.authenticate("raw");
+
+		// then: 엔티티는 바꾸지 않고 기준 시각(지금 - 1분)을 붙여 갱신한다
+		assertThat(result).contains(new AuthenticatedUser(7L, Role.ADMIN));
+		verify(sessions).touch(3L, clock.instant(), clock.instant().minus(WebSession.TOUCH_INTERVAL));
 		assertThat(session.getLastUsedAt()).isEqualTo(created);
+	}
 
-		clock.advance(Duration.ofSeconds(40));
-		assertThat(service.authenticate("raw")).isPresent();
-		assertThat(session.getLastUsedAt()).isEqualTo(clock.instant());
+	@Test
+	void 로그아웃은_토큰_해시로_바로_지운다() {
+		// when
+		service.logout("raw");
+
+		// then
+		verify(sessions).deleteByTokenHashIfExists(WebSessionService.hash("raw"));
+		verify(sessions, never()).findByTokenHash(any());
 	}
 }

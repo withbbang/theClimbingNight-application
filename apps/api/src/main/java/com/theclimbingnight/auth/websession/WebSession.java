@@ -57,12 +57,11 @@ public class WebSession {
 		return now.isBefore(lastUsedAt.plus(IDLE)) && now.isBefore(createdAt.plus(MAX));
 	}
 
-	/** 마지막 갱신에서 1분을 넘게 지났을 때만 갱신한다. */
-	public boolean touch(Instant now) {
-		if (Duration.between(lastUsedAt, now).compareTo(TOUCH_INTERVAL) > 0) {
-			this.lastUsedAt = now;
-			return true;
-		}
-		return false;
+	/**
+	 * 마지막 갱신에서 1분을 넘게 지났으면 갱신 대상이다. 갱신은 엔티티를 바꾸지 않고 {@link WebSessionRepository#touch}로 한다
+	 * (같은 조건을 DB에서 다시 본다).
+	 */
+	public boolean needsTouchAt(Instant now) {
+		return Duration.between(lastUsedAt, now).compareTo(TOUCH_INTERVAL) > 0;
 	}
 }

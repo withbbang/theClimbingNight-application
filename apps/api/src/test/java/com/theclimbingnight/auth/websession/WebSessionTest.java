@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class WebSessionTest {
 
@@ -26,7 +27,7 @@ class WebSessionTest {
 		// given
 		WebSession session = WebSession.create(1L, "h".repeat(64), NOW);
 		Instant day29 = NOW.plus(Duration.ofDays(29));
-		session.touch(day29);
+		ReflectionTestUtils.setField(session, "lastUsedAt", day29);
 
 		// when & then
 		assertThat(session.isValidAt(NOW.plus(Duration.ofDays(30)).minusSeconds(1))).isTrue();
@@ -34,17 +35,17 @@ class WebSessionTest {
 	}
 
 	@Test
-	void 일분이_안_지났으면_touch하지_않는다() {
+	void 일분을_넘게_지나야_갱신_대상이다() {
 		// given
 		WebSession session = WebSession.create(1L, "h".repeat(64), NOW);
 
 		// when
-		boolean early = session.touch(NOW.plusSeconds(60));
-		boolean later = session.touch(NOW.plusSeconds(61));
+		boolean early = session.needsTouchAt(NOW.plusSeconds(60));
+		boolean later = session.needsTouchAt(NOW.plusSeconds(61));
 
-		// then
+		// then: 판정만 하고 엔티티 값은 바꾸지 않는다
 		assertThat(early).isFalse();
 		assertThat(later).isTrue();
-		assertThat(session.getLastUsedAt()).isEqualTo(NOW.plusSeconds(61));
+		assertThat(session.getLastUsedAt()).isEqualTo(NOW);
 	}
 }

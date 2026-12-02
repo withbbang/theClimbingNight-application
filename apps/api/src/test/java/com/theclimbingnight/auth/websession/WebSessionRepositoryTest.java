@@ -57,7 +57,7 @@ class WebSessionRepositoryTest {
 				.save(WebSession.create(user.getId(), hash("1"), idleBefore.minusSeconds(1)));
 		WebSession old = webSessionRepository
 				.save(WebSession.create(user.getId(), hash("2"), createdBefore.minusSeconds(1)));
-		old.touch(NOW);
+		org.springframework.test.util.ReflectionTestUtils.setField(old, "lastUsedAt", NOW);
 		WebSession fresh = webSessionRepository.saveAndFlush(WebSession.create(user.getId(), hash("3"), NOW));
 		entityManager.flush();
 		entityManager.clear();
@@ -86,5 +86,55 @@ class WebSessionRepositoryTest {
 
 		// then
 		assertThat(webSessionRepository.findAll()).extracting(WebSession::getId).containsExactly(other.getId());
+	}
+
+	@Test
+	void id나_토큰_해시로_지울_때_행이_없어도_예외가_없다() {
+		// given
+		User user = userRepository.save(User.create("a"));
+		WebSession byId = webSessionRepository.save(WebSession.create(user.getId(), hash("1"), NOW));
+		WebSession byHash = webSessionRepository.save(WebSession.create(user.getId(), hash("2"), NOW));
+		WebSession kept = webSessionRepository.save(WebSession.create(user.getId(), hash("3"), NOW));
+
+		// when
+		int deletedById = webSessionRepository.deleteByIdIfExists(byId.getId());
+		int deletedByHash = webSessionRepository.deleteByTokenHashIfExists(hash("2"));
+		int missingId = webSessionRepository.deleteByIdIfExists(byId.getId());
+		int missingHash = webSessionRepository.deleteByTokenHashIfExists(hash("2"));
+		entityManager.clear();
+
+		// then
+		assertThat(deletedById).isEqualTo(1);
+		assertThat(deletedByHash).isEqualTo(1);
+		assertThat(missingId).isZero();
+		assertThat(missingHash).isZero();
+		assertThat(webSessionRepository.findAll()).extracting(WebSession::getId).containsExactly(kept.getId());
+		assertThat(byHash.getId()).isNotNull();
+	}
+
+	@Test
+	void 마지막_사용이_기준보다_이전일_때만_갱신한다() {
+		// given: 기준(NOW - 1분) 바로 이전과 정확히 기준인 세션
+		User user = userRepository.save(User.create("a"));
+		Instant threshold = NOW.minus(WebSession.TOUCH_INTERVAL);
+		WebSession stale = webSessionRepository
+				.save(WebSession.create(user.getId(), hash("1"), threshold.minusSeconds(1)));
+		WebSession recent = webSessionRepository.save(WebSession.create(user.getId(), hash("2"), threshold));
+		entityManager.flush();
+		entityManager.clear();
+
+		// when
+		int staleUpdated = webSessionRepository.touch(stale.getId(), NOW, threshold);
+		int recentUpdated = webSessionRepository.touch(recent.getId(), NOW, threshold);
+		int missingUpdated = webSessionRepository.touch(-1L, NOW, threshold);
+		entityManager.clear();
+
+		// then
+		assertThat(staleUpdated).isEqualTo(1);
+		assertThat(recentUpdated).isZero();
+		assertThat(missingUpdated).isZero();
+		assertThat(webSessionRepository.findById(stale.getId()).orElseThrow().getLastUsedAt()).isEqualTo(NOW);
+		assertThat(webSessionRepository.findById(recent.getId()).orElseThrow().getLastUsedAt())
+				.isEqualTo(threshold);
 	}
 }
