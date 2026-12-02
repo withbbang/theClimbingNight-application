@@ -203,4 +203,90 @@ class RoleChangeRaceTest {
 		assertThat(users.findAll()).filteredOn(u -> u.getRole() == Role.ADMIN && u.isActive())
 				.extracting(User::getId).containsExactly(b.getId());
 	}
+
+	private User member(String nickname) {
+		User user = User.create(nickname);
+		user.changeRole(Role.MEMBER);
+		User saved = users.save(user);
+		created.add(saved.getId());
+		return saved;
+	}
+
+	@Test
+	void 동호회원_탈퇴는_운영진_행을_잠그지_않아_강등을_기다리지_않는다() throws Exception {
+		// given: 운영진 A·B, 동호회원 M
+		User a = admin("경합운영진A");
+		User b = admin("경합운영진B");
+		User m = member("경합동호회원M");
+
+		// when: A가 B를 강등하며 운영진 행을 잠근 채 멈춘 동안 M이 탈퇴한다
+		CompletableFuture<Void> demotion = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			roleChangeService.change(a.getId(), b.getId(), Role.MEMBER);
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<Void> withdrawal = CompletableFuture.runAsync(() -> userService.withdraw(m.getId()));
+
+		// then: M의 탈퇴는 강등이 잠금을 쥐고 있는 동안 끝난다
+		withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+		assertThat(demotion).isNotDone();
+		assertThat(users.findById(m.getId()).orElseThrow().isActive()).isFalse();
+		release.countDown();
+		demotion.get(WAIT_SECONDS, TimeUnit.SECONDS);
+		assertThat(users.findById(b.getId()).orElseThrow().getRole()).isEqualTo(Role.MEMBER);
+	}
+
+	@Test
+	void 동호회원으로_읽은_뒤_운영진이_되면서_마지막_운영진이_되면_탈퇴가_거절된다() throws Exception {
+		// given: 운영진 A, 동호회원 M
+		User a = admin("경합운영진A");
+		User m = member("경합동호회원M");
+
+		// when: M을 운영진으로 올리고 A를 내리는 쓰기가 두 행을 잠근 채 멈춘 동안 M이 탈퇴한다
+		// (M의 탈퇴는 역할을 동호회원으로 읽고 본인 행 잠금에서 기다린다)
+		CompletableFuture<Void> swap = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			for (User locked : users.findAllByIdForUpdate(List.of(a.getId(), m.getId()))) {
+				locked.changeRole(locked.getId() == m.getId() ? Role.ADMIN : Role.MEMBER);
+			}
+			users.flush();
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<Void> withdrawal = CompletableFuture.runAsync(() -> userService.withdraw(m.getId()));
+		assertBlocked(withdrawal);
+		release.countDown();
+		swap.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+		// then: 잠근 행이 운영진이라 운영진 전체로 다시 세고, 마지막 운영진이라 거절된다
+		assertThatThrownBy(() -> withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+				.cause().isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USER_WITHDRAW_LAST_ADMIN));
+		assertThat(users.findAll()).filteredOn(u -> u.getRole() == Role.ADMIN && u.isActive())
+				.extracting(User::getId).containsExactly(m.getId());
+	}
+
+	@Test
+	void 동호회원으로_읽은_뒤_운영진이_됐어도_다른_운영진이_있으면_탈퇴한다() throws Exception {
+		// given: 운영진 A, 동호회원 M
+		User a = admin("경합운영진A");
+		User m = member("경합동호회원M");
+
+		// when: M을 운영진으로 올리는 쓰기가 M 행을 잠근 채 멈춘 동안 M이 탈퇴한다
+		CompletableFuture<Void> promotion = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			users.findByIdForUpdate(m.getId()).orElseThrow().changeRole(Role.ADMIN);
+			users.flush();
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<Void> withdrawal = CompletableFuture.runAsync(() -> userService.withdraw(m.getId()));
+		assertBlocked(withdrawal);
+		release.countDown();
+		promotion.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+		// then: M은 탈퇴하고 운영진은 A가 남는다
+		withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+		assertThat(users.findById(m.getId()).orElseThrow().isActive()).isFalse();
+		assertThat(users.findAll()).filteredOn(u -> u.getRole() == Role.ADMIN && u.isActive())
+				.extracting(User::getId).containsExactly(a.getId());
+	}
 }

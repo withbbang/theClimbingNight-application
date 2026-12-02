@@ -68,18 +68,40 @@ public class UserService {
 
 	@Transactional
 	public void withdraw(long userId) {
-		// users 행을 먼저 잠근다. 등급 변경과 같은 잠금(활성 ADMIN 전부와 본인, id 오름차순)이라 동시 강등과 겹쳐도
-		// 운영진 수를 정확히 세고, 그 뒤 승인·신청과 같은 순서(사용자 → 신청 → 명부)를 지켜 동시 승인 결과를 덮어쓰지 않는다.
+		// users 행을 먼저 잠그고, 그 뒤 승인·신청과 같은 순서(사용자 → 신청 → 명부)를 지켜 동시 승인 결과를 덮어쓰지 않는다.
+		// 운영진 수를 따지는 건 운영진 탈퇴뿐이라, 운영진이 아니면 본인 행만 잠근다(다른 운영진의 등급 변경·탈퇴를 막지 않는다).
+		// 역할은 잠그기 전에 엔티티가 아닌 값으로만 읽는다.
+		Role role = userRepository.findRoleById(userId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
+		User user = role == Role.ADMIN ? lockAdminForWithdrawal(userId) : lockNonAdminForWithdrawal(userId);
+		user.withdraw(clock.instant());
+		authIdentityRepository.deleteByUserId(userId);
+		refreshTokenRepository.deleteAllByUserId(userId);
+		eventPublisher.publishEvent(new UserWithdrawnEvent(userId));
+	}
+
+	/**
+	 * 운영진이 아니라고 읽은 사용자를 본인 행만 잠근다. 읽은 뒤 잠그기 전에 운영진으로 올라갔으면(잠근 행이 ADMIN) 운영진 전체
+	 * 잠금으로 다시 판정한다. 이때는 본인 행을 쥔 채 더 작은 id의 운영진 행을 잠가 id 오름차순이 깨지므로, 같은 운영진 행을
+	 * 기다리는 등급 변경·운영진 탈퇴와 교착할 수 있다. 승급 직후라는 좁은 틈에서만 생기고, DB가 교착을 감지해 한쪽을 롤백하므로
+	 * 운영진 수가 틀리지는 않는다.
+	 */
+	private User lockNonAdminForWithdrawal(long userId) {
+		User user = userRepository.findByIdForUpdate(userId)
+				.filter(User::isActive)
+				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
+		return user.getRole() == Role.ADMIN ? lockAdminForWithdrawal(userId) : user;
+	}
+
+	/** 등급 변경과 같은 잠금(활성 ADMIN 전부와 본인, id 오름차순)으로 운영진 수를 세고, 마지막 운영진이면 막는다. */
+	private User lockAdminForWithdrawal(long userId) {
 		List<User> locked = userRepository.findActiveAdminsAndUserForUpdate(userId);
 		User user = locked.stream()
 				.filter(u -> u.getId() == userId && u.isActive())
 				.findFirst()
 				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
 		ensureNotLastAdmin(user, locked.stream().filter(UserService::isActiveAdmin).count());
-		user.withdraw(clock.instant());
-		authIdentityRepository.deleteByUserId(userId);
-		refreshTokenRepository.deleteAllByUserId(userId);
-		eventPublisher.publishEvent(new UserWithdrawnEvent(userId));
+		return user;
 	}
 
 	/**

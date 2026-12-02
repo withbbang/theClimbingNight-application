@@ -21,6 +21,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 	long countByRoleAndStatus(Role role, UserStatus status);
 
+	/** 역할만 읽는다. 잠그기 전에 엔티티를 영속성 컨텍스트에 올리지 않으려고 쓴다. */
+	@Query("select u.role from User u where u.id = :id")
+	Optional<Role> findRoleById(@Param("id") long id);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select u from User u where u.id = :id")
 	Optional<User> findByIdForUpdate(@Param("id") long id);
