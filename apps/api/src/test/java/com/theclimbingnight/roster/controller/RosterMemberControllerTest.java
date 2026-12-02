@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,6 +12,8 @@ import com.theclimbingnight.auth.AuthProperties;
 import com.theclimbingnight.auth.service.JwtTokenService;
 import com.theclimbingnight.auth.web.AuthInterceptor;
 import com.theclimbingnight.auth.web.CurrentUserArgumentResolver;
+import com.theclimbingnight.common.BusinessException;
+import com.theclimbingnight.common.ErrorCode;
 import com.theclimbingnight.common.GlobalExceptionHandler;
 import com.theclimbingnight.common.PageResponse;
 import com.theclimbingnight.common.config.ClockConfig;
@@ -18,6 +21,7 @@ import com.theclimbingnight.common.config.WebConfig;
 import com.theclimbingnight.roster.dto.RosterImportResponse;
 import com.theclimbingnight.roster.dto.RosterMemberResponse;
 import com.theclimbingnight.roster.entity.RosterSource;
+import com.theclimbingnight.roster.service.RosterCommandService;
 import com.theclimbingnight.roster.service.RosterImportService;
 import com.theclimbingnight.roster.service.RosterQueryService;
 import com.theclimbingnight.user.entity.Role;
@@ -55,6 +59,9 @@ class RosterMemberControllerTest {
 
 	@MockitoBean
 	RosterQueryService rosterQueryService;
+
+	@MockitoBean
+	RosterCommandService rosterCommandService;
 
 	private String bearer(long id, Role role) {
 		User user = User.create("climber");
@@ -141,6 +148,57 @@ class RosterMemberControllerTest {
 		mockMvc.perform(get("/api/v1/roster-members?page=10001").header("Authorization", admin))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION_FAILED"));
+	}
+
+	@Test
+	void ADMIN이_메모를_고치면_명부를_돌려준다() throws Exception {
+		// given
+		String bearer = bearer(2L, Role.ADMIN);
+		given(rosterCommandService.updateNote(11L, "신입")).willReturn(
+				new RosterMemberResponse(11L, "박철수", "신입", RosterSource.IMPORT, null));
+
+		// when, then
+		mockMvc.perform(patch("/api/v1/roster-members/11").header("Authorization", bearer)
+						.contentType("application/json").content("{\"note\":\"신입\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.note").value("신입"));
+	}
+
+	@Test
+	void 없는_명부는_404다() throws Exception {
+		// given
+		String bearer = bearer(2L, Role.ADMIN);
+		given(rosterCommandService.updateNote(99L, "a")).willThrow(new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+
+		// when, then
+		mockMvc.perform(patch("/api/v1/roster-members/99").header("Authorization", bearer)
+						.contentType("application/json").content("{\"note\":\"a\"}"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.error.code").value("COMMON_NOT_FOUND"));
+	}
+
+	@Test
+	void 한도를_넘으면_400이다() throws Exception {
+		// given
+		String bearer = bearer(2L, Role.ADMIN);
+
+		// when, then
+		mockMvc.perform(patch("/api/v1/roster-members/11").header("Authorization", bearer)
+						.contentType("application/json").content("{\"note\":\"" + "가".repeat(201) + "\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION_FAILED"));
+	}
+
+	@Test
+	void 동호회원은_403이다() throws Exception {
+		// given
+		String bearer = bearer(3L, Role.MEMBER);
+
+		// when, then
+		mockMvc.perform(patch("/api/v1/roster-members/11").header("Authorization", bearer)
+						.contentType("application/json").content("{\"note\":\"a\"}"))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.error.code").value("AUTH_FORBIDDEN"));
 	}
 
 }

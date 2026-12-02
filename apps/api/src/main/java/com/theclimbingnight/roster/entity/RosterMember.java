@@ -55,6 +55,10 @@ public class RosterMember extends BaseTimeEntity {
 		this.user = user;
 	}
 
+	public void changeNote(String note) {
+		this.note = note;
+	}
+
 	public void unlink() {
 		this.user = null;
 	}
