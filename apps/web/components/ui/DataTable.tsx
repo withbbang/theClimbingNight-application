@@ -1,0 +1,232 @@
+'use client';
+
+import { useId, type ReactNode } from 'react';
+
+import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
+import { CaretUpIcon } from '@phosphor-icons/react/dist/csr/CaretUp';
+import { CaretUpDownIcon } from '@phosphor-icons/react/dist/csr/CaretUpDown';
+import { motion } from 'motion/react';
+
+export interface Column<T> {
+  key: string;
+  header: string;
+  cell: (row: T) => ReactNode;
+  /** 있으면 머리글을 눌러 이 키로 정렬한다. */
+  sortKey?: string;
+  /** 오른쪽 정렬과 tabular-nums. */
+  numeric?: boolean;
+}
+
+export type SortState = { key: string; dir: 'asc' | 'desc' };
+
+export interface DataTableProps<T> {
+  /** 화면에서는 숨기고 스크린리더에만 읽힌다. */
+  caption: string;
+  columns: Column<T>[];
+  /** undefined면 로딩 줄 5개를 보여 준다. */
+  rows: T[] | undefined;
+  rowKey: (row: T) => number;
+  sort?: SortState;
+  onSortChange?: (sort: SortState) => void;
+  /** 둘 다 주면 맨 앞에 고르기 열이 생긴다. */
+  selected?: ReadonlySet<number>;
+  onSelectedChange?: (next: Set<number>) => void;
+  empty: ReactNode;
+}
+
+const LOADING_ROWS = 5;
+// 한 페이지(50줄)가 다 들어와도 0.4초를 넘지 않게 끊는다.
+const STAGGER_SECONDS = 0.025;
+const STAGGER_MAX = 16;
+
+const cellPad = 'px-3 py-2.5';
+const checkboxClass = 'size-4 cursor-pointer accent-accent align-middle';
+
+function ariaSort(column: { sortKey?: string }, sort: SortState | undefined) {
+  if (!column.sortKey) {
+    return undefined;
+  }
+  if (sort?.key !== column.sortKey) {
+    return 'none';
+  }
+  return sort.dir === 'asc' ? 'ascending' : 'descending';
+}
+
+export function DataTable<T>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  sort,
+  onSortChange,
+  selected,
+  onSelectedChange,
+  empty,
+}: DataTableProps<T>) {
+  const id = useId();
+  const selectable = selected !== undefined && onSelectedChange !== undefined;
+  const span = columns.length + (selectable ? 1 : 0);
+
+  const visibleKeys = rows?.map(rowKey) ?? [];
+  const pickedCount = selectable ? visibleKeys.filter((k) => selected.has(k)).length : 0;
+  const allPicked = visibleKeys.length > 0 && pickedCount === visibleKeys.length;
+  const somePicked = pickedCount > 0 && !allPicked;
+
+  function toggleAll() {
+    if (!selectable) {
+      return;
+    }
+    const next = new Set(selected);
+    for (const key of visibleKeys) {
+      if (allPicked) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+    }
+    onSelectedChange(next);
+  }
+
+  function toggleOne(key: number) {
+    if (!selectable) {
+      return;
+    }
+    const next = new Set(selected);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    onSelectedChange(next);
+  }
+
+  function changeSort(sortKey: string) {
+    if (!onSortChange) {
+      return;
+    }
+    const dir = sort?.key === sortKey && sort.dir === 'asc' ? 'desc' : 'asc';
+    onSortChange({ key: sortKey, dir });
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-border/40 bg-surface">
+      <table aria-busy={rows === undefined} className="w-full border-collapse text-left text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-border/40 text-muted">
+            {selectable && (
+              <th scope="col" className={`${cellPad} w-10`}>
+                <input
+                  type="checkbox"
+                  aria-label="보이는 줄 모두 고르기"
+                  className={checkboxClass}
+                  checked={allPicked}
+                  disabled={visibleKeys.length === 0}
+                  ref={(el) => {
+                    if (el) {
+                      el.indeterminate = somePicked;
+                    }
+                  }}
+                  onChange={toggleAll}
+                />
+              </th>
+            )}
+            {columns.map((column) => {
+              const sorted = column.sortKey !== undefined && sort?.key === column.sortKey;
+              return (
+                <th
+                  key={column.key}
+                  scope="col"
+                  aria-sort={ariaSort(column, sort)}
+                  className={`${cellPad} font-semibold whitespace-nowrap ${
+                    column.numeric ? 'text-right tabular-nums' : ''
+                  }`}
+                >
+                  {column.sortKey && onSortChange ? (
+                    <button
+                      type="button"
+                      onClick={() => changeSort(column.sortKey as string)}
+                      className={`-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-text ${
+                        sorted ? 'text-text' : ''
+                      } ${column.numeric ? 'flex-row-reverse' : ''}`}
+                    >
+                      {column.header}
+                      {!sorted && <CaretUpDownIcon aria-hidden size={14} />}
+                      {sorted && sort?.dir === 'asc' && (
+                        <CaretUpIcon aria-hidden size={14} weight="bold" />
+                      )}
+                      {sorted && sort?.dir === 'desc' && (
+                        <CaretDownIcon aria-hidden size={14} weight="bold" />
+                      )}
+                    </button>
+                  ) : (
+                    column.header
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows === undefined &&
+            Array.from({ length: LOADING_ROWS }, (_, i) => (
+              <tr key={i} aria-hidden className="border-b border-border/20 last:border-0">
+                {Array.from({ length: span }, (_, j) => (
+                  <td key={j} className={cellPad}>
+                    <span className="block h-4 animate-pulse rounded-md bg-hold-off motion-reduce:animate-none" />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          {rows?.length === 0 && (
+            <tr>
+              <td colSpan={span} className="px-3 py-12 text-center text-muted">
+                {empty}
+              </td>
+            </tr>
+          )}
+          {rows?.map((row, index) => {
+            const key = rowKey(row);
+            const picked = selectable && selected.has(key);
+            const labelId = `${id}-row-${key}`;
+            return (
+              <motion.tr
+                key={key}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.24,
+                  ease: [0.16, 1, 0.3, 1],
+                  delay: Math.min(index, STAGGER_MAX) * STAGGER_SECONDS,
+                }}
+                data-selected={picked || undefined}
+                className="border-b border-border/20 last:border-0 hover:bg-background/60 data-selected:bg-accent/15"
+              >
+                {selectable && (
+                  <td className={cellPad}>
+                    <input
+                      type="checkbox"
+                      aria-labelledby={labelId}
+                      className={checkboxClass}
+                      checked={picked}
+                      onChange={() => toggleOne(key)}
+                    />
+                  </td>
+                )}
+                {columns.map((column, i) => (
+                  <td
+                    key={column.key}
+                    id={i === 0 ? labelId : undefined}
+                    className={`${cellPad} ${column.numeric ? 'text-right tabular-nums' : ''}`}
+                  >
+                    {column.cell(row)}
+                  </td>
+                ))}
+              </motion.tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

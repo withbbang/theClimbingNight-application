@@ -10,6 +10,11 @@
   --on-accent: #18243d;
   --border: #7c8aa5;
   --hold-off: #cbd5e6;
+  --danger: #b3261e;
+  /* 관리자 레일은 두 모드 모두 밤벽 남색이다. */
+  --rail: #101a2e;
+  --rail-text: #eef2f8;
+  --rail-muted: #aab7cf;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +25,7 @@
     --text-muted: #aab7cf;
     --border: #6e7f9f;
     --hold-off: #2b3b5e;
+    --danger: #ff9b91;
   }
 }
 
@@ -34,6 +40,10 @@
   --color-on-accent: var(--on-accent);
   --color-border: var(--border);
   --color-hold-off: var(--hold-off);
+  --color-danger: var(--danger);
+  --color-rail: var(--rail);
+  --color-rail-text: var(--rail-text);
+  --color-rail-muted: var(--rail-muted);
   --font-sans:
     'Pretendard Variable', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --radius-card: 1.25rem;

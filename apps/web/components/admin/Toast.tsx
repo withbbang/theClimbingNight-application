@@ -1,0 +1,106 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { AnimatePresence, motion } from 'motion/react';
+
+type ToastTone = 'success' | 'error';
+
+interface ToastItem {
+  id: number;
+  message: string;
+  tone: ToastTone;
+}
+
+interface ToastApi {
+  show(message: string, tone?: ToastTone): void;
+}
+
+const TOAST_MS = 4_000;
+
+const ToastContext = createContext<ToastApi | null>(null);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const nextId = useRef(0);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach(clearTimeout);
+    };
+  }, []);
+
+  const show = useCallback((message: string, tone: ToastTone = 'success') => {
+    nextId.current += 1;
+    const id = nextId.current;
+    setItems((prev) => [...prev, { id, message, tone }]);
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      setItems((prev) => prev.filter((item) => item.id !== id));
+    }, TOAST_MS);
+    timers.current.add(timer);
+  }, []);
+
+  const api = useMemo(() => ({ show }), [show]);
+
+  return (
+    <ToastContext value={api}>
+      {children}
+      <div className="pointer-events-none fixed right-6 bottom-6 z-60 flex w-80 flex-col gap-2">
+        <AnimatePresence initial={false}>
+          {items.map((item) => (
+            <motion.div
+              key={item.id}
+              layout
+              role={item.tone === 'error' ? 'alert' : 'status'}
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 24 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-border/40 bg-surface px-4 py-3 text-sm font-medium text-text shadow-[0_12px_32px_-12px_rgb(16_26_46/0.45)]"
+            >
+              {item.tone === 'error' ? (
+                <WarningCircleIcon
+                  aria-hidden
+                  size={20}
+                  weight="fill"
+                  className="shrink-0 text-danger"
+                />
+              ) : (
+                <CheckCircleIcon
+                  aria-hidden
+                  size={20}
+                  weight="fill"
+                  className="shrink-0 text-text"
+                />
+              )}
+              <span>{item.message}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </ToastContext>
+  );
+}
+
+/** 짧은 결과 알림. 4초 뒤 사라지고 여러 개가 쌓인다. */
+export function useToast(): ToastApi {
+  const api = useContext(ToastContext);
+  if (!api) {
+    throw new Error('useToast는 ToastProvider 안에서만 쓴다.');
+  }
+  return api;
+}

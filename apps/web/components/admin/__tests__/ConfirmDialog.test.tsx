@@ -1,0 +1,103 @@
+import { useState } from 'react';
+
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
+import { renderWithMotion } from '@/test-utils/motion';
+
+function Harness({
+  pending = false,
+  onConfirm = vi.fn(),
+}: {
+  pending?: boolean;
+  onConfirm?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        강등
+      </button>
+      <ConfirmDialog
+        open={open}
+        title="크림프장인을 동호회원으로 내릴까요?"
+        description="운영진 메뉴가 앱에서 사라져요."
+        confirmLabel="강등"
+        tone="danger"
+        pending={pending}
+        onConfirm={onConfirm}
+        onCancel={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+it('focuses cancel when opened', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<Harness />);
+
+  // when
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // then
+  const dialog = screen.getByRole('dialog', { name: '크림프장인을 동호회원으로 내릴까요?' });
+  expect(dialog).toHaveAttribute('aria-modal', 'true');
+  expect(dialog).toHaveAccessibleDescription('운영진 메뉴가 앱에서 사라져요.');
+  expect(screen.getByRole('button', { name: '취소' })).toHaveFocus();
+});
+
+it('closes on Escape', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<Harness />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // when
+  await user.keyboard('{Escape}');
+
+  // then
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('calls onConfirm', async () => {
+  // given
+  const user = userEvent.setup();
+  const onConfirm = vi.fn();
+  renderWithMotion(<Harness onConfirm={onConfirm} />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // when
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '강등' }));
+
+  // then
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+});
+
+it('disables confirm while pending', async () => {
+  // given
+  const user = userEvent.setup();
+  const onConfirm = vi.fn();
+  renderWithMotion(<Harness pending onConfirm={onConfirm} />);
+
+  // when
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // then
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: '강등' })).toBeDisabled();
+});
+
+it('returns focus to the opener after closing', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<Harness />);
+  const opener = screen.getByRole('button', { name: '강등' });
+  await user.click(opener);
+
+  // when
+  await user.click(screen.getByRole('button', { name: '취소' }));
+
+  // then
+  expect(opener).toHaveFocus();
+});
