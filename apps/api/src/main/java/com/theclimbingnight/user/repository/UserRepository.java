@@ -7,6 +7,8 @@ import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -26,16 +28,32 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	/**
 	 * 활성 ADMIN 전부와 대상 사용자 행을 id 오름차순으로 쓰기 잠금(MySQL {@code FOR UPDATE})한다. 운영진 수를 판정하는
 	 * 쓰기(등급 변경·탈퇴)는 반드시 이것으로 잠근다.
+	 * <p>
+	 * {@code (role=ADMIN and status=ACTIVE) or id=?} 한 문장으로 잠그면 OR 조건이라 MySQL이 PK 전체 스캔을 골라 읽은 모든
+	 * 행을 잠글 수 있다. 그래서 잠금 없이 운영진 id를 {@code (role, status)} 인덱스로 읽고, 대상 id와 합쳐 PK로만 잠근다. 잠금은
+	 * 여전히 한 문장, id 오름차순이라 다른 users 잠금(공유 잠금 포함)과 순서가 같다. id를 읽은 뒤 잠그기 전에 바뀐 행은 잠근 행의
+	 * 현재 값으로 다시 판정하므로(호출자가 활성 ADMIN 여부를 거른다), 그 사이 새로 운영진이 된 사람만 빠질 수 있고 이는 거절 쪽으로만
+	 * 틀린다.
 	 */
-	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	default List<User> findActiveAdminsAndUserForUpdate(long userId) {
+		Set<Long> ids = new TreeSet<>(findActiveAdminIds());
+		ids.add(userId);
+		return findAllByIdForUpdate(ids);
+	}
+
+	/** 활성 ADMIN의 id를 잠금 없이 id 오름차순으로 읽는다. {@code idx_users_role_status}를 탄다. */
 	@Query("""
-			select u from User u
-			where (u.role = com.theclimbingnight.user.entity.Role.ADMIN
-			       and u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE)
-			   or u.id = :userId
+			select u.id from User u
+			where u.role = com.theclimbingnight.user.entity.Role.ADMIN
+			  and u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE
 			order by u.id asc
 			""")
-	List<User> findActiveAdminsAndUserForUpdate(@Param("userId") long userId);
+	List<Long> findActiveAdminIds();
+
+	/** 사용자 행을 PK로 id 오름차순 쓰기 잠금(MySQL {@code FOR UPDATE})한다. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select u from User u where u.id in :ids order by u.id asc")
+	List<User> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);
 
 	/**
 	 * 사용자 행을 id 오름차순으로 공유 잠금(MySQL {@code FOR SHARE})한다. 좋아요·댓글처럼 users를 외래키로 참조하는 행을
