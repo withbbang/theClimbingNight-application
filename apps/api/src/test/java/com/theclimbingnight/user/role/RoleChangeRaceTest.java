@@ -151,4 +151,56 @@ class RoleChangeRaceTest {
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USER_WITHDRAW_LAST_ADMIN));
 		assertThat(users.findById(a.getId()).orElseThrow().isActive()).isTrue();
 	}
+
+	@Test
+	void A가_B를_강등하는_동안_A_본인이_탈퇴하면_기다렸다가_마지막_운영진이라_거절된다() throws Exception {
+		// given: 운영진 A·B
+		User a = admin("경합운영진A");
+		User b = admin("경합운영진B");
+
+		// when: A가 B를 강등하고 커밋 전에 멈춘 동안 A가 탈퇴한다
+		CompletableFuture<Void> demotion = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			roleChangeService.change(a.getId(), b.getId(), Role.MEMBER);
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<Void> withdrawal = CompletableFuture.runAsync(() -> userService.withdraw(a.getId()));
+		assertBlocked(withdrawal);
+		release.countDown();
+		demotion.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+		// then: A는 마지막 운영진이라 탈퇴가 거절되고 운영진으로 남는다
+		assertThatThrownBy(() -> withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+				.cause().isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USER_WITHDRAW_LAST_ADMIN));
+		User after = users.findById(a.getId()).orElseThrow();
+		assertThat(after.isActive()).isTrue();
+		assertThat(after.getRole()).isEqualTo(Role.ADMIN);
+	}
+
+	@Test
+	void 운영진_둘이_동시에_탈퇴하면_뒤에_온_쪽은_기다렸다가_거절된다() throws Exception {
+		// given: 운영진 A·B
+		User a = admin("경합운영진A");
+		User b = admin("경합운영진B");
+
+		// when: A의 탈퇴가 커밋 전에 멈춘 동안 B가 탈퇴한다
+		CompletableFuture<Void> first = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			userService.withdraw(a.getId());
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<Void> second = CompletableFuture.runAsync(() -> userService.withdraw(b.getId()));
+		assertBlocked(second);
+		release.countDown();
+		first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+		// then: B는 마지막 운영진이라 거절되고 운영진으로 남는다
+		assertThatThrownBy(() -> second.get(WAIT_SECONDS, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+				.cause().isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USER_WITHDRAW_LAST_ADMIN));
+		assertThat(users.findById(a.getId()).orElseThrow().isActive()).isFalse();
+		assertThat(users.findAll()).filteredOn(u -> u.getRole() == Role.ADMIN && u.isActive())
+				.extracting(User::getId).containsExactly(b.getId());
+	}
 }
