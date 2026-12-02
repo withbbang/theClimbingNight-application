@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminRosterApi, type RosterListParams } from '@/lib/admin-roster-api';
@@ -26,18 +26,15 @@ export function useAdminRoster(params: RosterListParams) {
  * 메모를 저장하고 명부 표를 다 받은 뒤에 끝낸다: 편집을 그 뒤에 닫아야 옛 메모가 잠깐 보이지 않는다.
  */
 export function useUpdateNote(onSuccess: (id: number) => void) {
-  const client = useQueryClient();
   return useAdminMutation(
-    async ({ id, note }: { id: number; note: string | null }) => {
-      try {
-        return await adminRosterApi.updateNote(id, note);
-      } finally {
-        await client.invalidateQueries({ queryKey: ADMIN_ROSTER_KEY });
-      }
-    },
-    // 명부 표는 위에서 기다려 받았으니 나머지만 무효화한다.
+    ({ id, note }: { id: number; note: string | null }) => adminRosterApi.updateNote(id, note),
+    // 명부 표는 기다려 받으니 나머지만 무효화한다.
     READERS_KEYS,
-    { success: '메모를 저장했어요.', onSuccess: (_, { id }) => onSuccess(id) },
+    {
+      success: '메모를 저장했어요.',
+      onSuccess: (_, { id }) => onSuccess(id),
+      awaitInvalidate: [ADMIN_ROSTER_KEY],
+    },
   );
 }
 

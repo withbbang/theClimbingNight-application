@@ -1,11 +1,12 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { ReasonDialog } from '@/components/admin/ReasonDialog';
+import { SectionError } from '@/components/admin/SectionError';
 import { adminButtonClass, adminGhostButtonClass } from '@/components/admin/styles';
 import { useToast } from '@/components/admin/Toast';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -18,7 +19,6 @@ import {
   useRejectRequest,
 } from '@/hooks/use-admin-requests';
 import { defaultChoice, type Choice } from '@/lib/default-choice';
-import { errorMessage } from '@/lib/error-message';
 import { formatDateTime } from '@/lib/kst';
 import type { PageResponse } from '@/types/api/common';
 import type { BulkApproveResponse, MembershipReviewItemResponse } from '@/types/api/membership';
@@ -32,18 +32,6 @@ function bulkResultMessage({ approvedCount, skippedCount }: BulkApproveResponse)
   return skippedCount > 0
     ? `${approved} ${skippedCount}건은 처리하지 못했어요. 다른 운영진이 먼저 처리했을 수 있어요.`
     : approved;
-}
-
-function TableError({ error, onRetry }: { error: unknown; onRetry: () => void }): ReactNode {
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6">
-      <p className="font-semibold">승인 대기 목록을 불러오지 못했어요</p>
-      <p className="text-sm text-muted">{errorMessage(error)}</p>
-      <button type="button" className={adminGhostButtonClass} onClick={onRetry}>
-        다시 시도
-      </button>
-    </div>
-  );
 }
 
 /**
@@ -241,7 +229,11 @@ export function RequestTable() {
       </div>
 
       {query.isError && !query.data ? (
-        <TableError error={query.error} onRetry={() => void query.refetch()} />
+        <SectionError
+          title="승인 대기 목록을 불러오지 못했어요"
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
       ) : (
         <div
           className={`transition-opacity duration-200 ${query.isPlaceholderData ? 'opacity-60' : ''}`}

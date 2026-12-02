@@ -1,14 +1,13 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 
 import Link from 'next/link';
 
-import { adminGhostButtonClass } from '@/components/admin/styles';
+import { SectionError } from '@/components/admin/SectionError';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAdminPenalties } from '@/hooks/use-admin-penalties';
-import { errorMessage } from '@/lib/error-message';
 import type { PenaltySummaryResponse } from '@/types/api/penalty';
 
 const COLUMNS: Column<PenaltySummaryResponse>[] = [
@@ -40,18 +39,6 @@ const COLUMNS: Column<PenaltySummaryResponse>[] = [
   },
 ];
 
-function ListError({ error, onRetry }: { error: unknown; onRetry: () => void }): ReactNode {
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6">
-      <p className="font-semibold">블랙리스트를 불러오지 못했어요</p>
-      <p className="text-sm text-muted">{errorMessage(error)}</p>
-      <button type="button" className={adminGhostButtonClass} onClick={onRetry}>
-        다시 시도
-      </button>
-    </div>
-  );
-}
-
 /** 활성 블랙리스트 기록이 있는 사람 목록. 줄을 열면 그 사람의 기록 화면으로 간다. */
 export function PenaltyList() {
   const [page, setPage] = useState(0);
@@ -70,7 +57,11 @@ export function PenaltyList() {
       </h1>
 
       {query.isError && !query.data ? (
-        <ListError error={query.error} onRetry={() => void query.refetch()} />
+        <SectionError
+          title="블랙리스트를 불러오지 못했어요"
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
       ) : (
         <div
           className={`transition-opacity duration-200 ${query.isPlaceholderData ? 'opacity-60' : ''}`}

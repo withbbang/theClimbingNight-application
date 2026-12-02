@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminPenaltyApi } from '@/lib/admin-penalty-api';
@@ -29,17 +29,10 @@ export function useRosterPenalties(rosterMemberId: number | null) {
  * 닫을지는 화면이 다시 받은 기록을 보고 정한다.
  */
 export function useRevokePenalty() {
-  const client = useQueryClient();
   return useAdminMutation(
-    async ({ id, reason }: { id: number; reason: string }) => {
-      try {
-        return await adminPenaltyApi.revoke(id, reason);
-      } finally {
-        await client.invalidateQueries({ queryKey: ADMIN_PENALTIES_KEY });
-      }
-    },
+    ({ id, reason }: { id: number; reason: string }) => adminPenaltyApi.revoke(id, reason),
     // 회원 표의 블랙리스트 횟수도 바뀐다.
     [['admin', 'members']],
-    { success: '블랙리스트 기록을 취소했어요.' },
+    { success: '블랙리스트 기록을 취소했어요.', awaitInvalidate: [ADMIN_PENALTIES_KEY] },
   );
 }

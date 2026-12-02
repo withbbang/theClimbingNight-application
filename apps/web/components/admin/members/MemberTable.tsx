@@ -1,16 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 
 import Link from 'next/link';
 
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 
-import { adminGhostButtonClass } from '@/components/admin/styles';
+import { SectionError } from '@/components/admin/SectionError';
+import { Segmented } from '@/components/admin/Segmented';
 import { DataTable, type Column, type SortState } from '@/components/ui/DataTable';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAdminMembers } from '@/hooks/use-admin-members';
-import { errorMessage } from '@/lib/error-message';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDate } from '@/lib/kst';
 import { ROLE_LABEL } from '@/lib/member-labels';
 import type { MemberListParams } from '@/lib/admin-member-api';
@@ -124,53 +125,6 @@ const COLUMNS: Column<MemberResponse>[] = [
   },
 ];
 
-interface SegmentedProps<V> {
-  label: string;
-  options: { value: V; label: string }[];
-  value: V;
-  onChange: (value: V) => void;
-}
-
-/** 하나만 고르는 버튼 묶음. 고른 것은 aria-pressed. */
-function Segmented<V>({ label, options, value, onChange }: SegmentedProps<V>) {
-  return (
-    <div role="group" aria-label={label} className="flex rounded-xl bg-surface p-1">
-      {options.map((option) => {
-        const pressed = option.value === value;
-        return (
-          <button
-            key={option.label}
-            type="button"
-            aria-pressed={pressed}
-            onClick={() => {
-              if (!pressed) {
-                onChange(option.value);
-              }
-            }}
-            className={`press min-h-8 rounded-lg px-3 text-sm font-semibold whitespace-nowrap ${
-              pressed ? 'bg-rail text-rail-text' : 'text-muted hover:text-text'
-            }`}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function TableError({ error, onRetry }: { error: unknown; onRetry: () => void }): ReactNode {
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6">
-      <p className="font-semibold">회원 목록을 불러오지 못했어요</p>
-      <p className="text-sm text-muted">{errorMessage(error)}</p>
-      <button type="button" className={adminGhostButtonClass} onClick={onRetry}>
-        다시 시도
-      </button>
-    </div>
-  );
-}
-
 /**
  * 회원 큰 표. 검색·등급·기간·정렬·페이지를 바꾸면 첫 페이지로 가고 고른 줄을 비운다
  * (보이지 않는 줄을 바꾸는 일이 없게).
@@ -186,41 +140,21 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
     page: 0,
   });
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const appliedSearch = useRef('');
-
-  useEffect(
-    () => () => {
-      if (searchTimer.current) {
-        clearTimeout(searchTimer.current);
-      }
-    },
-    [],
-  );
-
-  const query = useAdminMembers(params);
-  const rows = query.data?.items;
+  // 앞뒤 공백만 바꿨으면 같은 조건이니 페이지와 고른 줄을 그대로 둔다.
+  const q = useDebouncedValue(search, SEARCH_DELAY_MS).trim();
 
   function update(change: Partial<MemberListParams>) {
     setParams((prev) => ({ ...prev, page: 0, ...change }));
     setSelected(new Set());
   }
 
-  function onSearchChange(value: string) {
-    setSearch(value);
-    if (searchTimer.current) {
-      clearTimeout(searchTimer.current);
-    }
-    searchTimer.current = setTimeout(() => {
-      const q = value.trim();
-      // 앞뒤 공백만 바꿨으면 같은 조건이니 페이지와 고른 줄을 그대로 둔다.
-      if (q === appliedSearch.current) {
-        return;
-      }
-      appliedSearch.current = q;
-      update({ q });
-    }, SEARCH_DELAY_MS);
+  // 검색어가 굳으면 렌더 중에 조건에 넣는다(effect로 맞추지 않는다).
+  if (q !== params.q) {
+    update({ q });
   }
+
+  const query = useAdminMembers(params);
+  const rows = query.data?.items;
 
   const selectedMembers = rows?.filter((member) => selected.has(member.userId)) ?? [];
 
@@ -248,7 +182,7 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
             aria-label="닉네임 검색"
             placeholder="앱 닉네임 또는 소모임 닉네임"
             value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             className="min-h-10 w-full rounded-xl border border-border/40 bg-surface py-2 pr-3 pl-9 text-sm placeholder:text-muted"
           />
         </label>
@@ -267,7 +201,11 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
       </div>
 
       {query.isError && !query.data ? (
-        <TableError error={query.error} onRetry={() => void query.refetch()} />
+        <SectionError
+          title="회원 목록을 불러오지 못했어요"
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
       ) : (
         <div
           className={`transition-opacity duration-200 ${query.isPlaceholderData ? 'opacity-60' : ''}`}

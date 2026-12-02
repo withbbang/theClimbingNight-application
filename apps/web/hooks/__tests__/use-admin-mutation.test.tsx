@@ -125,3 +125,84 @@ it('uses a custom error message and falls back to the default', async () => {
   act(() => result.current.mutate());
   expect(await screen.findByText('이미 처리됐어요.')).toBeInTheDocument();
 });
+
+describe('awaitInvalidate', () => {
+  function deferred() {
+    let resolve: () => void = () => undefined;
+    const promise = new Promise<void>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it('settles only after the awaited keys are refetched, then invalidates the rest', async () => {
+    // given
+    const { invalidate, wrapper } = setup();
+    const refetch = deferred();
+    invalidate.mockImplementation(({ queryKey } = {}) =>
+      queryKey?.[1] === 'requests' ? refetch.promise : Promise.resolve(),
+    );
+    const onSettled = vi.fn();
+    const { result } = renderHook(
+      () =>
+        useAdminMutation((id: number) => Promise.resolve(id), keys, {
+          awaitInvalidate: [['admin', 'requests']],
+        }),
+      { wrapper },
+    );
+
+    // when
+    act(() => result.current.mutate(1, { onSettled }));
+    await vi.waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'requests'] }),
+    );
+
+    // then
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['admin', 'members'] });
+    await act(async () => refetch.resolve());
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'members'] });
+  });
+
+  it('refetches the awaited keys after a failure too', async () => {
+    // given
+    const { invalidate, wrapper } = setup();
+    const { result } = renderHook(
+      () =>
+        useAdminMutation(
+          () => Promise.reject(new ApiError('COMMON_CONFLICT', '이미 처리됐어요.', 409)),
+          keys,
+          { awaitInvalidate: [['admin', 'requests']] },
+        ),
+      { wrapper },
+    );
+
+    // when
+    await act(() => result.current.mutateAsync().catch(() => undefined));
+
+    // then
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'requests'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'members'] });
+  });
+
+  it('does not refetch the awaited keys on 401', async () => {
+    // given
+    const { invalidate, wrapper } = setup();
+    const { result } = renderHook(
+      () =>
+        useAdminMutation(
+          () => Promise.reject(new ApiError('AUTH_REQUIRED', '로그인이 필요해요.', 401)),
+          keys,
+          { awaitInvalidate: [['admin', 'requests']] },
+        ),
+      { wrapper },
+    );
+
+    // when
+    await act(() => result.current.mutateAsync().catch(() => undefined));
+
+    // then
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+});

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminMemberApi, type MemberListParams } from '@/lib/admin-member-api';
@@ -40,21 +40,14 @@ export function useRoleChanges(page: number) {
  * 확인 상자가 그 뒤에 닫혀야 사라진 줄 대신 제목으로 초점이 간다.
  */
 export function useDemoteAdmin(onSuccess: (member: MemberResponse) => void) {
-  const client = useQueryClient();
   return useAdminMutation(
-    async (member: MemberResponse) => {
-      try {
-        await adminMemberApi.changeRole(member.userId, 'MEMBER');
-      } finally {
-        // 실패해도 다른 운영진이 먼저 바꿨을 수 있으니 다시 받는다.
-        await Promise.all([
-          client.invalidateQueries({ queryKey: ADMIN_MEMBERS_KEY }),
-          client.invalidateQueries({ queryKey: ADMIN_ROLE_CHANGES_KEY }),
-        ]);
-      }
-    },
+    (member: MemberResponse) => adminMemberApi.changeRole(member.userId, 'MEMBER'),
     [],
-    { onSuccess: (_, member) => onSuccess(member) },
+    {
+      onSuccess: (_, member) => onSuccess(member),
+      // 실패해도 다른 운영진이 먼저 바꿨을 수 있으니 다시 받는다.
+      awaitInvalidate: [ADMIN_MEMBERS_KEY, ADMIN_ROLE_CHANGES_KEY],
+    },
   );
 }
 
@@ -83,15 +76,12 @@ function writeOne(kind: MemberBulkKind, member: MemberResponse) {
 export function useMemberBulkWrite(
   onSuccess: (result: RunEachResult<MemberResponse>, variables: MemberBulkVariables) => void,
 ) {
-  const client = useQueryClient();
   return useAdminMutation(
-    async ({ kind, members }: MemberBulkVariables) => {
-      const result = await runEach(members, (member) => writeOne(kind, member));
-      await client.invalidateQueries({ queryKey: ADMIN_MEMBERS_KEY });
-      return result;
-    },
-    // 회원 목록은 위에서 기다려 받았으니 처리할 일과 운영진 화면의 등급 변경 기록만 더 무효화한다.
+    ({ kind, members }: MemberBulkVariables) =>
+      runEach(members, (member) => writeOne(kind, member)),
+    // 처리할 일과 운영진 화면의 등급 변경 기록은 기다리지 않고 무효화만 한다.
     [['admin', 'todo'], ADMIN_ROLE_CHANGES_KEY],
-    { onSuccess },
+    // runEach는 거부하지 않으니 401에서 멈춰도 다시 받는다. 그 401로 셸이 세션을 확인한다.
+    { onSuccess, awaitInvalidate: [ADMIN_MEMBERS_KEY] },
   );
 }

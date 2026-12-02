@@ -7,14 +7,14 @@ import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ReasonDialog } from '@/components/admin/ReasonDialog';
-import { adminDangerButtonClass, adminGhostButtonClass } from '@/components/admin/styles';
+import { SectionError } from '@/components/admin/SectionError';
+import { adminDangerButtonClass } from '@/components/admin/styles';
 import {
   ADMIN_PENALTIES_KEY,
   useRevokePenalty,
   useRosterPenalties,
 } from '@/hooks/use-admin-penalties';
 import { isNotFound } from '@/lib/api-error';
-import { errorMessage } from '@/lib/error-message';
 import { formatDate } from '@/lib/kst';
 import type { PenaltyResponse, RosterPenaltiesResponse } from '@/types/api/penalty';
 
@@ -84,17 +84,11 @@ export function PenaltyDetail({ rosterId }: { rosterId: number | null }) {
       <div className={wrapClass}>
         <h1 className="text-2xl font-extrabold tracking-tight">블랙리스트 기록</h1>
         {query.isError ? (
-          <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6">
-            <p className="font-semibold">기록을 불러오지 못했어요</p>
-            <p className="text-sm text-muted">{errorMessage(query.error)}</p>
-            <button
-              type="button"
-              className={adminGhostButtonClass}
-              onClick={() => void query.refetch()}
-            >
-              다시 시도
-            </button>
-          </div>
+          <SectionError
+            title="기록을 불러오지 못했어요"
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          />
         ) : (
           <p role="status" className="text-sm text-muted">
             불러오는 중…

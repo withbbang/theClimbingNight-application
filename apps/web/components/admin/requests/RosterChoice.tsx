@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 import { motion } from 'motion/react';
 
 import { useRosterSearch } from '@/hooks/use-admin-requests';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { isContested, type Choice } from '@/lib/default-choice';
 import { errorMessage } from '@/lib/error-message';
 import type { MembershipReviewItemResponse } from '@/types/api/membership';
@@ -55,13 +56,8 @@ interface RosterSearchProps {
 /** 닉네임이 바뀐 사람을 위해 연결되지 않은 명부를 찾는다. 입력을 멈추고 300ms 뒤에 찾는다. */
 function RosterSearch({ target, radioName, shownIds, disabled, onSelect }: RosterSearchProps) {
   const [text, setText] = useState('');
-  const [q, setQ] = useState('');
+  const q = useDebouncedValue(text, SEARCH_DELAY_MS).trim();
   const query = useRosterSearch(q);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(text.trim()), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [text]);
 
   let results: ReactNode = null;
   if (q !== '') {

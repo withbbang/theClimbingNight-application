@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminMembershipApi } from '@/lib/admin-membership-api';
@@ -41,16 +41,7 @@ export function useRosterSearch(q: string) {
  * 성공이든 실패든 목록을 다 받은 뒤에 끝낸다. 다른 운영진이 먼저 처리했으면(409) 그 줄이 사라진다.
  * 그 뒤에 끝나야 화면이 사라진 줄 대신 제목으로 초점을 옮기고 확인 상자를 닫는다.
  */
-function useRefetchAfter() {
-  const client = useQueryClient();
-  return async <T>(write: () => Promise<T>) => {
-    try {
-      return await write();
-    } finally {
-      await client.invalidateQueries({ queryKey: ADMIN_REQUESTS_KEY });
-    }
-  };
-}
+const AWAIT_KEYS = [ADMIN_REQUESTS_KEY];
 
 export interface ApproveVariables {
   request: MembershipReviewItemResponse;
@@ -58,12 +49,10 @@ export interface ApproveVariables {
 }
 
 export function useApproveRequest(onSuccess: (variables: ApproveVariables) => void) {
-  const refetchAfter = useRefetchAfter();
   return useAdminMutation(
-    ({ request, body }: ApproveVariables) =>
-      refetchAfter(() => adminMembershipApi.approve(request.id, body)),
+    ({ request, body }: ApproveVariables) => adminMembershipApi.approve(request.id, body),
     AFFECTED_KEYS,
-    { onSuccess: (_, variables) => onSuccess(variables) },
+    { onSuccess: (_, variables) => onSuccess(variables), awaitInvalidate: AWAIT_KEYS },
   );
 }
 
@@ -73,12 +62,10 @@ export interface RejectVariables {
 }
 
 export function useRejectRequest(onSuccess: (variables: RejectVariables) => void) {
-  const refetchAfter = useRefetchAfter();
   return useAdminMutation(
-    ({ request, reason }: RejectVariables) =>
-      refetchAfter(() => adminMembershipApi.reject(request.id, reason)),
+    ({ request, reason }: RejectVariables) => adminMembershipApi.reject(request.id, reason),
     AFFECTED_KEYS,
-    { onSuccess: (_, variables) => onSuccess(variables) },
+    { onSuccess: (_, variables) => onSuccess(variables), awaitInvalidate: AWAIT_KEYS },
   );
 }
 
@@ -98,10 +85,9 @@ export function bulkApproveErrorMessage(error: unknown) {
 }
 
 export function useBulkApprove(onSuccess: (result: BulkApproveResponse) => void) {
-  const refetchAfter = useRefetchAfter();
-  return useAdminMutation(
-    () => refetchAfter(() => adminMembershipApi.bulkApprove()),
-    AFFECTED_KEYS,
-    { onSuccess, errorMessage: bulkApproveErrorMessage },
-  );
+  return useAdminMutation(() => adminMembershipApi.bulkApprove(), AFFECTED_KEYS, {
+    onSuccess,
+    errorMessage: bulkApproveErrorMessage,
+    awaitInvalidate: AWAIT_KEYS,
+  });
 }

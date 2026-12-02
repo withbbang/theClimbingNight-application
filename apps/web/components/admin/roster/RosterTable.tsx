@@ -1,17 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import Link from 'next/link';
 
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 
-import { adminGhostButtonClass } from '@/components/admin/styles';
+import { SectionError } from '@/components/admin/SectionError';
+import { Segmented } from '@/components/admin/Segmented';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAdminRoster } from '@/hooks/use-admin-roster';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import type { RosterListParams } from '@/lib/admin-roster-api';
-import { errorMessage } from '@/lib/error-message';
 import type { RosterMemberResponse } from '@/types/api/roster';
 
 import { NoteEditor } from './NoteEditor';
@@ -56,38 +57,18 @@ const COLUMNS: Column<RosterMemberResponse>[] = [
 export function RosterTable() {
   const [search, setSearch] = useState('');
   const [params, setParams] = useState<RosterListParams>({ q: '', linked: null, page: 0 });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const applied = useRef('');
-
-  useEffect(
-    () => () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-      }
-    },
-    [],
-  );
-
-  const query = useAdminRoster(params);
+  const q = useDebouncedValue(search, SEARCH_DELAY_MS).trim();
 
   function update(change: Partial<RosterListParams>) {
     setParams((prev) => ({ ...prev, page: 0, ...change }));
   }
 
-  function onSearchChange(value: string) {
-    setSearch(value);
-    if (timer.current) {
-      clearTimeout(timer.current);
-    }
-    timer.current = setTimeout(() => {
-      const q = value.trim();
-      if (q === applied.current) {
-        return;
-      }
-      applied.current = q;
-      update({ q });
-    }, SEARCH_DELAY_MS);
+  // 검색어가 굳으면 렌더 중에 조건에 넣는다(effect로 맞추지 않는다).
+  if (q !== params.q) {
+    update({ q });
   }
+
+  const query = useAdminRoster(params);
 
   return (
     <section aria-labelledby="roster-heading" className="flex flex-col gap-6">
@@ -109,46 +90,24 @@ export function RosterTable() {
             aria-label="소모임 닉네임 검색"
             placeholder="소모임 닉네임"
             value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             className="min-h-10 w-full rounded-xl border border-border/40 bg-surface py-2 pr-3 pl-9 text-sm placeholder:text-muted"
           />
         </label>
-        <div role="group" aria-label="앱 연결" className="flex rounded-xl bg-surface p-1">
-          {LINK_FILTERS.map((filter) => {
-            const pressed = filter.value === params.linked;
-            return (
-              <button
-                key={filter.label}
-                type="button"
-                aria-pressed={pressed}
-                onClick={() => {
-                  if (!pressed) {
-                    update({ linked: filter.value });
-                  }
-                }}
-                className={`press min-h-8 rounded-lg px-3 text-sm font-semibold whitespace-nowrap ${
-                  pressed ? 'bg-rail text-rail-text' : 'text-muted hover:text-text'
-                }`}
-              >
-                {filter.label}
-              </button>
-            );
-          })}
-        </div>
+        <Segmented
+          label="앱 연결"
+          options={LINK_FILTERS}
+          value={params.linked}
+          onChange={(linked) => update({ linked })}
+        />
       </div>
 
       {query.isError && !query.data ? (
-        <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6">
-          <p className="font-semibold">명부를 불러오지 못했어요</p>
-          <p className="text-sm text-muted">{errorMessage(query.error)}</p>
-          <button
-            type="button"
-            className={adminGhostButtonClass}
-            onClick={() => void query.refetch()}
-          >
-            다시 시도
-          </button>
-        </div>
+        <SectionError
+          title="명부를 불러오지 못했어요"
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
       ) : (
         <div
           className={`transition-opacity duration-200 ${query.isPlaceholderData ? 'opacity-60' : ''}`}

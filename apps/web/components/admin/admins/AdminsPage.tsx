@@ -1,17 +1,17 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 
 import Link from 'next/link';
 
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
-import { adminDangerButtonClass, adminGhostButtonClass } from '@/components/admin/styles';
+import { SectionError } from '@/components/admin/SectionError';
+import { adminDangerButtonClass } from '@/components/admin/styles';
 import { useToast } from '@/components/admin/Toast';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAdminMe } from '@/hooks/use-admin-me';
 import { useAdminList, useDemoteAdmin, useRoleChanges } from '@/hooks/use-admin-members';
-import { errorMessage } from '@/lib/error-message';
 import { objectParticle } from '@/lib/korean';
 import { formatDate, formatDateTime } from '@/lib/kst';
 import { ROLE_LABEL } from '@/lib/member-labels';
@@ -19,26 +19,6 @@ import type { MemberResponse } from '@/types/api/member';
 import type { RoleChangeLogResponse } from '@/types/api/role-change';
 
 const WITHDRAWN = '탈퇴한 회원';
-
-function SectionError({
-  title,
-  error,
-  onRetry,
-}: {
-  title: string;
-  error: unknown;
-  onRetry: () => void;
-}): ReactNode {
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6">
-      <p className="font-semibold">{title}</p>
-      <p className="text-sm text-muted">{errorMessage(error)}</p>
-      <button type="button" className={adminGhostButtonClass} onClick={onRetry}>
-        다시 시도
-      </button>
-    </div>
-  );
-}
 
 const LOG_COLUMNS: Column<RoleChangeLogResponse>[] = [
   {
