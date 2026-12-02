@@ -25,6 +25,10 @@ paths:
 - 관리자 API는 `adminFetch`(`X-Admin-Web: 1`)로만 부른다. 세션 쿠키는 `Path=/api`라 Next 서버는 세션을 모르니 로그인 확인은 클라이언트(`AdminShell`)에서 한다. 401은 `AdminShell`이 한 곳에서 처리한다. 내 정보(`['admin','me']`)의 401은 바로 로그인으로 보내고, 다른 요청의 401은 내 정보를 다시 받아 그것도 401일 때만 보낸다(쿠키를 받지 않는 API의 401을 만료로 오해하지 않게).
 - 로그인 `next` 쿼리 값은 `lib/safe-next.ts`의 `safeNext`로만 쓴다.
 - 관리자 쓰기는 `hooks/use-admin-mutation.ts`로 하고, 되돌리기 어려운 동작은 `ConfirmDialog`를 거친다. 표는 `components/ui/DataTable`, 고르기 작업은 `BulkBar`.
+- 사유를 받는 확인(거절·기록 취소 등)은 `components/admin/ReasonDialog`로 한다.
+- 여러 명 쓰기는 `lib/run-each.ts`의 `runEach`로 차례로 보낸다. 실패해도 계속하고 결과는 이름별로 알린다.
+- 검색어·기간·등급·정렬 등 표를 바꾸는 조건이 바뀌면 페이지를 0으로, 고른 줄을 비운다.
+- 줄이 사라지는 쓰기는 다시 받은 뒤 닫고, 확인 상자에 `returnFocus`로 표 제목(h1)을 넘겨 초점이 `body`로 빠지지 않게 한다.
 - 남색 레일 면(Rail·BulkBar·로그인 카드)에는 `.on-rail`을 붙인다. 안에서 포커스 윤곽은 `--rail-text`, `--danger`는 `#ff9b91`, `--on-danger`는 `#101a2e`가 된다.
 - 위험 버튼은 `adminDangerButtonClass`(`bg-danger text-on-danger`). 위험색 위에 `text-surface`를 쓰지 않는다.
 - `ConfirmDialog`는 처리 중에도 확인 버튼을 포커스 가능하게 두고(`aria-disabled`) Esc·Tab이 동작하게 한다.
