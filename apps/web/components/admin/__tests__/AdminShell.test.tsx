@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'motion/react';
 
@@ -151,7 +151,8 @@ it('keeps the screen when another query is 401 but the session is still valid', 
   const { client } = renderShell(<Probe path="/a" />);
 
   await waitFor(() => expect(meCalls(server)).toBe(2));
-  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+  await waitFor(() => expect(client.getQueryState(['probe', '/a'])?.status).toBe('error'));
+  await act(async () => {});
   expect(meCalls(server)).toBe(2);
   expect(replace).not.toHaveBeenCalled();
   expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toBeInTheDocument();
@@ -159,12 +160,13 @@ it('keeps the screen when another query is 401 but the session is still valid', 
 
 it('redirects with next when another query is 401 and the session check is 401 too', async () => {
   pathname = '/admin/members';
-  mockServer({ '/users/me': meThenExpired(), '/a': authRequired });
+  const server = mockServer({ '/users/me': meThenExpired(), '/a': authRequired });
 
-  const { client } = renderShell(<Probe path="/a" />);
+  renderShell(<Probe path="/a" />);
 
   await waitFor(() => expect(replace).toHaveBeenCalled());
-  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+  await waitFor(() => expect(meCalls(server)).toBeGreaterThanOrEqual(2));
+  await act(async () => {});
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
 });
@@ -186,8 +188,9 @@ it('checks the session once and redirects once when two queries are 401 together
 
   client.setQueryData(['admin', 'members'], ['크림프장인']);
   await waitFor(() => expect(replace).toHaveBeenCalled());
-  // 두 쿼리가 모두 끝날 때까지 기다린 뒤 다시 센다.
-  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+  // 확인 요청이 나간 것을 본 뒤 한 번 더 흘려 보내고 센다.
+  await waitFor(() => expect(meCalls(server)).toBeGreaterThanOrEqual(2));
+  await act(async () => {});
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
   // 처음 받은 것 + 확인 한 번. 그 뒤 비운 캐시를 다시 받는 건 로그인 화면으로 가는 중이라 세지 않는다.
@@ -207,7 +210,11 @@ it('shares one session check when two queries are 401 while the session is valid
   );
 
   await waitFor(() => expect(meCalls(server)).toBe(2));
-  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+  await waitFor(() => {
+    expect(client.getQueryState(['probe', '/a'])?.status).toBe('error');
+    expect(client.getQueryState(['probe', '/b'])?.status).toBe('error');
+  });
+  await act(async () => {});
   expect(meCalls(server)).toBe(2);
   expect(replace).not.toHaveBeenCalled();
 });
@@ -229,15 +236,17 @@ it('rechecks the session when a mutation is 401', async () => {
 });
 
 it('keeps the session and shows the error when a write gets 401 but me is fine', async () => {
-  mockServer({ '/users/me': ok(admin), 'POST /x': authRequired });
-  const { client } = renderShell(<WriteButton />);
+  const server = mockServer({ '/users/me': ok(admin), 'POST /x': authRequired });
+  renderShell(<WriteButton />);
 
   await userEvent.click(await screen.findByRole('button', { name: '쓰기' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '이 화면에서 쓸 수 없는 요청이에요. 페이지를 새로 고친 뒤 다시 해 주세요.',
   );
-  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+  // 쓰기가 401을 받은 뒤 세션을 다시 확인한 것까지 본 다음에 센다.
+  await waitFor(() => expect(meCalls(server)).toBe(2));
+  await act(async () => {});
   expect(replace).not.toHaveBeenCalled();
 });
 
@@ -262,13 +271,13 @@ it('logs out and goes to login', async () => {
 
 it('treats a 401 logout as logged out', async () => {
   mockServer({ '/users/me': ok(admin), 'DELETE /web-sessions/current': authRequired });
-  const { client } = renderShell(<p>본문</p>);
+  renderShell(<p>본문</p>);
   await screen.findByText('본문');
 
   await userEvent.click(screen.getByRole('button', { name: '로그아웃' }));
 
   await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login'));
-  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+  await act(async () => {});
   expect(replace).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

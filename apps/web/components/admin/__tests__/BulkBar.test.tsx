@@ -76,27 +76,37 @@ it('uses the rail focus outline', () => {
   expect(screen.getByRole('region', { name: '고른 줄 작업' })).toHaveClass('on-rail');
 });
 
-it('brings the bar back and drops inert when picked again while it is leaving', async () => {
-  // given
-  // 나가는 움직임을 실제로 돌려 막대가 잠시 남아 있게 한다.
+/** 나가는 움직임을 실제로 돌려 막대가 잠시 남아 있게 한다(skipAnimations는 바로 지워 버린다). */
+function leavingBar() {
   const bar = (count: number) => (
     <BulkBar count={count}>
       <button type="button">자격 해제</button>
     </BulkBar>
   );
-  const { rerender } = render(bar(2));
+  const view = render(bar(2));
   const region = () => screen.getByRole('region', { name: '고른 줄 작업' });
+  const first = region();
+  view.rerender(bar(0));
+  return { bar, rerender: view.rerender, region, first };
+}
 
-  // when
-  rerender(bar(0));
+it('marks the bar inert while it is leaving', () => {
+  // given
+  const { region } = leavingBar();
 
   // then
   expect(region()).toHaveAttribute('inert');
+});
+
+it('brings the same bar back and drops inert when picked again while it is leaving', async () => {
+  // given
+  const { bar, rerender, region, first } = leavingBar();
 
   // when
   rerender(bar(1));
 
   // then
   await waitFor(() => expect(region()).not.toHaveAttribute('inert'));
+  expect(region()).toBe(first);
   expect(region()).toHaveTextContent('1명 골랐어요');
 });

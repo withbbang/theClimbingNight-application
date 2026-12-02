@@ -29,13 +29,17 @@ function Harness({ onCancel = vi.fn() }: { onCancel?: () => void }) {
   );
 }
 
-it('ignores Escape while a Hangul composition is in progress', async () => {
-  // given
+async function openDialog(onCancel: () => void) {
   const user = userEvent.setup();
-  const onCancel = vi.fn();
   renderWithMotion(<Harness onCancel={onCancel} />);
   await user.click(screen.getByRole('button', { name: '열기' }));
-  const input = screen.getByRole('textbox', { name: '취소 사유' });
+  return screen.getByRole('textbox', { name: '취소 사유' });
+}
+
+it('ignores Escape while a Hangul composition is in progress', async () => {
+  // given
+  const onCancel = vi.fn();
+  const input = await openDialog(onCancel);
 
   // when
   fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
@@ -43,6 +47,12 @@ it('ignores Escape while a Hangul composition is in progress', async () => {
   // then
   expect(onCancel).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('closes on a plain Escape', async () => {
+  // given
+  const onCancel = vi.fn();
+  const input = await openDialog(onCancel);
 
   // when
   fireEvent.keyDown(input, { key: 'Escape' });

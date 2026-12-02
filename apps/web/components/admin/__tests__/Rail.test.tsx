@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from '@testing-library/react';
 import { MotionConfig } from 'motion/react';
 
 import { Rail } from '@/components/admin/Rail';
@@ -45,7 +45,24 @@ it('shows the pending count as a hold badge on 승인 대기', async () => {
   expect(requestsLink()).toHaveAttribute('href', '/admin/requests');
 });
 
-it('hides the badge when nothing is pending', async () => {
+it('removes the badge when the pending count drops to zero', async () => {
+  // given
+  let count = 3;
+  mockServer({ [PENDING_COUNT_PATH]: () => countOf(count) });
+  const { client } = renderRail();
+  const badge = await screen.findByLabelText('승인 대기 3건');
+
+  // when
+  count = 0;
+  await act(() => client.invalidateQueries({ queryKey: ['admin', 'todo', 'pending'] }));
+
+  // then
+  await waitForElementToBeRemoved(badge);
+  expect(within(requestsLink()).queryByLabelText(/승인 대기 \d+건/)).not.toBeInTheDocument();
+  expect(requestsLink()).toHaveAccessibleName('승인 대기');
+});
+
+it('shows no badge when nothing is pending from the start', async () => {
   // given
   const server = mockServer({ [PENDING_COUNT_PATH]: countOf(0) });
 
@@ -53,9 +70,10 @@ it('hides the badge when nothing is pending', async () => {
   const { client } = renderRail();
 
   // then
-  await vi.waitFor(() => expect(server.paths).toContain(PENDING_COUNT_PATH));
-  // 응답이 반영될 때까지 기다린다.
-  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  // 응답이 화면에 반영된 것(질의 성공)을 본 뒤에 없음을 확인한다.
+  await waitFor(() => expect(client.getQueryData(['admin', 'todo', 'pending'])).toBe(0));
+  await act(async () => {});
+  expect(server.paths).toContain(PENDING_COUNT_PATH);
   expect(within(requestsLink()).queryByLabelText(/승인 대기 \d+건/)).not.toBeInTheDocument();
   expect(requestsLink()).toHaveAccessibleName('승인 대기');
 });
