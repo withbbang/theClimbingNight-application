@@ -36,7 +36,7 @@ export function Rail({ me, pathname, pending, onLogout, onLogoutAll }: RailProps
         <span className="font-bold tracking-tight max-lg:sr-only">벽헤는밤 운영</span>
       </div>
 
-      <nav aria-label="운영 메뉴" className="flex-1 overflow-y-auto px-3">
+      <nav aria-label="운영 메뉴" className="flex-1 overflow-y-auto px-3 py-1.5">
         {ADMIN_NAV.map(({ group, items }) => (
           <div key={group || 'top'} className="mb-7">
             {group && (

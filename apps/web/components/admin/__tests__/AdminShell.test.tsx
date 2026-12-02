@@ -100,6 +100,15 @@ it('renders the rail with my nickname for an admin', async () => {
   expect(screen.getByText('크림프장인')).toBeInTheDocument();
 });
 
+it('keeps vertical padding in the scrolling menu so the focus outline is not clipped', async () => {
+  mockServer({ '/users/me': ok(admin) });
+
+  renderShell(<p>본문</p>);
+
+  await screen.findByText('본문');
+  expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toHaveClass('overflow-y-auto', 'py-1.5');
+});
+
 it('hides the console and shows the notice on small screens', async () => {
   mockServer({ '/users/me': ok(admin) });
 
