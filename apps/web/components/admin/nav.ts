@@ -4,6 +4,7 @@ import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
 import { UserCheckIcon } from '@phosphor-icons/react/dist/csr/UserCheck';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
+import { WarningOctagonIcon } from '@phosphor-icons/react/dist/csr/WarningOctagon';
 
 export interface AdminNavItem {
   href: string;
@@ -28,6 +29,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { href: '/admin/members', label: '회원', icon: UsersThreeIcon },
       { href: '/admin/requests', label: '승인 대기', icon: UserCheckIcon, badge: 'requests' },
       { href: '/admin/roster', label: '명부', icon: AddressBookIcon },
+      { href: '/admin/penalties', label: '블랙리스트', icon: WarningOctagonIcon },
     ],
   },
   { group: '운영', items: [{ href: '/admin/admins', label: '운영진', icon: ShieldStarIcon }] },

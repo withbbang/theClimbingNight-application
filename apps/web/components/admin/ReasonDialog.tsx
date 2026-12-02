@@ -12,7 +12,7 @@ import {
 /** API가 받는 사유 최대 길이. */
 const REASON_MAX = 200;
 
-interface RejectDialogProps {
+interface ReasonDialogProps {
   open: boolean;
   title: string;
   /** 대상 이름과 결과를 적는다. */
@@ -30,8 +30,8 @@ interface RejectDialogProps {
   onCancel: () => void;
 }
 
-/** ConfirmDialog에 사유 입력을 더한 상자. 열면 입력란에 초점, 열 때마다 빈 칸으로 시작한다. */
-export function RejectDialog({
+/** ConfirmDialog에 사유(1~200자) 입력을 더한 상자. 열면 입력란에 초점, 열 때마다 빈 칸으로 시작한다. */
+export function ReasonDialog({
   open,
   title,
   description,
@@ -42,7 +42,7 @@ export function RejectDialog({
   returnFocus,
   onConfirm,
   onCancel,
-}: RejectDialogProps) {
+}: ReasonDialogProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [reason, setReason] = useState('');

@@ -5,6 +5,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
+import { ReasonDialog } from '@/components/admin/ReasonDialog';
 import { adminButtonClass, adminGhostButtonClass } from '@/components/admin/styles';
 import { useToast } from '@/components/admin/Toast';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -22,7 +23,6 @@ import { formatDateTime } from '@/lib/kst';
 import type { PageResponse } from '@/types/api/common';
 import type { BulkApproveResponse, MembershipReviewItemResponse } from '@/types/api/membership';
 
-import { RejectDialog } from './RejectDialog';
 import { RosterChoice } from './RosterChoice';
 
 function bulkResultMessage({ approvedCount, skippedCount }: BulkApproveResponse) {
@@ -257,7 +257,7 @@ export function RequestTable() {
         <Pagination page={page} totalPages={query.data.totalPages} onChange={setPage} />
       )}
 
-      <RejectDialog
+      <ReasonDialog
         open={rejectOpen}
         title={rejecting ? `${rejecting.user.nickname}의 신청을 거절할까요?` : ''}
         description={

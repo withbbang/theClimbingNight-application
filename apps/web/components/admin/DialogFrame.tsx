@@ -86,6 +86,10 @@ export function DialogFrame({
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
+      // 한글 조합 중 Esc는 조합만 취소한다.
+      if (event.nativeEvent.isComposing) {
+        return;
+      }
       event.stopPropagation();
       onCancel();
       return;
