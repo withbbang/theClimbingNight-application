@@ -1,5 +1,6 @@
 package com.theclimbingnight.meetup.controller;
 
+import com.theclimbingnight.auth.web.AdminWebApi;
 import com.theclimbingnight.auth.web.AuthenticatedUser;
 import com.theclimbingnight.auth.web.CurrentUser;
 import com.theclimbingnight.auth.web.RequireRole;
@@ -42,6 +43,7 @@ public class MeetupController {
 		this.meetupQueryService = meetupQueryService;
 	}
 
+	@AdminWebApi
 	@RequireRole(Role.MEMBER)
 	@GetMapping
 	public ApiResponse<List<MeetupSummaryResponse>> list(@CurrentUser AuthenticatedUser user,

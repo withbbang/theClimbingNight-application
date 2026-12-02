@@ -111,6 +111,17 @@ class AdminWebSessionIntegrationTest {
 	}
 
 	@Test
+	void 운영진_웹_쿠키로_벙_목록을_본다() throws Exception {
+		// given
+		User admin = saveUser("웹세션벙목록", Role.ADMIN);
+		Cookie cookie = login(admin);
+
+		// when, then
+		mockMvc.perform(get("/api/v1/meetups").param("from", "2026-11-25").param("to", "2026-12-02").cookie(cookie))
+				.andExpect(status().isOk());
+	}
+
+	@Test
 	void 강등되면_웹_세션이_바로_막힌다() throws Exception {
 		// given
 		User admin = saveUser("웹세션강등", Role.ADMIN);
