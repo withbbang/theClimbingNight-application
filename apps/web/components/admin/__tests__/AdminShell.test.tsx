@@ -7,6 +7,7 @@ import { MotionConfig } from 'motion/react';
 
 import { AdminShell } from '@/components/admin/AdminShell';
 import { ToastProvider } from '@/components/admin/Toast';
+import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminFetch } from '@/lib/api';
 import { fail, mockServer, ok } from '@/test-utils/server';
 
@@ -38,6 +39,11 @@ function renderShell(ui: ReactElement) {
 function Probe({ path }: { path: string }) {
   useQuery({ queryKey: ['probe', path], queryFn: () => adminFetch(path) });
   return null;
+}
+
+function WriteButton() {
+  const write = useAdminMutation(() => adminFetch('/x', { method: 'POST' }), []);
+  return <button onClick={() => write.mutate()}>쓰기</button>;
 }
 
 beforeEach(() => {
@@ -220,6 +226,19 @@ it('rechecks the session when a mutation is 401', async () => {
   await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin'));
   expect(meCalls(server)).toBeGreaterThanOrEqual(2);
   expect(replace).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the session and shows the error when a write gets 401 but me is fine', async () => {
+  mockServer({ '/users/me': ok(admin), 'POST /x': authRequired });
+  renderShell(<WriteButton />);
+
+  await userEvent.click(await screen.findByRole('button', { name: '쓰기' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '이 화면에서 쓸 수 없는 요청이에요. 페이지를 새로 고친 뒤 다시 해 주세요.',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(replace).not.toHaveBeenCalled();
 });
 
 it('logs out and goes to login', async () => {

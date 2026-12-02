@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, renderHook, screen } from '@testing-library/react';
 import { MotionConfig } from 'motion/react';
 
 import { ToastProvider } from '@/components/admin/Toast';
@@ -82,7 +82,7 @@ it('shows the error message toast', async () => {
   expect(screen.queryByText('처리했어요')).not.toBeInTheDocument();
 });
 
-it('leaves a 401 to the shell without a toast or refetching', async () => {
+it('shows an error toast on 401 without invalidating', async () => {
   const { invalidate, wrapper } = setup();
   const { result } = renderHook(
     () =>
@@ -95,8 +95,9 @@ it('leaves a 401 to the shell without a toast or refetching', async () => {
 
   act(() => result.current.mutate());
 
-  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '이 화면에서 쓸 수 없는 요청이에요. 페이지를 새로 고친 뒤 다시 해 주세요.',
+  );
   // 세션이 끝났다면 다시 받아도 401만 늘어난다. 이동 여부는 AdminShell이 정한다.
   expect(invalidate).not.toHaveBeenCalled();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
