@@ -1,0 +1,31 @@
+import { safeNext } from '@/lib/safe-next';
+
+it('keeps /admin/members?page=2', () => {
+  expect(safeNext('/admin/members?page=2')).toBe('/admin/members?page=2');
+});
+
+it.each(['/admin', '/admin?tab=1', '/admin/'])('keeps %s', (next) => {
+  expect(safeNext(next)).toBe(next);
+});
+
+it.each([
+  null,
+  '',
+  '/',
+  '//evil.com',
+  '/\\evil.com',
+  '\\\\evil.com',
+  'https://evil.com',
+  'javascript:alert(1)',
+  '/admin/login',
+  '/admin/login?next=/admin',
+  '/app/notices',
+  '/admin.evil.com',
+  '/administrator',
+  '/admin//evil.com',
+  '/admin/../notices',
+  '/admin/\\evil.com',
+  '/admin\n//evil.com',
+])('falls back to /admin for %s', (next) => {
+  expect(safeNext(next)).toBe('/admin');
+});
