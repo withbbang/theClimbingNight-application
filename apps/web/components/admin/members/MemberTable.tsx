@@ -19,7 +19,6 @@ import type { MemberPeriod, MemberResponse } from '@/types/api/member';
 
 import { MemberBulkActions } from './MemberBulkActions';
 
-const SEARCH_DELAY_MS = 300;
 const DEFAULT_SORT: SortState = { key: 'nickname', dir: 'asc' };
 
 const PERIODS: { value: MemberPeriod; label: string }[] = [
@@ -143,7 +142,7 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
   });
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   // 앞뒤 공백만 바꿨으면 같은 조건이니 페이지와 고른 줄을 그대로 둔다.
-  const q = useDebouncedValue(search, SEARCH_DELAY_MS).trim();
+  const q = useDebouncedValue(search).trim();
 
   function update(change: Partial<MemberListParams>) {
     setParams((prev) => ({ ...prev, page: 0, ...change }));
@@ -157,6 +156,11 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
 
   const query = useAdminMembers(params);
   const rows = query.data?.items;
+
+  // 자격 해제 등으로 마지막 페이지가 비면 앞 페이지로 간다.
+  if (query.data && !query.isPlaceholderData && query.data.items.length === 0 && params.page > 0) {
+    setParams((prev) => ({ ...prev, page: prev.page - 1 }));
+  }
 
   // 조건을 바꾼 뒤 새 목록이 오기 전(이전 목록)에는 고르기와 일괄 막대를 끈다.
   const selectedMembers = query.isPlaceholderData

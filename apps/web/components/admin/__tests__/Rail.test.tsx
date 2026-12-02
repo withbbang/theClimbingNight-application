@@ -77,3 +77,17 @@ it('shows no badge when nothing is pending from the start', async () => {
   expect(within(requestsLink()).queryByLabelText(/승인 대기 \d+건/)).not.toBeInTheDocument();
   expect(requestsLink()).toHaveAccessibleName('승인 대기');
 });
+
+it('fits a 99+ badge inside the narrow rail', async () => {
+  // given
+  mockServer({ [PENDING_COUNT_PATH]: countOf(120) });
+
+  // when
+  renderRail();
+
+  // then
+  const badge = await screen.findByLabelText('승인 대기 120건');
+  expect(badge).toHaveTextContent('99+');
+  // jsdom은 배치를 재지 못해 좁은 레일(max-lg)에서 쓰는 클래스를 확인한다.
+  expect(badge).toHaveClass('max-lg:text-[10px]', 'max-lg:px-1', 'max-lg:-right-1');
+});

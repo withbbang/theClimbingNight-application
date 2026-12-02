@@ -16,3 +16,9 @@ describe('objectParticle', () => {
     expect(objectParticle('회원1')).toBe('을(를)');
   });
 });
+
+describe('objectParticle with an empty word', () => {
+  it('writes both', () => {
+    expect(objectParticle('')).toBe('을(를)');
+  });
+});

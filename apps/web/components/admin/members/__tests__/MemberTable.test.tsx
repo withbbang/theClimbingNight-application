@@ -303,3 +303,30 @@ it('sorts by recent penalties from the second penalty sort button', async () => 
     'ascending',
   );
 });
+
+it('goes back a page when the last page empties', async () => {
+  // given
+  let revoked = false;
+  const server = mockServer({
+    [membersPath()]: pageOf([member(1)], 0, 2),
+    [membersPath({ page: 1 })]: () =>
+      revoked ? pageOf([], 1, 1) : pageOf([member(51, { nickname: '크림프장인' })], 1, 2),
+    'DELETE /members/51': () => {
+      revoked = true;
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  renderMembers();
+  await user.click(await screen.findByRole('button', { name: '다음' }));
+  await user.click(
+    within(await screen.findByRole('row', { name: /크림프장인/ })).getByRole('checkbox'),
+  );
+
+  // when
+  await user.click(screen.getByRole('button', { name: '자격 해제' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '자격 해제' }));
+
+  // then
+  await waitFor(() => expect(server.paths.at(-1)).toBe(membersPath({ page: 0 })));
+});

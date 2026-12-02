@@ -189,7 +189,10 @@ export function RequestTable() {
   ];
 
   const total = query.data?.totalElements ?? 0;
-  const bulkCount = rows?.filter((request) => request.bulkApprovable).length ?? 0;
+  // 페이지를 바꾼 뒤 새 목록이 오기 전(이전 목록)에는 일괄 승인 건수를 0으로 본다.
+  const bulkCount = query.isPlaceholderData
+    ? 0
+    : (rows?.filter((request) => request.bulkApprovable).length ?? 0);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-8 lg:p-12">
@@ -213,7 +216,7 @@ export function RequestTable() {
             수 있어요.
           </p>
         </div>
-        {total > 0 && (
+        {total > 0 && !query.isPlaceholderData && (
           <button
             type="button"
             className={adminButtonClass}

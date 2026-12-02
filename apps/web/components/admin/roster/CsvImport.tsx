@@ -72,7 +72,9 @@ export function CsvImport() {
 
   function onPick(event: ChangeEvent<HTMLInputElement>) {
     // 올리는 중에는 선택을 받지 않는다: 결과와 고른 파일이 엇갈리지 않게.
+    // 드롭한 파일도 change로 오니, 입력을 비워 새 이름이 올리는 중인 파일처럼 남지 않게 한다.
     if (upload.isPending) {
+      event.target.value = '';
       return;
     }
     const picked = event.target.files?.[0] ?? null;
@@ -135,7 +137,7 @@ export function CsvImport() {
           type="file"
           accept=".csv,text/csv"
           onChange={onPick}
-          // 올리는 중에는 선택 창을 열지 않는다(입력에 올리는 파일 이름이 그대로 남는다).
+          // 올리는 중에는 선택 창을 열지 않는다. 고른 파일은 올리기를 누를 때 입력에서 비우므로, 막지 않으면 새 이름이 올리는 중인 파일처럼 보인다.
           onClick={(event) => {
             if (upload.isPending) event.preventDefault();
           }}

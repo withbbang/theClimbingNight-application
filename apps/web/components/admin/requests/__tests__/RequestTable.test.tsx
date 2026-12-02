@@ -331,3 +331,38 @@ it('shows the empty state', async () => {
   ).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '일괄 승인' })).not.toBeInTheDocument();
 });
+
+it('hides bulk approve until the new page arrives', async () => {
+  // given
+  const page = (items: MembershipReviewItemResponse[], index: number) =>
+    ok({ items, page: index, size: 50, totalElements: 60, totalPages: 2 });
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const server = mockServer({
+    [LIST_PATH]: page([CRIMP], 0),
+    '/membership-requests?status=PENDING&page=1&size=50': page([request(2), request(3)], 1),
+  });
+  const served = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('page=1')) {
+      await gate;
+    }
+    return served(input, init);
+  });
+  const user = userEvent.setup();
+  renderRequests();
+  await screen.findByText('크림프장인');
+  expect(screen.getByRole('button', { name: '일괄 승인' })).toBeInTheDocument();
+
+  // when
+  await user.click(screen.getByRole('button', { name: '다음' }));
+
+  // then
+  expect(screen.queryByRole('button', { name: '일괄 승인' })).not.toBeInTheDocument();
+  release();
+  await screen.findByText('신청2');
+  expect(screen.getByRole('button', { name: '일괄 승인' })).toBeInTheDocument();
+  expect(server.paths).toContain('/membership-requests?status=PENDING&page=1&size=50');
+});

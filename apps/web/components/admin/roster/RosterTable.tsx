@@ -17,7 +17,6 @@ import type { RosterMemberResponse } from '@/types/api/roster';
 
 import { NoteEditor } from './NoteEditor';
 
-const SEARCH_DELAY_MS = 300;
 
 const LINK_FILTERS: { value: boolean | null; label: string }[] = [
   { value: null, label: '전체' },
@@ -57,7 +56,7 @@ const COLUMNS: Column<RosterMemberResponse>[] = [
 export function RosterTable() {
   const [search, setSearch] = useState('');
   const [params, setParams] = useState<RosterListParams>({ q: '', linked: null, page: 0 });
-  const q = useDebouncedValue(search, SEARCH_DELAY_MS).trim();
+  const q = useDebouncedValue(search).trim();
 
   function update(change: Partial<RosterListParams>) {
     setParams((prev) => ({ ...prev, page: 0, ...change }));

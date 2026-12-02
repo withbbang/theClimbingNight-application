@@ -12,7 +12,6 @@ import { errorMessage } from '@/lib/error-message';
 import type { MembershipReviewItemResponse } from '@/types/api/membership';
 import type { RosterCandidateResponse } from '@/types/api/roster';
 
-const SEARCH_DELAY_MS = 300;
 // 표의 체크박스와 같은 색. 노랑은 흰 표면에서 비텍스트 대비 3:1에 못 미친다.
 const radioClass = 'mt-0.5 size-4 shrink-0 cursor-pointer accent-text';
 
@@ -56,7 +55,7 @@ interface RosterSearchProps {
 /** 닉네임이 바뀐 사람을 위해 연결되지 않은 명부를 찾는다. 입력을 멈추고 300ms 뒤에 찾는다. */
 function RosterSearch({ target, radioName, shownIds, disabled, onSelect }: RosterSearchProps) {
   const [text, setText] = useState('');
-  const q = useDebouncedValue(text, SEARCH_DELAY_MS).trim();
+  const q = useDebouncedValue(text).trim();
   const query = useRosterSearch(q);
 
   let results: ReactNode = null;

@@ -42,7 +42,7 @@ function NavBadge({ label, count }: { label: string; count: number | undefined }
       initial={{ scale: 0.6, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 520, damping: 22 }}
-      className="hold grid h-5 min-w-6 place-items-center px-1.5 text-xs font-bold text-on-accent tabular-nums max-lg:absolute max-lg:top-0 max-lg:-right-2.5 lg:mr-5 lg:ml-auto"
+      className="hold grid h-5 min-w-6 place-items-center px-1.5 text-xs font-bold text-on-accent tabular-nums max-lg:absolute max-lg:top-0 max-lg:-right-1 max-lg:min-w-5 max-lg:px-1 max-lg:text-[10px] lg:mr-5 lg:ml-auto"
     >
       {count > BADGE_MAX ? `${BADGE_MAX}+` : count}
     </motion.span>

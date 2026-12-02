@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CsvImport } from '@/components/admin/roster/CsvImport';
 import { adminRosterApi } from '@/lib/admin-roster-api';
 import { networkError, timeoutError } from '@/lib/api-error';
 import { fail, mockServer, ok } from '@/test-utils/server';
+import type { RosterImportResponse } from '@/types/api/roster';
 
 import { renderAdmin } from './fixtures';
 
@@ -190,4 +191,26 @@ it('ignores a file picked while an upload is running', async () => {
   // then
   expect(input()).toHaveAttribute('aria-disabled', 'true');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('ignores a file picked by change while uploading and clears the input', async () => {
+  // given
+  let finish: (value: RosterImportResponse) => void = () => undefined;
+  const importCsv = vi.spyOn(adminRosterApi, 'importCsv').mockReturnValue(
+    new Promise<RosterImportResponse>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  renderAdmin(<CsvImport />);
+  await pickAndUpload(csv('first.csv'));
+
+  // when
+  fireEvent.change(input(), { target: { files: [csv('other.csv')] } });
+
+  // then
+  expect(importCsv).toHaveBeenCalledTimes(1);
+  expect((input() as HTMLInputElement).value).toBe('');
+  await act(async () => finish({ addedCount: 4, skipped: [], errors: [] }));
+  expect(await screen.findByText(/명을 추가했어요/)).toHaveTextContent('4명을 추가했어요');
+  expect((importCsv.mock.calls[0][0] as File).name).toBe('first.csv');
 });
