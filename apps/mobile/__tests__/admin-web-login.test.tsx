@@ -1,0 +1,62 @@
+import { act, screen } from 'expo-router/testing-library';
+
+import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
+import { press } from '@/test-utils/screen';
+import { startAs } from '@/test-utils/session';
+
+jest.mock('expo-secure-store', () =>
+  jest.requireActual('@/test-utils/native-mocks').secureStoreMock(),
+);
+jest.mock('expo-splash-screen', () => jest.requireActual('@/test-utils/native-mocks').splashMock());
+jest.mock('expo-haptics', () => jest.requireActual('@/test-utils/native-mocks').hapticsMock());
+jest.mock('@/lib/social', () => jest.requireActual('@/test-utils/native-mocks').socialMock());
+
+const CODES = 'POST /web-login-codes';
+const issued = () => ok({ code: 'K7Q2MX4P', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+
+/** 1초씩 나눠 흘린다. 한 번에 건너뛰면 다시 그려지기 전이라 다음 타이머가 잡히지 않는다. */
+async function tick(ms: number) {
+  for (let left = ms; left > 0; left -= 1000) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(Math.min(1000, left));
+    });
+  }
+}
+
+beforeEach(() => startAs('ADMIN'));
+
+it('shows the code with a dash and the address', async () => {
+  mockServer({ [CODES]: issued });
+  await renderApp('/admin/web-login');
+  expect(screen.getByText('K7Q2-MX4P')).toBeOnTheScreen();
+  expect(screen.getByText('PC에서 관리자 웹 주소를 열고 이 코드를 넣으세요.')).toBeOnTheScreen();
+  expect(screen.getByText('https://api.test/admin')).toBeOnTheScreen();
+});
+
+it('counts down every second', async () => {
+  mockServer({ [CODES]: issued });
+  await renderApp('/admin/web-login');
+  expect(screen.getByText('60초 남았어요')).toBeOnTheScreen();
+  await tick(1000);
+  expect(screen.getByText('59초 남았어요')).toBeOnTheScreen();
+});
+
+it('hides the code after it expires and asks again only on press', async () => {
+  const server = mockServer({ [CODES]: issued });
+  await renderApp('/admin/web-login');
+  await tick(60_000);
+  expect(screen.queryByText('K7Q2-MX4P')).toBeNull();
+  expect(screen.getByText('시간이 지났어요')).toBeOnTheScreen();
+  await tick(5000);
+  expect(server.count(CODES)).toBe(1);
+  await press('새 코드 받기');
+  expect(server.count(CODES)).toBe(2);
+  expect(screen.getByText('K7Q2-MX4P')).toBeOnTheScreen();
+});
+
+it('shows the error message when the request fails', async () => {
+  mockServer({ [CODES]: fail(403, 'AUTH_FORBIDDEN', '권한이 없어요.') });
+  await renderApp('/admin/web-login');
+  await flush();
+  expect(screen.getByText('권한이 없어요.')).toBeOnTheScreen();
+});

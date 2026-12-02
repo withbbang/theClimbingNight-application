@@ -19,6 +19,7 @@ it.each([
   ['공지 관리', '/admin/notices'],
   ['문의 답변', '/admin/inquiries'],
   ['신고 목록', '/admin/reports'],
+  ['웹 로그인', '/admin/web-login'],
 ])('opens %s', async (label, path) => {
   await startAs('ADMIN');
   mockServer({});

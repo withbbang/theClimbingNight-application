@@ -211,6 +211,17 @@ it('stays signed in when withdrawing fails', async () => {
   expect(screen.getByText('서버에 문제가 있습니다.')).toBeOnTheScreen();
 });
 
+it('keeps the screen and shows the message when the last admin withdraws', async () => {
+  const message = '운영진이 한 명은 있어야 해요. 다른 회원을 운영진으로 지정한 뒤 탈퇴해 주세요.';
+  mockServer({ ['DELETE ' + ME]: fail(409, 'USER_WITHDRAW_LAST_ADMIN', message) });
+  const app = await renderApp('/settings/withdraw');
+  await flip('내용을 확인했어요');
+  await press('탈퇴하기');
+  expect(screen.getByText(message)).toBeOnTheScreen();
+  expect(app.getPathname()).toBe('/settings/withdraw');
+  expect(sessionStore.getState().status).toBe('authenticated');
+});
+
 const REAUTH = fail(400, 'AUTH_APPLE_REAUTH_REQUIRED', 'Apple 계정을 한 번 더 확인해야 탈퇴할 수 있어요.');
 
 it('retries withdrawal with an Apple code when the server asks', async () => {

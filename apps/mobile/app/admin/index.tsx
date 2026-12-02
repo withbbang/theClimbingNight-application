@@ -13,6 +13,7 @@ const MENUS: { label: string; href: Href }[] = [
   { label: '공지 관리', href: '/admin/notices' },
   { label: '문의 답변', href: '/admin/inquiries' },
   { label: '신고 목록', href: '/admin/reports' },
+  { label: '웹 로그인', href: '/admin/web-login' },
 ];
 
 export default function AdminMenuScreen() {
