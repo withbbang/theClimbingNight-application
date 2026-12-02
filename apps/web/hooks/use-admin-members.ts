@@ -1,0 +1,55 @@
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { useAdminMutation } from '@/hooks/use-admin-mutation';
+import { adminMemberApi, type MemberListParams } from '@/lib/admin-member-api';
+import { runEach, type RunEachResult } from '@/lib/run-each';
+import type { MemberResponse } from '@/types/api/member';
+
+export const ADMIN_MEMBERS_KEY = ['admin', 'members'] as const;
+
+/** 회원 큰 표 한 페이지. 조건을 바꾸는 동안 이전 페이지를 그대로 보여 준다. */
+export function useAdminMembers(params: MemberListParams) {
+  return useQuery({
+    queryKey: [...ADMIN_MEMBERS_KEY, params],
+    queryFn: () => adminMemberApi.list(params),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type MemberBulkKind = 'promote' | 'demote' | 'revoke';
+
+export interface MemberBulkVariables {
+  kind: MemberBulkKind;
+  members: MemberResponse[];
+}
+
+function writeOne(kind: MemberBulkKind, member: MemberResponse) {
+  switch (kind) {
+    case 'promote':
+      return adminMemberApi.changeRole(member.userId, 'ADMIN');
+    case 'demote':
+      return adminMemberApi.changeRole(member.userId, 'MEMBER');
+    case 'revoke':
+      return adminMemberApi.revoke(member.userId);
+  }
+}
+
+/**
+ * 고른 회원에게 같은 작업을 하나씩 한다. 일부가 실패해도 거부하지 않고 결과를 돌려준다(알림은 화면이 이름별로 띄운다).
+ * 목록은 다 받은 뒤에 끝낸다: 확인 상자가 그 뒤에 닫혀야 사라진 줄 대신 제목으로 초점이 간다.
+ */
+export function useMemberBulkWrite(
+  onSuccess: (result: RunEachResult<MemberResponse>, variables: MemberBulkVariables) => void,
+) {
+  const client = useQueryClient();
+  return useAdminMutation(
+    async ({ kind, members }: MemberBulkVariables) => {
+      const result = await runEach(members, (member) => writeOne(kind, member));
+      await client.invalidateQueries({ queryKey: ADMIN_MEMBERS_KEY });
+      return result;
+    },
+    // 회원 목록은 위에서 기다려 받았으니 처리할 일만 더 무효화한다.
+    [['admin', 'todo']],
+    { onSuccess },
+  );
+}

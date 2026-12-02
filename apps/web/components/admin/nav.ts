@@ -1,5 +1,6 @@
 import type { Icon } from '@phosphor-icons/react';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
+import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
 
 export interface AdminNavItem {
   href: string;
@@ -18,6 +19,7 @@ export interface AdminNavGroup {
 /** 레일 메뉴. 06은 처리할 일만 두고, 07·08이 동호회원·운영 묶음을 더한다. */
 export const ADMIN_NAV: AdminNavGroup[] = [
   { group: '', items: [{ href: '/admin', label: '처리할 일', icon: ListChecksIcon }] },
+  { group: '동호회원', items: [{ href: '/admin/members', label: '회원', icon: UsersThreeIcon }] },
 ];
 
 /** `/admin`은 정확히 같을 때만, 나머지는 아래 경로까지 지금 위치로 본다. */
