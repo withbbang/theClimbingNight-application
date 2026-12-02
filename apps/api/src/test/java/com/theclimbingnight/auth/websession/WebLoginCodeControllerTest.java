@@ -57,12 +57,13 @@ class WebLoginCodeControllerTest {
 	@Test
 	void 운영진은_코드를_받는다() throws Exception {
 		// given
-		given(webLoginCodes.issue(1L)).willReturn(new WebLoginCodeResponse("K7Q2MX4P", OffsetDateTime.now()));
+		given(webLoginCodes.issue(1L)).willReturn(new WebLoginCodeResponse("K7Q2MX4P", OffsetDateTime.now(), 60));
 
 		// when, then
 		mockMvc.perform(post("/api/v1/web-login-codes").header("Authorization", bearer(1L, Role.ADMIN)))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.data.code").value("K7Q2MX4P"));
+				.andExpect(jsonPath("$.data.code").value("K7Q2MX4P"))
+				.andExpect(jsonPath("$.data.expiresInSeconds").value(60));
 	}
 
 	@Test

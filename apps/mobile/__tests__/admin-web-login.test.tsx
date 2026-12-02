@@ -28,7 +28,11 @@ jest.mock('@/components/ui/AppText', () => {
 });
 
 const CODES = 'POST /web-login-codes';
-const issued = () => ok({ code: 'K7Q2MX4P', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+const issued = () => ok({
+    code: 'K7Q2MX4P',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    expiresInSeconds: 60,
+  });
 
 /** 1초씩 나눠 흘린다. 한 번에 건너뛰면 다시 그려지기 전이라 다음 타이머가 잡히지 않는다. */
 async function tick(ms: number) {
@@ -96,7 +100,11 @@ it('shows the error message when the request fails', async () => {
 it('counts from the arrival time even when the device clock is ahead of the server', async () => {
   mockServer({
     [CODES]: () =>
-      ok({ code: 'K7Q2MX4P', expiresAt: new Date(Date.now() - 120_000).toISOString() }),
+      ok({
+        code: 'K7Q2MX4P',
+        expiresAt: new Date(Date.now() - 120_000).toISOString(),
+        expiresInSeconds: 60,
+      }),
   });
   await renderApp('/admin/web-login');
   expect(screen.getByText('K7Q2-MX4P')).toBeOnTheScreen();
@@ -125,4 +133,20 @@ it('shows the button loading while a code is requested, first and again', async 
   await act(async () => release());
   await flush();
   expect(screen.getByText('K7Q2-MX4P')).toBeOnTheScreen();
+});
+
+it('counts down from expiresInSeconds in the response', async () => {
+  mockServer({
+    [CODES]: () =>
+      ok({
+        code: 'K7Q2MX4P',
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        expiresInSeconds: 30,
+      }),
+  });
+  await renderApp('/admin/web-login');
+  expect(screen.getByText('30초 남았어요')).toBeOnTheScreen();
+  await tick(30_000);
+  expect(screen.getByText('시간이 지났어요')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '새 코드 받기' })).toBeOnTheScreen();
 });

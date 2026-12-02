@@ -13,9 +13,6 @@ import { config } from '@/lib/config';
 import { errorMessage } from '@/lib/error-message';
 import { webLoginApi } from '@/lib/web-login-api';
 
-/** API의 WebLoginCodes.TTL과 같다. 기기 시계가 틀려도 되도록 받은 시각부터 이만큼 센다. */
-const WEB_LOGIN_CODE_TTL_MS = 60_000;
-
 /** K7Q2MX4P -> K7Q2-MX4P */
 function withDash(code: string) {
   return code.replace(/(.{4})(?=.)/g, '$1-');
@@ -30,14 +27,19 @@ function nextSecond(expiresAt: number, now: number) {
 export default function AdminWebLoginScreen() {
   const { colors, radius, space } = useTheme();
   const [expiresAt, setExpiresAt] = useState(0);
+  // 기기 시계가 틀려도 되도록, 응답의 수명(expiresInSeconds)만큼 받은 시각부터 센다.
+  const [ttlSeconds, setTtlSeconds] = useState(0);
   const issue = useAdminMutation(() => webLoginApi.create(), [], {
-    success: () => setExpiresAt(Date.now() + WEB_LOGIN_CODE_TTL_MS),
+    success: (data) => {
+      setTtlSeconds(data.expiresInSeconds);
+      setExpiresAt(Date.now() + data.expiresInSeconds * 1000);
+    },
   });
   const requested = useRef(false);
   const now = useNow((time) => nextSecond(expiresAt, time));
   // now가 응답 전 시각에 머물러 있는 한 프레임에도 유효 시간을 넘겨 보이지 않게 한다.
   const secondsLeft = Math.min(
-    WEB_LOGIN_CODE_TTL_MS / 1000,
+    ttlSeconds,
     Math.max(0, Math.ceil((expiresAt - now) / 1000)),
   );
   const live = issue.data !== undefined && secondsLeft > 0;

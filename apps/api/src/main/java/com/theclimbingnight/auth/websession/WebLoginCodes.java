@@ -46,7 +46,7 @@ public class WebLoginCodes {
 		} while (codes.containsKey(code));
 		Instant expiresAt = now.plus(TTL);
 		codes.put(code, new Entry(userId, expiresAt));
-		return new WebLoginCodeResponse(code, expiresAt.atOffset(ZoneOffset.UTC));
+		return new WebLoginCodeResponse(code, expiresAt.atOffset(ZoneOffset.UTC), TTL.toSeconds());
 	}
 
 	/** 꺼낸 코드. 교환이 롤백되면 {@link #restore}로 되살린다. */
