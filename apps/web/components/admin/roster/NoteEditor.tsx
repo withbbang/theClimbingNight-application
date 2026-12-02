@@ -39,7 +39,7 @@ export function NoteEditor({ roster }: { roster: RosterMemberResponse }) {
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing && !save.isPending) {
       event.stopPropagation();
       finish();
     }
@@ -72,7 +72,16 @@ export function NoteEditor({ roster }: { roster: RosterMemberResponse }) {
           <button type="submit" disabled={save.isPending} className={adminButtonClass}>
             저장
           </button>
-          <button type="button" onClick={finish} className={adminGhostButtonClass}>
+          <button
+            type="button"
+            aria-disabled={save.isPending || undefined}
+            onClick={() => {
+              if (!save.isPending) {
+                finish();
+              }
+            }}
+            className={adminGhostButtonClass}
+          >
             취소
           </button>
         </form>

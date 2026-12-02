@@ -1,10 +1,14 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CsvImport } from '@/components/admin/roster/CsvImport';
+import { adminRosterApi } from '@/lib/admin-roster-api';
+import { networkError, timeoutError } from '@/lib/api-error';
 import { fail, mockServer, ok } from '@/test-utils/server';
 
 import { renderAdmin } from './fixtures';
+
+afterEach(() => vi.restoreAllMocks());
 
 const csv = (name = 'roster.csv', size = 10) =>
   new File([new Uint8Array(size)], name, { type: 'text/csv' });
@@ -106,9 +110,12 @@ it('shows the API message for a bad CSV', async () => {
   ).toBeInTheDocument();
 });
 
-it('tells the user an import may have finished after a network failure', async () => {
-  // given: 등록되지 않은 경로는 네트워크 오류(CLIENT_NETWORK)다
-  mockServer({});
+it.each([
+  ['CLIENT_TIMEOUT', timeoutError()],
+  ['CLIENT_NETWORK', networkError()],
+])('tells the user an import may have finished after %s', async (_code, error) => {
+  // given
+  vi.spyOn(adminRosterApi, 'importCsv').mockRejectedValue(error);
   renderAdmin(<CsvImport />);
 
   // when
@@ -119,4 +126,24 @@ it('tells the user an import may have finished after a network failure', async (
     await screen.findByText('올라갔는지 확인하지 못했어요. 명부를 검색해 본 뒤 다시 올려 주세요.'),
   ).toBeInTheDocument();
   expect(screen.getByText(/이미 있는 닉네임은 건너뛰니/)).toBeInTheDocument();
+});
+
+it('sends again when the same file is chosen again after a failure', async () => {
+  // given
+  const server = mockServer({
+    'POST /roster-members/import': fail(400, 'ROSTER_CSV_ENCODING', 'UTF-8로 저장해 주세요.'),
+  });
+  renderAdmin(<CsvImport />);
+  const file = csv();
+  const user = userEvent.setup({ applyAccept: false });
+
+  // when
+  await user.upload(input(), file);
+  await user.click(screen.getByRole('button', { name: '올리기' }));
+  await screen.findByText('UTF-8로 저장해 주세요.');
+  await user.upload(input(), file);
+  await user.click(screen.getByRole('button', { name: '올리기' }));
+
+  // then
+  await waitFor(() => expect(server.calls).toHaveLength(2));
 });

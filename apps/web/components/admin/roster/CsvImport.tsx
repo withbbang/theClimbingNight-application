@@ -70,7 +70,7 @@ export function CsvImport() {
 
   function onPick(event: ChangeEvent<HTMLInputElement>) {
     const picked = event.target.files?.[0] ?? null;
-    setResult(null);
+    upload.reset();
     if (!picked) {
       setFile(null);
       setFileError(null);
@@ -94,6 +94,11 @@ export function CsvImport() {
     }
     setResult(null);
     upload.mutate(file);
+    // 같은 경로를 다시 골라도(UTF-8로 다시 저장한 파일 등) change 이벤트가 오도록 비운다.
+    if (input.current) {
+      input.current.value = '';
+    }
+    setFile(null);
   }
 
   const unknownOutcome =
@@ -129,7 +134,7 @@ export function CsvImport() {
         <button
           type="button"
           onClick={submit}
-          disabled={!file}
+          disabled={!file && !upload.isPending}
           aria-disabled={upload.isPending || undefined}
           className={adminButtonClass}
         >
