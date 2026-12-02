@@ -1,0 +1,117 @@
+package com.theclimbingnight.user.role;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.theclimbingnight.auth.websession.WebSession;
+import com.theclimbingnight.auth.websession.WebSessionRepository;
+import com.theclimbingnight.common.BusinessException;
+import com.theclimbingnight.common.ErrorCode;
+import com.theclimbingnight.user.entity.Role;
+import com.theclimbingnight.user.entity.User;
+import com.theclimbingnight.user.repository.UserRepository;
+import java.time.Clock;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 두 운영진이 서로를 동시에 강등할 때 운영진이 0명이 되지 않는지 실제 행 잠금으로 확인한다. A의 강등이 잠금을 쥔 채 래치로 서 있는
+ * 동안 B의 강등이 잠금을 기다리는지 보고, A가 커밋한 뒤 B가 이미 운영진이 아니라 거절되는지 본다.
+ */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:role-race;MODE=MySQL;LOCK_TIMEOUT=10000")
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class RoleChangeRaceTest {
+
+	private static final long WAIT_SECONDS = 20;
+	/** 기다리는 쪽이 이 시간 안에 끝나면 잠금에 걸리지 않은 것이다. */
+	private static final long BLOCKED_MILLIS = 500;
+
+	@Autowired RoleChangeService roleChangeService;
+	@Autowired UserRepository users;
+	@Autowired RoleChangeLogRepository logs;
+	@Autowired WebSessionRepository webSessions;
+	@Autowired TransactionTemplate tx;
+	@Autowired Clock clock;
+
+	private final CountDownLatch held = new CountDownLatch(1);
+	private final CountDownLatch release = new CountDownLatch(1);
+
+	@AfterEach
+	void tearDown() {
+		release.countDown();
+		logs.deleteAll();
+		webSessions.deleteAll();
+	}
+
+	private void hold() {
+		held.countDown();
+		try {
+			assertThat(release.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		} catch (InterruptedException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private static void assertBlocked(CompletableFuture<?> waiting) throws Exception {
+		try {
+			waiting.get(BLOCKED_MILLIS, TimeUnit.MILLISECONDS);
+			throw new AssertionError("잠금을 기다리지 않고 끝났다");
+		} catch (TimeoutException expected) {
+			// 잠금에 걸렸다.
+		}
+	}
+
+	private User admin(String nickname) {
+		User user = User.create(nickname);
+		user.changeRole(Role.ADMIN);
+		return users.save(user);
+	}
+
+	@Test
+	void 서로를_동시에_강등하면_한쪽만_성공한다() throws Exception {
+		// given: 운영진 A·B, B는 관리자 웹에 로그인해 있다
+		User a = admin("경합운영진A");
+		User b = admin("경합운영진B");
+		webSessions.save(WebSession.create(b.getId(), "b".repeat(64), clock.instant()));
+
+		// when: A가 B를 강등하고 커밋 전에 멈춘 동안 B가 A를 강등한다
+		CompletableFuture<Void> first = CompletableFuture.runAsync(() -> tx.executeWithoutResult(s -> {
+			roleChangeService.change(a.getId(), b.getId(), Role.MEMBER);
+			hold();
+		}));
+		assertThat(held.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<?> second = CompletableFuture
+				.supplyAsync(() -> roleChangeService.change(b.getId(), a.getId(), Role.MEMBER));
+		assertBlocked(second);
+		release.countDown();
+		first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+		// then: B는 이미 운영진이 아니라 거절되고, 운영진은 A 한 명이다
+		assertThatThrownBy(() -> second.get(WAIT_SECONDS, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+				.cause().isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FORBIDDEN));
+		assertThat(users.findById(a.getId()).orElseThrow().getRole()).isEqualTo(Role.ADMIN);
+		assertThat(users.findById(b.getId()).orElseThrow().getRole()).isEqualTo(Role.MEMBER);
+		assertThat(users.findAll()).filteredOn(u -> u.getRole() == Role.ADMIN && u.isActive()).hasSize(1);
+		List<RoleChangeLog> written = logs.findAll();
+		assertThat(written).singleElement().satisfies(log -> {
+			assertThat(log.getActorUserId()).isEqualTo(a.getId());
+			assertThat(log.getTargetUserId()).isEqualTo(b.getId());
+			assertThat(log.getFromRole()).isEqualTo(Role.ADMIN);
+			assertThat(log.getToRole()).isEqualTo(Role.MEMBER);
+			assertThat(log.getCreatedAt()).isNotNull();
+		});
+		assertThat(webSessions.findAll()).noneMatch(session -> session.getUserId() == b.getId());
+	}
+}

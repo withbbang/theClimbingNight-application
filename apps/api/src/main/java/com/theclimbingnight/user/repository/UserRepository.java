@@ -20,6 +20,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	Optional<User> findByIdForUpdate(@Param("id") long id);
 
 	/**
+	 * 활성 ADMIN 전부와 대상 사용자 행을 id 오름차순으로 쓰기 잠금(MySQL {@code FOR UPDATE})한다. 운영진 수를 판정하는
+	 * 쓰기(등급 변경·탈퇴)는 반드시 이것으로 잠근다.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			select u from User u
+			where (u.role = com.theclimbingnight.user.entity.Role.ADMIN
+			       and u.status = com.theclimbingnight.user.entity.UserStatus.ACTIVE)
+			   or u.id = :userId
+			order by u.id asc
+			""")
+	List<User> findActiveAdminsAndUserForUpdate(@Param("userId") long userId);
+
+	/**
 	 * 사용자 행을 id 오름차순으로 공유 잠금(MySQL {@code FOR SHARE})한다. 좋아요·댓글처럼 users를 외래키로 참조하는 행을
 	 * 게시물 행 잠금 뒤에 넣을 때 먼저 부른다. 탈퇴(사용자 → 게시물)와 잠금 순서를 맞춰 교착을 막는다.
 	 */
