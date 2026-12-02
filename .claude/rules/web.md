@@ -26,7 +26,7 @@ paths:
 - 로그인 `next` 쿼리 값은 `lib/safe-next.ts`의 `safeNext`로만 쓴다.
 - 관리자 쓰기는 `hooks/use-admin-mutation.ts`로 하고, 되돌리기 어려운 동작은 `ConfirmDialog`를 거친다. 표는 `components/ui/DataTable`, 고르기 작업은 `BulkBar`.
 - 사유를 받는 확인(거절·기록 취소 등)은 `components/admin/ReasonDialog`로 한다.
-- 여러 명 쓰기는 `lib/run-each.ts`의 `runEach`로 차례로 보낸다. 실패해도 계속하고 결과는 이름별로 알린다.
+- 여러 명 쓰기는 `lib/run-each.ts`의 `runEach`로 차례로 보낸다. 실패해도 계속하고 결과는 이름별로 알린다. 단, 첫 401에서 멈추고 남은 항목은 실패로 넘겨 한 번만 알린다.
 - 검색어·기간·등급·정렬 등 표를 바꾸는 조건이 바뀌면 페이지를 0으로, 고른 줄을 비운다.
 - 줄이 사라지는 쓰기는 다시 받은 뒤 닫고, 확인 상자에 `returnFocus`로 표 제목(h1)을 넘겨 초점이 `body`로 빠지지 않게 한다.
 - 남색 레일 면(Rail·BulkBar·로그인 카드)에는 `.on-rail`을 붙인다. 안에서 포커스 윤곽은 `--rail-text`, `--danger`는 `#ff9b91`, `--on-danger`는 `#101a2e`가 된다.
