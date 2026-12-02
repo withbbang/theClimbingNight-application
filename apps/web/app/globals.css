@@ -79,7 +79,12 @@
     border-radius: 4px;
   }
 
-  /* 레일 남색 위에서는 두 모드 모두 밝은 외곽선이어야 보인다. */
+  /* 레일 남색 위에서는 두 모드 모두 밝은 위험색(다크 값)이어야 읽힌다. */
+  .on-rail {
+    --danger: #ff9b91;
+  }
+
+  /* 같은 이유로 외곽선도 밝아야 보인다. */
   .on-rail :focus-visible {
     outline-color: var(--rail-text);
   }

@@ -22,5 +22,20 @@ export function safeNext(next: string | null): string {
   if (path === '/admin/login' || path.startsWith('/admin/login/')) {
     return FALLBACK;
   }
+  // 퍼센트 인코딩된 점(%2e)도 브라우저는 점 경로로 읽는다.
+  if (/%2e/i.test(path)) {
+    return FALLBACK;
+  }
+  // 마지막 확인: 실제로 풀었을 때도 /admin 아래이고 같은 사이트여야 한다.
+  const resolved = new URL(next, 'http://x');
+  const resolvedPath = resolved.pathname;
+  if (
+    resolved.origin !== 'http://x' ||
+    !(resolvedPath === '/admin' || resolvedPath.startsWith('/admin/')) ||
+    resolvedPath === '/admin/login' ||
+    resolvedPath.startsWith('/admin/login/')
+  ) {
+    return FALLBACK;
+  }
   return next;
 }

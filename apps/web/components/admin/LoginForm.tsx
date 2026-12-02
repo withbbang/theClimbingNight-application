@@ -70,7 +70,7 @@ export function LoginForm() {
         />
 
         {login.isError && (
-          <p id="admin-code-error" role="alert" className="mt-3 text-sm font-medium text-[#ff9b91]">
+          <p id="admin-code-error" role="alert" className="mt-3 text-sm font-medium text-danger">
             {errorMessage(login.error)}
           </p>
         )}
