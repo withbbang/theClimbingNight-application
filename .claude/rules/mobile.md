@@ -15,8 +15,10 @@ paths:
 - 날짜·시각 계산과 표시는 `lib/kst.ts`로만 한다 (서울 기준, 기기 시간대와 `Intl`을 쓰지 않음).
 - 역할별 화면 감추기는 `RoleGate`, 첫 로딩·실패 표시는 `QueryState`, 쓰기 요청은 `useSubmit`(중복 전송 방지)으로 한다. 예외: DM 보내기·다시 보내기·읽음은 `hooks/use-room-messages.ts`가 직접 부른다(`clientMessageId`·1초 읽음 묶음으로 중복을 막음).
 - 방 나가기·차단처럼 지금 화면들을 스택에서 빼야 하면 `dismissTo`만 쓰지 않는다(대상이 스택에 없으면 지금 화면 하나만 빼고 대상을 넣는다). `hooks/use-leave-room-screens.ts`의 방식을 따른다.
+- 보내는 중인 mutation은 `reset()`하지 않는다(진행 중 요청과 끊겨 결과·오류가 화면에 오지 않음). 입력이 바뀔 때 오류를 지우려면 `isPending`이 아닐 때만 한다.
+- 앱 활성 판단은 `hooks/use-app-active.ts`로 하고 `'background'`만 멈춤으로 본다. iOS는 `inactive`에서 `active`로 돌아올 때 change 이벤트가 오지 않을 수 있다.
 - 스택 아래 깔린 화면도 마운트된 채 쿼리 무효화로 다시 렌더된다. 읽음 표시·조회 주기 같은 부수 효과는 `useIsFocused`(필요하면 앱 활성 상태도)일 때만 낸다.
-- 운영진 화면은 `app/admin/`에 두고 `AdminScreen`으로 감싼다. 쓰기는 `useAdminMutation`, 되돌리기 어려운 동작은 `ConfirmAction`, 무한 스크롤 목록은 `usePagedQuery` + `PagedList`로 한다. FlashList 줄에 상태가 있으면 항목 ID를 `key`로 준다.
+- 운영진 화면은 `app/admin/`에 두고 `AdminScreen`으로 감싼다. 쓰기는 `useAdminMutation`, 되돌리기 어려운 동작은 `ConfirmAction`(나가기·삭제처럼 위험하면 `tone="danger"`), 무한 스크롤 목록은 `usePagedQuery` + `PagedList`로 한다. FlashList 줄에 상태가 있으면 항목 ID를 `key`로 준다.
 - 전체를 덮어쓰는 수정 폼은 `refetchOnMount: 'always'` 조회와 `FreshQuery`로 새 값을 한 번만 채운다.
 - 소셜 로그인 SDK는 `lib/social/`에서만 import한다.
 - 색은 `useTheme`로만 쓴다 (제공자 로그인 버튼의 브랜드 색은 예외). 아이콘은 `phosphor-react-native/src/icons/<이름>`에서 하나씩 import한다 (전체 import는 아이콘을 모두 번들에 넣음).
