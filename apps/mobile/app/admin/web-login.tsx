@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { AdminScreen } from '@/components/admin/AdminScreen';
@@ -13,6 +13,9 @@ import { config } from '@/lib/config';
 import { errorMessage } from '@/lib/error-message';
 import { webLoginApi } from '@/lib/web-login-api';
 
+/** API의 WebLoginCodes.TTL과 같다. 기기 시계가 틀려도 되도록 받은 시각부터 이만큼 센다. */
+const WEB_LOGIN_CODE_TTL_MS = 60_000;
+
 /** K7Q2MX4P -> K7Q2-MX4P */
 function withDash(code: string) {
   return code.replace(/(.{4})(?=.)/g, '$1-');
@@ -26,9 +29,11 @@ function nextSecond(expiresAt: number, now: number) {
 
 export default function AdminWebLoginScreen() {
   const { colors, radius, space } = useTheme();
-  const issue = useAdminMutation(() => webLoginApi.create(), []);
+  const [expiresAt, setExpiresAt] = useState(0);
+  const issue = useAdminMutation(() => webLoginApi.create(), [], {
+    success: () => setExpiresAt(Date.now() + WEB_LOGIN_CODE_TTL_MS),
+  });
   const requested = useRef(false);
-  const expiresAt = issue.data ? Date.parse(issue.data.expiresAt) : 0;
   const now = useNow((time) => nextSecond(expiresAt, time));
   const secondsLeft = Math.max(0, Math.ceil((expiresAt - now) / 1000));
   const live = issue.data !== undefined && secondsLeft > 0;
@@ -81,7 +86,7 @@ export default function AdminWebLoginScreen() {
             <AppText variant="title">시간이 지났어요</AppText>
           </FadeInItem>
         ) : null}
-        {issue.data || issue.error ? (
+        {issue.data || issue.error || issue.isPending ? (
           <Button
             label="새 코드 받기"
             variant={live ? 'secondary' : 'primary'}

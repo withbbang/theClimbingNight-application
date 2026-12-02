@@ -1,4 +1,4 @@
-import { act, screen } from 'expo-router/testing-library';
+import { act, fireEvent, screen } from 'expo-router/testing-library';
 
 import { fail, flush, mockServer, ok, renderApp } from '@/test-utils/app';
 import { press } from '@/test-utils/screen';
@@ -59,4 +59,38 @@ it('shows the error message when the request fails', async () => {
   await renderApp('/admin/web-login');
   await flush();
   expect(screen.getByText('권한이 없어요.')).toBeOnTheScreen();
+});
+
+it('counts from the arrival time even when the device clock is ahead of the server', async () => {
+  mockServer({
+    [CODES]: () =>
+      ok({ code: 'K7Q2MX4P', expiresAt: new Date(Date.now() - 120_000).toISOString() }),
+  });
+  await renderApp('/admin/web-login');
+  expect(screen.getByText('K7Q2-MX4P')).toBeOnTheScreen();
+  expect(screen.getByText('60초 남았어요')).toBeOnTheScreen();
+});
+
+it('shows the button loading while a code is requested, first and again', async () => {
+  let release: () => void = () => {};
+  let first = true;
+  mockServer({
+    [CODES]: async () => {
+      if (!first) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      first = false;
+      return issued();
+    },
+  });
+  await renderApp('/admin/web-login');
+  await tick(60_000);
+  await fireEvent.press(screen.getByRole('button', { name: '새 코드 받기' }));
+  await flush();
+  expect(screen.getByRole('button', { name: '새 코드 받기' })).toBeBusy();
+  await act(async () => release());
+  await flush();
+  expect(screen.getByText('K7Q2-MX4P')).toBeOnTheScreen();
 });
