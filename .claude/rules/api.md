@@ -38,3 +38,4 @@ paths:
 - 운영진 수를 판정하는 쓰기(등급 변경, 대상이 운영진인 탈퇴)는 `UserRepository.findActiveAdminsAndUserForUpdate`로 운영진 행과 대상 사용자를 잠그고 판정한다. 일반회원 탈퇴는 역할을 프로젝션으로 읽고 대상 행만 `findByIdForUpdate`로 잠그며, 잠근 행이 그새 운영진이면 전체 잠금으로 다시 판정한다.
 - LIKE 검색은 `common/LikePatterns.escape`와 `escape '!'`를 쓴다(`\`는 MySQL 문자열 리터럴을 깨뜨린다).
 - 관리자 웹이 부르는 API 중 `@RequireRole(ADMIN)`이 아닌 것(예: `GET /meetups`)에는 `@AdminWebApi`를 달고, 쿠키로 부르는 통합 테스트(`AdminWebSessionIntegrationTest`)를 더한다. 없으면 쿠키를 무시해 401이 난다.
+- 잠금 충돌(교착·대기 초과)은 공통 처리기가 409 `COMMON_CONFLICT_RETRY`로 바꾼다. 서비스에서 따로 잡지 않는다.

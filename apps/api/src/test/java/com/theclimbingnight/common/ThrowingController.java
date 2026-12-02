@@ -2,6 +2,9 @@ package com.theclimbingnight.common;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DeadlockLoserDataAccessException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,6 +25,26 @@ class ThrowingController {
 	@GetMapping("/test/boom")
 	void boom() {
 		throw new RuntimeException("secret");
+	}
+
+	@GetMapping("/test/cannot-acquire-lock")
+	void cannotAcquireLock() {
+		throw new CannotAcquireLockException("lock timeout secret");
+	}
+
+	@GetMapping("/test/deadlock")
+	void deadlock() {
+		throw new DeadlockLoserDataAccessException("deadlock secret", new RuntimeException());
+	}
+
+	@GetMapping("/test/jpa-lock-cause")
+	void jpaLockCause() {
+		throw new JpaSystemException(new RuntimeException("wrapper", new CannotAcquireLockException("inner")));
+	}
+
+	@GetMapping("/test/jpa-other")
+	void jpaOther() {
+		throw new JpaSystemException(new RuntimeException("other secret"));
 	}
 
 	record NameRequest(@NotBlank String name) {

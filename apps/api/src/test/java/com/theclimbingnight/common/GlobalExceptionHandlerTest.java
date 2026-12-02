@@ -95,4 +95,41 @@ class GlobalExceptionHandlerTest {
 		assertThat(response).doesNotContain("secret");
 	}
 
+	@Test
+	void 잠금_대기_초과는_409_COMMON_CONFLICT_RETRY다() throws Exception {
+		// given, when, then
+		mockMvc.perform(get("/test/cannot-acquire-lock"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("COMMON_CONFLICT_RETRY"))
+				.andExpect(jsonPath("$.error.message").value("다른 처리와 겹쳤어요. 잠시 뒤 다시 시도해 주세요."));
+	}
+
+	@Test
+	void 교착으로_롤백된_쪽은_409_COMMON_CONFLICT_RETRY다() throws Exception {
+		// given, when, then
+		mockMvc.perform(get("/test/deadlock"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("COMMON_CONFLICT_RETRY"));
+	}
+
+	@Test
+	void 원인_사슬에_잠금_충돌이_있는_JPA_예외도_409다() throws Exception {
+		// given, when, then
+		mockMvc.perform(get("/test/jpa-lock-cause"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("COMMON_CONFLICT_RETRY"));
+	}
+
+	@Test
+	void 잠금과_무관한_JPA_예외는_500이다() throws Exception {
+		// given, when
+		String response = mockMvc.perform(get("/test/jpa-other"))
+				.andExpect(status().isInternalServerError())
+				.andExpect(jsonPath("$.error.code").value("COMMON_INTERNAL_ERROR"))
+				.andReturn().getResponse().getContentAsString();
+
+		// then
+		assertThat(response).doesNotContain("secret");
+	}
+
 }

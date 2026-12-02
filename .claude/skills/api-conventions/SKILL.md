@@ -33,6 +33,7 @@ description: apps/api 와 apps/mobile · apps/web 이 공유하는 REST 규약 �
 | `COMMON_NOT_FOUND` | 404 | 리소스 없음 |
 | `COMMON_METHOD_NOT_ALLOWED` | 405 | 지원하지 않는 HTTP 메서드 |
 | `COMMON_UNSUPPORTED_MEDIA_TYPE` | 415 | 지원하지 않는 Content-Type |
+| `COMMON_CONFLICT_RETRY` | 409 | 교착·잠금 대기 초과로 롤백됨. 데이터는 그대로이니 잠시 뒤 다시 시도 |
 | `COMMON_INTERNAL_ERROR` | 500 | 처리되지 않은 서버 오류 |
 | `AUTH_REQUIRED` | 401 | 로그인 필요 또는 토큰 만료. 클라이언트는 재로그인으로 보낸다 |
 | `AUTH_FORBIDDEN` | 403 | 역할 부족 (예: 일반회원이 동호회원 전용 기능 호출) |

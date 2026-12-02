@@ -1,8 +1,11 @@
 package com.theclimbingnight.common;
 
+import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.PessimisticLockException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -75,14 +78,39 @@ public class GlobalExceptionHandler {
 		return respond(ErrorCode.COMMON_UNSUPPORTED_MEDIA_TYPE, e.getHeaders());
 	}
 
+	/** 교착·잠금 대기 초과. DB가 한쪽만 롤백하므로 데이터는 맞고, 사용자가 다시 시도하면 된다. 자동 재시도는 하지 않는다. */
+	@ExceptionHandler(PessimisticLockingFailureException.class)
+	public ResponseEntity<ApiResponse<Void>> handleLockConflict(PessimisticLockingFailureException e) {
+		return conflictRetry(e);
+	}
+
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e) {
 		// 필수 파라미터 누락 등 Spring MVC의 그 밖의 클라이언트 오류는 400으로 돌려준다.
 		if (e instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
 			return respond(ErrorCode.COMMON_VALIDATION_FAILED);
 		}
+		// JPA가 잠금 충돌을 번역하지 못하고 감싼 경우(JpaSystemException 등)도 원인 사슬에 있으면 같은 409로 보낸다.
+		if (hasLockConflictCause(e)) {
+			return conflictRetry(e);
+		}
 		log.error("처리되지 않은 예외", e);
 		return respond(ErrorCode.COMMON_INTERNAL_ERROR);
+	}
+
+	private ResponseEntity<ApiResponse<Void>> conflictRetry(Exception e) {
+		log.warn("잠금 충돌: {}: {}", e.getClass().getName(), e.getMessage());
+		return respond(ErrorCode.COMMON_CONFLICT_RETRY);
+	}
+
+	private static boolean hasLockConflictCause(Throwable e) {
+		for (Throwable t = e, i = null; t != null && t != i; i = t, t = t.getCause()) {
+			if (t instanceof PessimisticLockingFailureException || t instanceof PessimisticLockException
+					|| t instanceof LockTimeoutException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private ResponseEntity<ApiResponse<Void>> respond(ErrorCode code) {

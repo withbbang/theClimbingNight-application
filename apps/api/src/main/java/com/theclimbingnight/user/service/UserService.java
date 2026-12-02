@@ -84,7 +84,7 @@ public class UserService {
 	 * 운영진이 아니라고 읽은 사용자를 본인 행만 잠근다. 읽은 뒤 잠그기 전에 운영진으로 올라갔으면(잠근 행이 ADMIN) 운영진 전체
 	 * 잠금으로 다시 판정한다. 이때는 본인 행을 쥔 채 더 작은 id의 운영진 행을 잠가 id 오름차순이 깨지므로, 같은 운영진 행을
 	 * 기다리는 등급 변경·운영진 탈퇴와 교착할 수 있다. 승급 직후라는 좁은 틈에서만 생기고, DB가 교착을 감지해 한쪽을 롤백하므로
-	 * 운영진 수가 틀리지는 않는다.
+	 * 운영진 수가 틀리지는 않는다. 롤백된 쪽은 공통 처리기가 409 COMMON_CONFLICT_RETRY로 응답한다.
 	 */
 	private User lockNonAdminForWithdrawal(long userId) {
 		User user = userRepository.findByIdForUpdate(userId)
