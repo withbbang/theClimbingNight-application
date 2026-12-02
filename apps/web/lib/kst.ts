@@ -33,3 +33,40 @@ export function formatDateTime(iso: string): string {
   const day = `${prefix}${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일(${WEEKDAYS[date.getUTCDay()]})`;
   return `${day} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
 }
+
+const MONTH_PATTERN = /^(\d{4})-(\d{2})$/;
+
+/** 서울 날짜 'YYYY-MM-DD'와 시각 'HH:MM'을 서울 오프셋 ISO로. 기기 시간대를 쓰지 않는다. */
+export function kstToIso(date: string, time: string): string {
+  return `${date}T${time}:00+09:00`;
+}
+
+/** 시각(어느 오프셋이든)을 서울의 날짜 'YYYY-MM-DD'와 시각 'HH:MM'으로. */
+export function isoToKst(iso: string): { date: string; time: string } {
+  const shifted = new Date(new Date(iso).getTime() + OFFSET_MS);
+  return {
+    date: fromUtc(shifted),
+    time: `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`,
+  };
+}
+
+/** 'YYYY-MM'의 첫날과 마지막 날. */
+export function monthRange(month: string): { from: string; to: string } {
+  const from = `${month}-01`;
+  return { from, to: addDays(`${addMonths(month, 1)}-01`, -1) };
+}
+
+/** 'YYYY-MM'에 n달을 더한다(음수 가능). */
+export function addMonths(month: string, n: number): string {
+  const match = MONTH_PATTERN.exec(month);
+  if (!match) {
+    throw new Error(`Invalid month: ${month}`);
+  }
+  const index = Number(match[1]) * 12 + (Number(match[2]) - 1) + n;
+  return `${Math.floor(index / 12)}-${pad((index % 12) + 1)}`;
+}
+
+/** 서울의 이번 달 'YYYY-MM'. */
+export function currentMonthKst(now: Date = new Date()): string {
+  return todayKst(now).slice(0, 7);
+}

@@ -1,5 +1,6 @@
 import type { Icon } from '@phosphor-icons/react';
 import { AddressBookIcon } from '@phosphor-icons/react/dist/csr/AddressBook';
+import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
 import { UserCheckIcon } from '@phosphor-icons/react/dist/csr/UserCheck';
@@ -32,7 +33,13 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { href: '/admin/penalties', label: '블랙리스트', icon: WarningOctagonIcon },
     ],
   },
-  { group: '운영', items: [{ href: '/admin/admins', label: '운영진', icon: ShieldStarIcon }] },
+  {
+    group: '운영',
+    items: [
+      { href: '/admin/meetups', label: '벙', icon: CalendarDotsIcon },
+      { href: '/admin/admins', label: '운영진', icon: ShieldStarIcon },
+    ],
+  },
 ];
 
 /** `/admin`은 정확히 같을 때만, 나머지는 아래 경로까지 지금 위치로 본다. */

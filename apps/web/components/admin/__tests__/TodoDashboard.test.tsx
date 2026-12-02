@@ -23,6 +23,7 @@ const meetup = (id: number, over: Partial<MeetupSummaryResponse>): MeetupSummary
   confirmedCount: 0,
   waitlistCount: 0,
   status: 'OPEN',
+  myStatus: null,
   ...over,
 });
 
