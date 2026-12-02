@@ -23,6 +23,33 @@ export function rectSize(size: Size, ratio: number, zoom: number): Size {
   return { width: base.width / zoom, height: base.height / zoom };
 }
 
+/**
+ * 틀 안 `focal`(틀 왼쪽 위 기준 px, 핀치 `focalX`·`focalY`) 아래의 사진 지점이 그대로 있도록
+ * 배율을 `crop.zoom`에서 `zoom`으로 바꾼다. 틀(`frame`)은 `ratio` 비율이고 1배에서 `rectSize(size, ratio, 1)`을 꽉 채운다.
+ * 화면 1px = 원본 `base.width / (frame.width × zoom)`px 이라, 중심은 초점이 틀 가운데서 떨어진 만큼
+ * 두 배율의 원본 길이 차이로 옮긴다. 배율 변화만 반영하고 손가락 이동은 끌기(pan)가 따로 더한다.
+ */
+export function zoomAround(
+  size: Size,
+  ratio: number,
+  frame: Size,
+  crop: Crop,
+  zoom: number,
+  focal: { x: number; y: number },
+): Crop {
+  'worklet';
+  const base = rectSize(size, ratio, 1);
+  // 원본 0~1 단위로 화면 1px의 길이 × 배율. 배율로 나누면 그 배율에서의 길이다.
+  const perPxX = base.width / frame.width / size.width;
+  const perPxY = base.height / frame.height / size.height;
+  const shrink = 1 / crop.zoom - 1 / zoom;
+  return {
+    centerX: crop.centerX + (focal.x - frame.width / 2) * perPxX * shrink,
+    centerY: crop.centerY + (focal.y - frame.height / 2) * perPxY * shrink,
+    zoom,
+  };
+}
+
 function clampBetween(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -51,8 +78,16 @@ export function cropRect(
   const width = clampBetween(Math.round(rect.width), 1, size.width);
   const height = clampBetween(Math.round(rect.height), 1, size.height);
   return {
-    originX: clampBetween(Math.round(clamped.centerX * size.width - width / 2), 0, size.width - width),
-    originY: clampBetween(Math.round(clamped.centerY * size.height - height / 2), 0, size.height - height),
+    originX: clampBetween(
+      Math.round(clamped.centerX * size.width - width / 2),
+      0,
+      size.width - width,
+    ),
+    originY: clampBetween(
+      Math.round(clamped.centerY * size.height - height / 2),
+      0,
+      size.height - height,
+    ),
     width,
     height,
   };

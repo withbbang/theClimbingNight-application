@@ -26,12 +26,17 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/hooks/use-theme';
-import { clampCrop, MAX_ZOOM, rectSize, type Crop, type Size } from '@/lib/photo-crop';
+import { clampCrop, MAX_ZOOM, rectSize, zoomAround, type Crop, type Size } from '@/lib/photo-crop';
 
 /** 놓기 전에는 틀 밖으로 조금 더 밀리고 당겨진다. 놓으면 `clampCrop`으로 돌아온다. */
 const UNDER_ZOOM = 0.85;
 const OVER_ZOOM = MAX_ZOOM * 1.15;
 const SHADE_OPACITY = 0.62;
+/**
+ * 끌기가 시작되는 거리. 꾹 누르기 허용 거리(기본 10pt)보다 짧아야, 천천히 끌 때 꾹 누르기 시간이 차기 전에
+ * 끌기가 먼저 시작돼 필터가 꺼졌다 켜지지 않는다.
+ */
+const PAN_START_DISTANCE = 4;
 
 export interface FrameRect {
   x: number;
@@ -83,6 +88,8 @@ export function CropFrame({
   const pinchFrom = useSharedValue(crop.zoom);
   const panning = useSharedValue(false);
   const pinching = useSharedValue(false);
+  /** 손가락이 닿기만 한 게 아니라 끌기·확대가 실제로 시작됐는지. 그동안 꾹 누르기는 무시한다. */
+  const moving = useSharedValue(false);
   const grid = useSharedValue(0);
   // 저장할 때 자르는 `cropRect`와 같은 식이라 미리보기와 결과가 어긋나지 않는다.
   const base = rectSize(size, ratio, 1);
@@ -152,6 +159,7 @@ export function CropFrame({
     if (which === 'pan') panning.set(false);
     else pinching.set(false);
     if (!panning.get() && !pinching.get()) {
+      moving.set(false);
       showGrid(false);
       scheduleOnRN(settle, { centerX: centerX.get(), centerY: centerY.get(), zoom: zoom.get() });
     }
@@ -159,9 +167,17 @@ export function CropFrame({
 
   const pan = usePanGesture({
     maxPointers: 2,
+    minDistance: PAN_START_DISTANCE,
+    // Android는 기본으로 마지막 손가락만 따라간다. iOS처럼 손가락들의 가운데를 따라가야 핀치 초점과 맞는다.
+    averageTouches: true,
+    testID: 'crop-pan',
     onBegin: () => {
       'worklet';
       begin('pan');
+    },
+    onActivate: () => {
+      'worklet';
+      moving.set(true);
     },
     onUpdate: (event) => {
       'worklet';
@@ -177,15 +193,31 @@ export function CropFrame({
   });
 
   const pinch = usePinchGesture({
+    testID: 'crop-pinch',
     onBegin: () => {
       'worklet';
       // 손가락을 하나 뗐다 다시 확대해도 지금 배율에서 이어 간다.
       pinchFrom.set(zoom.get());
       begin('pinch');
     },
+    onActivate: () => {
+      'worklet';
+      moving.set(true);
+    },
     onUpdate: (event) => {
       'worklet';
-      zoom.set(clampBetween(pinchFrom.get() * event.scale, UNDER_ZOOM, OVER_ZOOM));
+      // 배율이 바뀐 만큼만 두 손가락 가운데를 기준으로 중심을 보정한다. 손가락이 옮겨 간 만큼은 끌기가 더한다.
+      const next = zoomAround(
+        size,
+        ratio,
+        frame,
+        { centerX: centerX.get(), centerY: centerY.get(), zoom: zoom.get() },
+        clampBetween(pinchFrom.get() * event.scale, UNDER_ZOOM, OVER_ZOOM),
+        { x: event.focalX, y: event.focalY },
+      );
+      centerX.set(next.centerX);
+      centerY.set(next.centerY);
+      zoom.set(next.zoom);
     },
     onFinalize: () => {
       'worklet';
@@ -205,7 +237,10 @@ export function CropFrame({
   const hold = useLongPressGesture({
     minDuration: 280,
     runOnJS: true,
+    testID: 'crop-hold',
     onActivate: () => {
+      // 끌기·확대가 이미 시작됐으면 비교 보기를 켜지 않는다.
+      if (moving.get()) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       setComparing(true);
     },
