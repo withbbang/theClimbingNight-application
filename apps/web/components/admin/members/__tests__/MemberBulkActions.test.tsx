@@ -215,3 +215,26 @@ it('stops at a 401 and says so once instead of by name', async () => {
     '/users/12/role',
   ]);
 });
+
+it('names the first three failures and counts the rest in one line', async () => {
+  // given
+  const admins = [11, 12, 13, 14].map((id) => member(id, { nickname: `운영${id}`, role: 'ADMIN' }));
+  const down = fail(500, 'COMMON_INTERNAL', '잠시 후 다시 시도해 주세요.');
+  const { user, bar } = await showAndPick(
+    admins,
+    admins.map((a) => a.nickname),
+    Object.fromEntries(admins.map((a) => [`PUT /users/${a.userId}/role`, down])),
+  );
+
+  // when
+  await user.click(action(bar, '운영진에서 내리기'));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '내리기' }));
+
+  // then
+  expect(await screen.findByText('그 밖에 1명도 하지 못했어요.')).toBeInTheDocument();
+  const alerts = screen.getAllByRole('alert');
+  expect(alerts).toHaveLength(4);
+  expect(screen.getByText('운영11: 잠시 후 다시 시도해 주세요.')).toBeInTheDocument();
+  expect(screen.getByText('운영13: 잠시 후 다시 시도해 주세요.')).toBeInTheDocument();
+  expect(screen.queryByText('운영14: 잠시 후 다시 시도해 주세요.')).toBeNull();
+});

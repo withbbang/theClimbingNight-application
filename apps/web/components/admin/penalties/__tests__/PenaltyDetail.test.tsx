@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 
 import { PenaltyDetail } from '@/components/admin/penalties/PenaltyDetail';
 import { renderAdmin } from '@/components/admin/roster/__tests__/fixtures';
+import { formatDate } from '@/lib/kst';
 import { fail, mockServer, ok, type Reply } from '@/test-utils/server';
 import type { PenaltyResponse, RosterPenaltiesResponse } from '@/types/api/penalty';
 
@@ -50,7 +51,7 @@ it('shows each record with meetup, kind and state', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: '크림프' })).toBeInTheDocument();
   const first = screen.getByText('벙1').closest('li') as HTMLElement;
   expect(within(first).getByText(/늦은 취소/)).toBeInTheDocument();
-  expect(within(first).getByText(/2026/)).toBeInTheDocument();
+  expect(within(first).getByText(new RegExp(formatDate('2026-11-20T19:00:00+09:00')))).toBeInTheDocument();
   const second = screen.getByText('벙2').closest('li') as HTMLElement;
   expect(within(second).getByText(/노쇼/)).toBeInTheDocument();
   expect(within(second).getByText('취소됨 · 현장 확인')).toBeInTheDocument();
@@ -183,6 +184,38 @@ it('keeps the second record from opening a dialog while the first revoke is stil
     'aria-disabled',
     'true',
   );
+});
+
+it('shows the empty message when there are no records', async () => {
+  // given
+  mockServer({ [PATH]: rosterOf([]) });
+
+  // when
+  renderAdmin(<PenaltyDetail rosterId={7} />);
+
+  // then
+  expect(await screen.findByText('기록이 없어요')).toBeInTheDocument();
+  expect(screen.queryByRole('list')).toBeNull();
+  expect(screen.queryByRole('button', { name: /기록 취소/ })).toBeNull();
+});
+
+it('lists only cancelled records without any cancel button when all are revoked', async () => {
+  // given
+  mockServer({
+    [PATH]: rosterOf([
+      penalty(1, { active: false, revokeReason: '현장 확인' }),
+      penalty(2, { active: false, revokeReason: null }),
+    ]),
+  });
+
+  // when
+  renderAdmin(<PenaltyDetail rosterId={7} />);
+
+  // then
+  expect(await screen.findByText('취소됨 · 현장 확인')).toBeInTheDocument();
+  expect(screen.getByText('취소됨')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /기록 취소/ })).toBeNull();
+  expect(screen.getByText(/누적/)).toHaveTextContent('누적 0회, 최근 3개월 0회');
 });
 
 describe('not found', () => {

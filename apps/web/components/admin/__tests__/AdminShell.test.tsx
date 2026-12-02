@@ -148,10 +148,10 @@ const meCalls = (server: ReturnType<typeof mockServer>) =>
 it('keeps the screen when another query is 401 but the session is still valid', async () => {
   const server = mockServer({ '/users/me': ok(admin), '/a': authRequired });
 
-  renderShell(<Probe path="/a" />);
+  const { client } = renderShell(<Probe path="/a" />);
 
   await waitFor(() => expect(meCalls(server)).toBe(2));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
   expect(meCalls(server)).toBe(2);
   expect(replace).not.toHaveBeenCalled();
   expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toBeInTheDocument();
@@ -161,10 +161,10 @@ it('redirects with next when another query is 401 and the session check is 401 t
   pathname = '/admin/members';
   mockServer({ '/users/me': meThenExpired(), '/a': authRequired });
 
-  renderShell(<Probe path="/a" />);
+  const { client } = renderShell(<Probe path="/a" />);
 
   await waitFor(() => expect(replace).toHaveBeenCalled());
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
 });
@@ -187,7 +187,7 @@ it('checks the session once and redirects once when two queries are 401 together
   client.setQueryData(['admin', 'members'], ['크림프장인']);
   await waitFor(() => expect(replace).toHaveBeenCalled());
   // 두 쿼리가 모두 끝날 때까지 기다린 뒤 다시 센다.
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith('/admin/login?next=%2Fadmin%2Fmembers');
   // 처음 받은 것 + 확인 한 번. 그 뒤 비운 캐시를 다시 받는 건 로그인 화면으로 가는 중이라 세지 않는다.
@@ -199,7 +199,7 @@ it('checks the session once and redirects once when two queries are 401 together
 it('shares one session check when two queries are 401 while the session is valid', async () => {
   const server = mockServer({ '/users/me': ok(admin), '/a': authRequired, '/b': authRequired });
 
-  renderShell(
+  const { client } = renderShell(
     <>
       <Probe path="/a" />
       <Probe path="/b" />
@@ -207,7 +207,7 @@ it('shares one session check when two queries are 401 while the session is valid
   );
 
   await waitFor(() => expect(meCalls(server)).toBe(2));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
   expect(meCalls(server)).toBe(2);
   expect(replace).not.toHaveBeenCalled();
 });
@@ -230,14 +230,14 @@ it('rechecks the session when a mutation is 401', async () => {
 
 it('keeps the session and shows the error when a write gets 401 but me is fine', async () => {
   mockServer({ '/users/me': ok(admin), 'POST /x': authRequired });
-  renderShell(<WriteButton />);
+  const { client } = renderShell(<WriteButton />);
 
   await userEvent.click(await screen.findByRole('button', { name: '쓰기' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '이 화면에서 쓸 수 없는 요청이에요. 페이지를 새로 고친 뒤 다시 해 주세요.',
   );
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
   expect(replace).not.toHaveBeenCalled();
 });
 
@@ -262,13 +262,13 @@ it('logs out and goes to login', async () => {
 
 it('treats a 401 logout as logged out', async () => {
   mockServer({ '/users/me': ok(admin), 'DELETE /web-sessions/current': authRequired });
-  renderShell(<p>본문</p>);
+  const { client } = renderShell(<p>본문</p>);
   await screen.findByText('본문');
 
   await userEvent.click(screen.getByRole('button', { name: '로그아웃' }));
 
   await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/login'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
   expect(replace).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

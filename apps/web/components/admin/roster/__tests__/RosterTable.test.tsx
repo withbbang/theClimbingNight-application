@@ -145,6 +145,71 @@ it('cancels the note edit with Escape and keeps it open when saving fails', asyn
   expect(row.getByRole('textbox')).toBeInTheDocument();
 });
 
+it('keeps the note editor open when Escape comes during a composition', async () => {
+  // given
+  mockServer({ '/roster-members?q=&page=0&size=50': pageOf([roster(5, { note: '이전' })]) });
+  const user = userEvent.setup();
+  renderAdmin(<RosterTable />);
+  await screen.findByText('소모임5');
+  const row = within(rowOf('소모임5'));
+  await user.click(row.getByRole('button', { name: '메모 수정' }));
+
+  // when
+  fireEvent.keyDown(row.getByRole('textbox'), { key: 'Escape', isComposing: true });
+
+  // then
+  expect(row.getByRole('textbox')).toBeInTheDocument();
+
+  // when
+  fireEvent.keyDown(row.getByRole('textbox'), { key: 'Escape' });
+
+  // then
+  expect(row.queryByRole('textbox')).toBeNull();
+});
+
+it('ignores cancel and Escape while the note is saving', async () => {
+  // given
+  mockServer({
+    '/roster-members?q=&page=0&size=50': pageOf([roster(5, { note: '이전' })]),
+    'PATCH /roster-members/5': ok(roster(5, { note: '총무' })),
+  });
+  const served = globalThis.fetch;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sent = vi.fn();
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      sent();
+      await gate;
+    }
+    return served(input, init);
+  });
+  const user = userEvent.setup();
+  renderAdmin(<RosterTable />);
+  await screen.findByText('소모임5');
+  const row = within(rowOf('소모임5'));
+  await user.click(row.getByRole('button', { name: '메모 수정' }));
+  await user.type(row.getByRole('textbox'), '총무');
+  await user.click(row.getByRole('button', { name: '저장' }));
+  await waitFor(() => expect(sent).toHaveBeenCalled());
+
+  // when
+  await user.click(row.getByRole('button', { name: '취소' }));
+  fireEvent.keyDown(row.getByRole('textbox'), { key: 'Escape' });
+
+  // then
+  expect(row.getByRole('textbox')).toBeInTheDocument();
+
+  // when
+  release();
+
+  // then
+  await waitFor(() => expect(row.queryByRole('textbox')).toBeNull());
+  globalThis.fetch = served;
+});
+
 it('closes the note editor only after the new note is back', async () => {
   // given
   mockServer({ 'PATCH /roster-members/5': ok(roster(5, { note: '총무' })) });

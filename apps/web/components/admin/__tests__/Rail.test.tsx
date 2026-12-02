@@ -12,7 +12,7 @@ const countOf = (totalElements: number) =>
 
 function renderRail() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const result = render(
     <QueryClientProvider client={client}>
       <MotionConfig skipAnimations>
         <Rail
@@ -25,6 +25,7 @@ function renderRail() {
       </MotionConfig>
     </QueryClientProvider>,
   );
+  return { client, ...result };
 }
 
 const requestsLink = () => screen.getByRole('link', { name: /승인 대기/ });
@@ -49,12 +50,12 @@ it('hides the badge when nothing is pending', async () => {
   const server = mockServer({ [PENDING_COUNT_PATH]: countOf(0) });
 
   // when
-  renderRail();
+  const { client } = renderRail();
 
   // then
   await vi.waitFor(() => expect(server.paths).toContain(PENDING_COUNT_PATH));
-  // 응답이 반영될 때까지 한 번 더 그린다.
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  // 응답이 반영될 때까지 기다린다.
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
   expect(within(requestsLink()).queryByLabelText(/승인 대기 \d+건/)).not.toBeInTheDocument();
   expect(requestsLink()).toHaveAccessibleName('승인 대기');
 });

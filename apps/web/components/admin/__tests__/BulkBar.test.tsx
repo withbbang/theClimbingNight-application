@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 
 import { MotionConfig } from 'motion/react';
 
@@ -74,4 +74,29 @@ it('uses the rail focus outline', () => {
 
   // 남색 막대 위에서 초점 외곽선을 밝게 바꾸는 규칙(globals.css .on-rail)을 받는다.
   expect(screen.getByRole('region', { name: '고른 줄 작업' })).toHaveClass('on-rail');
+});
+
+it('brings the bar back and drops inert when picked again while it is leaving', async () => {
+  // given
+  // 나가는 움직임을 실제로 돌려 막대가 잠시 남아 있게 한다.
+  const bar = (count: number) => (
+    <BulkBar count={count}>
+      <button type="button">자격 해제</button>
+    </BulkBar>
+  );
+  const { rerender } = render(bar(2));
+  const region = () => screen.getByRole('region', { name: '고른 줄 작업' });
+
+  // when
+  rerender(bar(0));
+
+  // then
+  expect(region()).toHaveAttribute('inert');
+
+  // when
+  rerender(bar(1));
+
+  // then
+  await waitFor(() => expect(region()).not.toHaveAttribute('inert'));
+  expect(region()).toHaveTextContent('1명 골랐어요');
 });
