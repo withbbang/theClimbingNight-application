@@ -58,7 +58,15 @@ public enum ErrorCode {
 	DM_CANNOT_INVITE(HttpStatus.FORBIDDEN, "초대할 수 없는 사용자가 있어요."),
 	DM_NOT_GROUP(HttpStatus.CONFLICT, "1:1 대화에서는 할 수 없어요."),
 	DM_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "메시지를 너무 빨리 보내고 있어요. 잠시 뒤 다시 보내 주세요."),
-	DM_IMAGE_UPLOAD_INCOMPLETE(HttpStatus.CONFLICT, "사진이 아직 올라가지 않았어요. 다시 올려 주세요.");
+	DM_IMAGE_UPLOAD_INCOMPLETE(HttpStatus.CONFLICT, "사진이 아직 올라가지 않았어요. 다시 올려 주세요."),
+	AUTH_WEB_CODE_INVALID(HttpStatus.BAD_REQUEST, "코드가 맞지 않거나 시간이 지났어요. 앱에서 새 코드를 받아 주세요."),
+	AUTH_WEB_CODE_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "코드를 너무 여러 번 입력했어요. 1분 뒤 다시 해 주세요."),
+	AUTH_CSRF_REJECTED(HttpStatus.FORBIDDEN, "요청을 확인하지 못했어요. 페이지를 새로 고친 뒤 다시 해 주세요."),
+	USER_ROLE_SELF(HttpStatus.BAD_REQUEST, "자기 자신의 등급은 바꿀 수 없어요."),
+	USER_ROLE_LAST_ADMIN(HttpStatus.CONFLICT, "운영진이 한 명은 있어야 해요."),
+	USER_ROLE_NOT_MEMBER(HttpStatus.CONFLICT, "명부에 연결된 동호회원만 운영진이 될 수 있어요."),
+	USER_ROLE_UNCHANGED(HttpStatus.CONFLICT, "이미 그 등급이에요."),
+	USER_WITHDRAW_LAST_ADMIN(HttpStatus.CONFLICT, "운영진이 한 명은 있어야 해요. 다른 회원을 운영진으로 지정한 뒤 탈퇴해 주세요.");
 
 	private final HttpStatus status;
 	private final String message;
