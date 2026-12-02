@@ -30,6 +30,8 @@ paths:
 - 메모리: 운영 API는 `-Xmx512m` + `ExitOnOutOfMemoryError`. 파일을 `byte[]`로 통째로 들고 있지 말고 스트림으로 처리한다.
 - 공개 API(`@PublicApi`): `Authorization` 헤더가 없으면 비로그인으로 처리하지만, 헤더가 있는데 무효이거나 만료됐으면 공개 API도 401 `AUTH_REQUIRED`다(만료된 사용자가 비로그인으로 보이는 것을 막고, 클라이언트가 갱신 후 재시도하게 한다).
 - 워커 프로필(`SPRING_PROFILES_ACTIVE=prod,worker`): 웹 서버·Flyway·`@Scheduled`가 돌지 않는다. 새 `@Scheduled` 작업은 `app.scheduling.enabled`로 묶여(`SchedulingConfig`) 워커에서 꺼지므로, 그 설정 아래에 둔다. 워커 작업은 `MediaWorkerLoop` 스레드가 처리한다.
+- 웹에서만 쓰는 빈(컨트롤러, 웹 세션·쿠키·등급 변경 서비스 등)과 그 빈에 의존하는 빈은 `@ConditionalOnWebApplication(SERVLET)`을 단다. 워커 컨텍스트(`WorkerContextTest`)에는 없다. `UserService`·탈퇴 리스너처럼 두 컨텍스트에 다 뜨는 빈은 웹 전용 빈 대신 저장소를 직접 쓴다.
+- 기본 프로필은 `local`이다(`spring.profiles.default`). `@Profile("local")` 빈이 없는 상태를 테스트하려면 다른 프로필을 지정한다. 운영은 반드시 `SPRING_PROFILES_ACTIVE=prod`로 띄운다. 개발용 로그인 코드 API는 `local` 프로필과 `app.admin-web.dev-login-enabled: true`가 둘 다 있어야 뜬다.
 - 워커 줄: `media_jobs.lane`이 `MAIN`(`media-worker`, 사진·그 밖)과 `VIDEO`(`media-worker-video`, 영상 `PROCESS`와 영상 변환을 다시 하는 `RELEASE`)다. `findClaimable`은 `lane`으로 거르고 `requeueStale`은 MAIN 루프만 돈다(`STALE_AFTER` 15분). 영상 줄은 종료 신호에 ffmpeg를 끊고 시도 횟수 그대로 `QUEUED`로 돌린다.
 - 관리자 웹 쿠키 세션(`tcn_admin`): `@RequireRole(ADMIN)`·`@AdminWebApi` 핸들러에서만 통하고 `@BearerOnly`에서는 절대 안 통한다. `Authorization` 헤더가 있으면 쿠키는 무시한다. `@PublicApi`에서는 무효·만료 쿠키를 무시하고 비로그인으로 통과시킨다(무효 `Authorization` 헤더가 401인 것과 다르다).
 - 쿠키로 인증된 GET·HEAD·OPTIONS 외 요청은 `AdminWebCsrfGuard`(`X-Admin-Web: 1` 헤더 + Origin 검사)를 거친다. 실패는 403 `AUTH_CSRF_REJECTED`.
