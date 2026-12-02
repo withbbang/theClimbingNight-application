@@ -56,7 +56,9 @@ public class WebSessionService {
 		if (userId.isEmpty()) {
 			throw new BusinessException(ErrorCode.AUTH_WEB_CODE_INVALID);
 		}
-		User user = users.findById(userId.getAsLong()).filter(WebSessionService::isActiveAdmin)
+		// 사용자 행을 잠그고 확인한다. 강등(RoleChangeService.change)도 대상 행을 잠근 뒤 세션을 지우므로, 강등이 먼저면 여기서
+		// 거절되고 교환이 먼저면 강등이 커밋 뒤의 이 세션까지 지운다. 이 트랜잭션은 users 한 행만 잠근다.
+		User user = users.findByIdForUpdate(userId.getAsLong()).filter(WebSessionService::isActiveAdmin)
 				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_WEB_CODE_INVALID));
 		byte[] bytes = new byte[TOKEN_BYTES];
 		random.nextBytes(bytes);
@@ -79,6 +81,8 @@ public class WebSessionService {
 		}
 		Optional<User> user = users.findById(session.getUserId()).filter(WebSessionService::isActiveAdmin);
 		if (user.isEmpty()) {
+			// 운영진이 아니면 세션을 지운다. 남겨 두면 만료 전에 다시 운영진이 됐을 때 되살아난다.
+			sessions.deleteByIdIfExists(session.getId());
 			return Optional.empty();
 		}
 		if (session.needsTouchAt(now)) {

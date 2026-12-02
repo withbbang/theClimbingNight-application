@@ -46,7 +46,7 @@ class WebSessionServiceTest {
 	void 맞는_코드면_세션을_저장하고_원문_토큰을_돌려준다() {
 		// given
 		given(codes.consume("ABCD2345")).willReturn(OptionalLong.of(7L));
-		given(users.findById(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
+		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
 
 		// when
 		WebSessionService.Created created = service.exchange("ABCD2345", "1.1.1.1");
@@ -76,7 +76,7 @@ class WebSessionServiceTest {
 	void 코드_주인이_그새_강등됐으면_AUTH_WEB_CODE_INVALID다() {
 		// given
 		given(codes.consume("ABCD2345")).willReturn(OptionalLong.of(7L));
-		given(users.findById(7L)).willReturn(Optional.of(user(7L, Role.MEMBER)));
+		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.MEMBER)));
 
 		// when, then
 		assertThatThrownBy(() -> service.exchange("ABCD2345", "1.1.1.1"))
@@ -117,11 +117,57 @@ class WebSessionServiceTest {
 	void ADMIN이_아닌_사용자의_세션은_빈_값이다() {
 		// given
 		WebSession session = WebSession.create(7L, "h", clock.instant());
+		ReflectionTestUtils.setField(session, "id", 3L);
 		given(sessions.findByTokenHash(WebSessionService.hash("raw"))).willReturn(Optional.of(session));
 		given(users.findById(7L)).willReturn(Optional.of(user(7L, Role.MEMBER)));
 
 		// when, then
 		assertThat(service.authenticate("raw")).isEmpty();
+	}
+
+	@Test
+	void ADMIN이_아닌_사용자의_세션은_지운다() {
+		// given: 다시 운영진이 돼도 이 세션이 되살아나면 안 된다
+		WebSession session = WebSession.create(7L, "h", clock.instant());
+		ReflectionTestUtils.setField(session, "id", 3L);
+		given(sessions.findByTokenHash(WebSessionService.hash("raw"))).willReturn(Optional.of(session));
+		given(users.findById(7L)).willReturn(Optional.of(user(7L, Role.MEMBER)));
+
+		// when
+		service.authenticate("raw");
+
+		// then
+		verify(sessions).deleteByIdIfExists(3L);
+	}
+
+	@Test
+	void 사용자가_없으면_세션을_지운다() {
+		// given
+		WebSession session = WebSession.create(7L, "h", clock.instant());
+		ReflectionTestUtils.setField(session, "id", 3L);
+		given(sessions.findByTokenHash(WebSessionService.hash("raw"))).willReturn(Optional.of(session));
+		given(users.findById(7L)).willReturn(Optional.empty());
+
+		// when
+		Optional<AuthenticatedUser> result = service.authenticate("raw");
+
+		// then
+		assertThat(result).isEmpty();
+		verify(sessions).deleteByIdIfExists(3L);
+	}
+
+	@Test
+	void 교환은_사용자_행을_잠그고_확인한다() {
+		// given
+		given(codes.consume("ABCD2345")).willReturn(OptionalLong.of(7L));
+		given(users.findByIdForUpdate(7L)).willReturn(Optional.of(user(7L, Role.ADMIN)));
+
+		// when
+		service.exchange("ABCD2345", "1.1.1.1");
+
+		// then
+		verify(users).findByIdForUpdate(7L);
+		verify(users, never()).findById(anyLong());
 	}
 
 	@Test
