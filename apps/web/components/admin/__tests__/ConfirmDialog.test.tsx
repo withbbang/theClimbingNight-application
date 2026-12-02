@@ -1,8 +1,9 @@
 import { useState } from 'react';
 
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { BulkBar } from '@/components/admin/BulkBar';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { renderWithMotion } from '@/test-utils/motion';
 
@@ -238,4 +239,89 @@ it('wraps Tab from the last button to the first', async () => {
 
   await user.tab({ shift: true });
   expect(confirm).toHaveFocus();
+});
+
+function BulkHarness() {
+  const [open, setOpen] = useState(false);
+  const [count, setCount] = useState(2);
+  return (
+    <>
+      <h1>회원 목록</h1>
+      <BulkBar count={count}>
+        <button type="button" onClick={() => setOpen(true)}>
+          자격 해제
+        </button>
+      </BulkBar>
+      <ConfirmDialog
+        open={open}
+        title="2명의 자격을 해제할까요?"
+        description="동호회원 메뉴가 앱에서 사라져요."
+        confirmLabel="해제"
+        onConfirm={() => {
+          setCount(0);
+          setOpen(false);
+        }}
+        onCancel={() => setOpen(false)}
+        returnFocus={() => document.querySelector('h1')}
+      />
+    </>
+  );
+}
+
+it('skips an opener inside a leaving bulk bar and uses returnFocus', async () => {
+  // given
+  // 나가는 움직임을 실제로 돌려 막대가 잠시 남아 있게 한다.
+  const user = userEvent.setup();
+  render(<BulkHarness />);
+  await user.click(screen.getByRole('button', { name: '자격 해제' }));
+
+  // when
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '해제' }));
+
+  // then
+  expect(screen.getByRole('region', { name: '고른 줄 작업' })).toHaveAttribute('inert');
+  await waitFor(() => expect(screen.getByRole('heading', { name: '회원 목록' })).toHaveFocus());
+});
+
+function SwitchingHarness() {
+  const [open, setOpen] = useState(false);
+  const [showOpener, setShowOpener] = useState(true);
+  const [target, setTarget] = useState('목록 위');
+  return (
+    <>
+      <h1>목록 위</h1>
+      <h2>목록 아래</h2>
+      {showOpener && (
+        <button type="button" onClick={() => setOpen(true)}>
+          강등
+        </button>
+      )}
+      <ConfirmDialog
+        open={open}
+        title="크림프장인을 동호회원으로 내릴까요?"
+        description="운영진 메뉴가 앱에서 사라져요."
+        confirmLabel="강등"
+        onConfirm={() => {
+          setShowOpener(false);
+          setTarget('목록 아래');
+          setOpen(false);
+        }}
+        onCancel={() => setOpen(false)}
+        returnFocus={() => screen.getByRole('heading', { name: target })}
+      />
+    </>
+  );
+}
+
+it('uses the returnFocus passed on the closing render', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<SwitchingHarness />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // when
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '강등' }));
+
+  // then
+  await waitFor(() => expect(screen.getByRole('heading', { name: '목록 아래' })).toHaveFocus());
 });

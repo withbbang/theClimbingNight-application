@@ -17,7 +17,7 @@
   --rail: #101a2e;
   --rail-text: #eef2f8;
   --rail-muted: #aab7cf;
-  /* 레일 남색으로 드리우는 그림자(토스트·일괄 막대). */
+  /* 레일 남색으로 드리우는 그림자(토스트·일괄 막대·확인 상자). */
   --shadow-rail: color-mix(in srgb, var(--rail) 60%, transparent);
 }
 

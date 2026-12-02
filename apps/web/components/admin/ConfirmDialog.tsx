@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useId, useRef, useSyncExternalStore, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 import { AnimatePresence, motion } from 'motion/react';
@@ -27,6 +34,7 @@ const noop = () => () => {};
 /**
  * 되돌리기 어려운 작업 앞에 묻는다. 열면 취소에 초점, Esc로 닫힘, 닫으면 연 버튼으로 초점이 돌아간다.
  * 처리 중에는 뒷배경을 눌러도 닫히지 않는다(Esc·취소는 닫힘).
+ * 줄을 없애는 작업은 다시 받은 뒤(또는 줄이 빠지는 같은 커밋에서) 닫아야 연 버튼이 사라진 것을 알고 `returnFocus`로 넘어간다.
  */
 export function ConfirmDialog({
   open,
@@ -40,9 +48,9 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const id = useId();
-  // 닫히는 순간의 최신 값을 쓰도록 effect 밖에서 붙잡아 둔다.
+  // 닫는 렌더에서 넘긴 값도 쓰이게 한다. 레이아웃 effect는 같은 커밋의 passive effect 정리(초점 되돌리기)보다 먼저 돈다.
   const returnFocusRef = useRef(returnFocus);
-  useEffect(() => {
+  useLayoutEffect(() => {
     returnFocusRef.current = returnFocus;
   });
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -61,7 +69,8 @@ export function ConfirmDialog({
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelRef.current?.focus();
     return () => {
-      if (opener?.isConnected) {
+      // 나가는 중인 막대(inert) 안의 버튼은 곧 사라지니 없는 것으로 본다.
+      if (opener?.isConnected && !opener.closest('[inert]')) {
         opener.focus();
         return;
       }
@@ -126,7 +135,7 @@ export function ConfirmDialog({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 480, damping: 34 }}
-            className="relative w-full max-w-md rounded-3xl bg-surface p-6 text-text shadow-[0_24px_64px_-24px_rgb(16_26_46/0.7)]"
+            className="relative w-full max-w-md rounded-3xl bg-surface p-6 text-text shadow-[0_24px_64px_-24px_var(--shadow-rail)]"
           >
             <h2 id={`${id}-title`} className="text-lg leading-snug font-bold">
               {title}

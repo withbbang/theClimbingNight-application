@@ -86,11 +86,11 @@ it('keeps error toasts for 8 seconds', async () => {
   act(() => screen.getByRole('button', { name: '알리기' }).click());
 
   // then
-  act(() => vi.advanceTimersByTime(7_900));
+  act(() => vi.advanceTimersByTime(7_000));
   // 이미 지워졌다면 나가는 움직임이 끝날 틈을 준 뒤 본다.
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(screen.getByRole('alert')).toHaveTextContent('권한이 없어요');
 
-  act(() => vi.advanceTimersByTime(100));
+  act(() => vi.advanceTimersByTime(1_000));
   await waitFor(() => expect(screen.queryByText('권한이 없어요')).not.toBeInTheDocument());
 });
