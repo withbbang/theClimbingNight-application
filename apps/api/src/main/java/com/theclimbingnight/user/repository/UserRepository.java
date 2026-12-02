@@ -35,7 +35,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	 * <p>
 	 * {@code (role=ADMIN and status=ACTIVE) or id=?} 한 문장으로 잠그면 OR 조건이라 MySQL이 PK 전체 스캔을 골라 읽은 모든
 	 * 행을 잠글 수 있다. 그래서 잠금 없이 운영진 id를 {@code (role, status)} 인덱스로 읽고, 대상 id와 합쳐 PK로만 잠근다. 잠금은
-	 * 여전히 한 문장, id 오름차순이라 다른 users 잠금(공유 잠금 포함)과 순서가 같다. id를 읽은 뒤 잠그기 전에 바뀐 행은 잠근 행의
+	 * 여전히 한 문장, id 오름차순이다. 다만 탈퇴의 재판정 경로는 대상 행을 먼저 잠근 뒤 이 전체 잠금을 잡을 수 있어(UserService.withdraw)
+	 * 그 경우에는 순서가 어긋나 DB 데드락이 날 수 있다(드묾). id를 읽은 뒤 잠그기 전에 바뀐 행은 잠근 행의
 	 * 현재 값으로 다시 판정하므로(호출자가 활성 ADMIN 여부를 거른다), 그 사이 새로 운영진이 된 사람만 빠질 수 있고 이는 거절 쪽으로만
 	 * 틀린다.
 	 */
