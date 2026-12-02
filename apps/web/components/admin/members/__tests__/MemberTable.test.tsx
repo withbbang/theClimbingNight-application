@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { mockServer } from '@/test-utils/server';
@@ -240,4 +240,64 @@ it('starts with the role given by the link', async () => {
   expect(await screen.findByText('회원1')).toBeInTheDocument();
   expect(server.paths).toEqual([membersPath({ role: 'MEMBER' })]);
   expect(screen.getByRole('button', { name: '동호회원' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('disables row checkboxes while the new list is pending, then enables them', async () => {
+  // given
+  mockServer({
+    [membersPath()]: pageOf([member(1)]),
+    [membersPath({ period: 'YEAR' })]: pageOf([member(2, { nickname: '슬랩요정' })]),
+  });
+  const served = globalThis.fetch;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('period=YEAR')) {
+      await gate;
+    }
+    return served(input, init);
+  });
+  const user = userEvent.setup();
+  renderMembers();
+  await screen.findByText('회원1');
+
+  // when
+  await user.click(
+    within(screen.getByRole('group', { name: '기간' })).getByRole('button', { name: '올해' }),
+  );
+
+  // then
+  const boxes = () => screen.getAllByRole('checkbox');
+  await waitFor(() => expect(boxes().every((box) => box.hasAttribute('disabled'))).toBe(true));
+  expect(screen.queryByRole('region', { name: '고른 줄 작업' })).toBeNull();
+  release();
+  await screen.findByText('슬랩요정');
+  await waitFor(() => expect(boxes().every((box) => !box.hasAttribute('disabled'))).toBe(true));
+});
+
+it('sorts by recent penalties from the second penalty sort button', async () => {
+  // given
+  const server = mockServer({
+    [membersPath()]: pageOf([member(1)]),
+    [membersPath({ sort: 'penaltyRecent,asc' })]: pageOf([member(1)]),
+  });
+  const user = userEvent.setup();
+  renderMembers();
+  await screen.findByText('회원1');
+
+  // when
+  await user.click(screen.getByRole('button', { name: '블랙리스트 최근 정렬' }));
+
+  // then
+  await waitFor(() =>
+    expect(server.paths.at(-1)).toBe(
+      '/members?q=&period=QUARTER&sort=penaltyRecent%2Casc&page=0&size=50',
+    ),
+  );
+  expect(screen.getByRole('columnheader', { name: /블랙리스트/ })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
 });

@@ -211,3 +211,55 @@ it('keeps selections from other pages when toggling the header checkbox', async 
   await user.click(all);
   expect(onChange).toHaveBeenLastCalledWith(new Set([99]));
 });
+
+it('disables every checkbox when selection is disabled', () => {
+  // given
+  renderWithMotion(
+    <DataTable
+      caption="회원"
+      columns={columns}
+      rows={members}
+      rowKey={(m) => m.id}
+      selected={new Set()}
+      onSelectedChange={() => undefined}
+      selectionDisabled
+      empty="없음"
+    />,
+  );
+
+  // then
+  for (const box of screen.getAllByRole('checkbox')) {
+    expect(box).toBeDisabled();
+  }
+});
+
+it('renders two sort buttons for a column with an extra sort', async () => {
+  // given
+  const user = userEvent.setup();
+  const onSortChange = vi.fn();
+  renderWithMotion(
+    <DataTable
+      caption="회원"
+      columns={[
+        {
+          key: 'p',
+          header: '블랙리스트',
+          cell: (m) => m.id,
+          sortKey: 'total',
+          sortLabel: '전체',
+          extraSort: { sortKey: 'recent', label: '최근' },
+        },
+      ]}
+      rows={members}
+      rowKey={(m) => m.id}
+      onSortChange={onSortChange}
+      empty="없음"
+    />,
+  );
+
+  // when
+  await user.click(screen.getByRole('button', { name: '블랙리스트 최근 정렬' }));
+
+  // then
+  expect(onSortChange).toHaveBeenLastCalledWith({ key: 'recent', dir: 'asc' });
+});

@@ -176,3 +176,18 @@ it('does not start a second upload when a file is picked while one is running', 
   // then
   expect(importCsv).toHaveBeenCalledTimes(1);
 });
+
+it('ignores a file picked while an upload is running', async () => {
+  // given
+  vi.spyOn(adminRosterApi, 'importCsv').mockReturnValue(new Promise(() => undefined));
+  renderAdmin(<CsvImport />);
+  const user = userEvent.setup({ applyAccept: false });
+  await pickAndUpload(csv());
+
+  // when
+  await user.upload(input(), csv('notes.txt'));
+
+  // then
+  expect(input()).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.queryByRole('alert')).toBeNull();
+});

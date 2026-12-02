@@ -252,7 +252,7 @@ it('bulk approves after confirming and reports both counts', async () => {
   await user.click(screen.getByRole('button', { name: '일괄 승인' }));
   const dialog = screen.getByRole('dialog', { name: '일괄 승인할까요?' });
   expect(dialog).toHaveAccessibleDescription(
-    '명부 후보가 하나로 정해진 신청을 모두 승인해요. 나머지는 그대로 남아요.',
+    '명부 후보가 하나로 정해진 신청을 모두 승인해요. 이 페이지에서 1건 포함돼요. 나머지는 그대로 남아요.',
   );
   expect(server.calls.some((c) => c.method === 'POST')).toBe(false);
   await user.click(within(dialog).getByRole('button', { name: '모두 승인' }));

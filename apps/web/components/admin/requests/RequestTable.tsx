@@ -189,6 +189,7 @@ export function RequestTable() {
   ];
 
   const total = query.data?.totalElements ?? 0;
+  const bulkCount = rows?.filter((request) => request.bulkApprovable).length ?? 0;
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-8 lg:p-12">
@@ -272,7 +273,7 @@ export function RequestTable() {
       <ConfirmDialog
         open={bulkOpen}
         title="일괄 승인할까요?"
-        description="명부 후보가 하나로 정해진 신청을 모두 승인해요. 나머지는 그대로 남아요."
+        description={`명부 후보가 하나로 정해진 신청을 모두 승인해요. 이 페이지에서 ${bulkCount}건 포함돼요. 나머지는 그대로 남아요.`}
         confirmLabel="모두 승인"
         pending={bulk.isPending}
         returnFocus={() => headingRef.current}

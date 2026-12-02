@@ -71,11 +71,13 @@ export function CsvImport() {
   const upload = useImportCsv(setResult);
 
   function onPick(event: ChangeEvent<HTMLInputElement>) {
-    const picked = event.target.files?.[0] ?? null;
-    // 올리는 중에 지우면 isPending이 꺼져 두 번째 업로드가 나갈 수 있다.
-    if (!upload.isPending) {
-      upload.reset();
+    // 올리는 중에는 선택을 받지 않는다: 결과와 고른 파일이 엇갈리지 않게.
+    if (upload.isPending) {
+      event.target.value = '';
+      return;
     }
+    const picked = event.target.files?.[0] ?? null;
+    upload.reset();
     if (!picked) {
       setFile(null);
       setFileError(null);
@@ -134,6 +136,7 @@ export function CsvImport() {
           type="file"
           accept=".csv,text/csv"
           onChange={onPick}
+          aria-disabled={upload.isPending || undefined}
           className="min-h-10 min-w-0 flex-1 rounded-xl border border-border/40 bg-background px-3 py-2 text-sm file:mr-3 file:font-semibold"
         />
         <button

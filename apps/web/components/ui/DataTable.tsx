@@ -13,6 +13,12 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
   /** 있으면 머리글을 눌러 이 키로 정렬한다. */
   sortKey?: string;
+  /**
+   * 한 열에 정렬이 둘일 때. 머리글은 글자 하나와 정렬 버튼 둘("전체"·"최근")로 나뉜다.
+   * 첫째는 sortKey와 sortLabel, 둘째는 이것이다.
+   */
+  sortLabel?: string;
+  extraSort?: { sortKey: string; label: string };
   /** 오른쪽 정렬과 tabular-nums. */
   numeric?: boolean;
 }
@@ -31,6 +37,8 @@ export interface DataTableProps<T> {
   /** 둘 다 주면 맨 앞에 고르기 열이 생긴다. */
   selected?: ReadonlySet<number>;
   onSelectedChange?: (next: Set<number>) => void;
+  /** 고르기를 잠근다(목록이 바뀌는 중 등). 줄을 고르는 체크박스가 모두 꺼진다. */
+  selectionDisabled?: boolean;
   empty: ReactNode;
 }
 
@@ -44,11 +52,15 @@ const cellPad = 'px-3 py-2.5';
 const checkboxClass = 'size-4 cursor-pointer accent-text align-middle';
 
 // 정렬을 바꿀 수 없는 머리글에는 정렬 상태를 알리지 않는다.
-function ariaSort(column: { sortKey?: string }, sort: SortState | undefined, sortable: boolean) {
+function ariaSort(
+  column: { sortKey?: string; extraSort?: { sortKey: string } },
+  sort: SortState | undefined,
+  sortable: boolean,
+) {
   if (!column.sortKey || !sortable) {
     return undefined;
   }
-  if (sort?.key !== column.sortKey) {
+  if (!sort || (sort.key !== column.sortKey && sort.key !== column.extraSort?.sortKey)) {
     return 'none';
   }
   return sort.dir === 'asc' ? 'ascending' : 'descending';
@@ -63,6 +75,7 @@ export function DataTable<T>({
   onSortChange,
   selected,
   onSelectedChange,
+  selectionDisabled = false,
   empty,
 }: DataTableProps<T>) {
   const id = useId();
@@ -123,7 +136,7 @@ export function DataTable<T>({
                   aria-label="보이는 줄 모두 고르기"
                   className={checkboxClass}
                   checked={allPicked}
-                  disabled={visibleKeys.length === 0}
+                  disabled={selectionDisabled || visibleKeys.length === 0}
                   ref={(el) => {
                     if (el) {
                       el.indeterminate = somePicked;
@@ -134,7 +147,49 @@ export function DataTable<T>({
               </th>
             )}
             {columns.map((column) => {
-              const sorted = column.sortKey !== undefined && sort?.key === column.sortKey;
+              const sortButton = (sortKey: string, label: string, name?: string) => {
+                const sorted = sort?.key === sortKey;
+                return (
+                  <button
+                    key={sortKey}
+                    type="button"
+                    aria-label={name}
+                    onClick={() => changeSort(sortKey)}
+                    className={`-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-text ${
+                      sorted ? 'text-text' : ''
+                    } ${column.numeric ? 'flex-row-reverse' : ''}`}
+                  >
+                    {label}
+                    {!sorted && <CaretUpDownIcon aria-hidden size={14} />}
+                    {sorted && sort?.dir === 'asc' && (
+                      <CaretUpIcon aria-hidden size={14} weight="bold" />
+                    )}
+                    {sorted && sort?.dir === 'desc' && (
+                      <CaretDownIcon aria-hidden size={14} weight="bold" />
+                    )}
+                  </button>
+                );
+              };
+              let headerContent: ReactNode = column.header;
+              if (column.sortKey && onSortChange) {
+                headerContent = column.extraSort ? (
+                  <span className="inline-flex items-center gap-2">
+                    {column.header}
+                    {sortButton(
+                      column.sortKey,
+                      column.sortLabel ?? '',
+                      `${column.header} ${column.sortLabel} 정렬`,
+                    )}
+                    {sortButton(
+                      column.extraSort.sortKey,
+                      column.extraSort.label,
+                      `${column.header} ${column.extraSort.label} 정렬`,
+                    )}
+                  </span>
+                ) : (
+                  sortButton(column.sortKey, column.header)
+                );
+              }
               return (
                 <th
                   key={column.key}
@@ -144,26 +199,7 @@ export function DataTable<T>({
                     column.numeric ? 'text-right tabular-nums' : ''
                   }`}
                 >
-                  {column.sortKey && onSortChange ? (
-                    <button
-                      type="button"
-                      onClick={() => changeSort(column.sortKey as string)}
-                      className={`-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-text ${
-                        sorted ? 'text-text' : ''
-                      } ${column.numeric ? 'flex-row-reverse' : ''}`}
-                    >
-                      {column.header}
-                      {!sorted && <CaretUpDownIcon aria-hidden size={14} />}
-                      {sorted && sort?.dir === 'asc' && (
-                        <CaretUpIcon aria-hidden size={14} weight="bold" />
-                      )}
-                      {sorted && sort?.dir === 'desc' && (
-                        <CaretDownIcon aria-hidden size={14} weight="bold" />
-                      )}
-                    </button>
-                  ) : (
-                    column.header
-                  )}
+                  {headerContent}
                 </th>
               );
             })}
@@ -211,6 +247,7 @@ export function DataTable<T>({
                       aria-labelledby={labelId}
                       className={checkboxClass}
                       checked={picked}
+                      disabled={selectionDisabled}
                       onChange={() => toggleOne(key)}
                     />
                   </td>

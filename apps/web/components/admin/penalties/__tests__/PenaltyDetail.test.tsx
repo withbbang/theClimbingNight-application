@@ -139,6 +139,40 @@ it('keeps the dialog and the reason when the record is still active after a fail
   expect(screen.getByRole('textbox', { name: '취소 사유' })).toHaveValue('사유');
 });
 
+it('blocks the other rows revoke buttons while one revoke is running', async () => {
+  // given
+  const server = mockServer({
+    [PATH]: rosterOf([penalty(1), penalty(2)]),
+    'POST /penalties/1/revoke': ok(null),
+  });
+  const served = globalThis.fetch;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      await gate;
+    }
+    return served(input, init);
+  });
+  const user = userEvent.setup();
+  renderAdmin(<PenaltyDetail rosterId={7} />);
+  await user.click(await screen.findByRole('button', { name: '벙1 기록 취소' }));
+  await user.type(screen.getByRole('textbox', { name: '취소 사유' }), '사유');
+  await user.click(screen.getByRole('button', { name: '기록 취소 확정' }));
+
+  // when
+  const other = screen.getByRole('button', { name: '벙2 기록 취소' });
+  await waitFor(() => expect(other).toHaveAttribute('aria-disabled', 'true'));
+  await user.click(other);
+
+  // then
+  expect(screen.queryByRole('textbox', { name: '취소 사유' })).toHaveValue('사유');
+  release();
+  await waitFor(() => expect(server.calls.some((c) => c.method === 'POST')).toBe(true));
+});
+
 describe('not found', () => {
   const message = '명부에서 찾을 수 없어요';
 

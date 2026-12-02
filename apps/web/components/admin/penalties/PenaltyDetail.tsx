@@ -147,7 +147,12 @@ export function PenaltyDetail({ rosterId }: { rosterId: number | null }) {
                   type="button"
                   className={adminDangerButtonClass}
                   aria-label={`${penalty.meetupTitle} 기록 취소`}
+                  // 처리 중에는 다른 줄도 막는다: 앞 요청의 onSettled가 새 상자를 닫지 않게.
+                  aria-disabled={revoke.isPending}
                   onClick={() => {
+                    if (revoke.isPending) {
+                      return;
+                    }
                     setAsking(penalty);
                     setOpen(true);
                   }}

@@ -113,6 +113,8 @@ const COLUMNS: Column<MemberResponse>[] = [
     key: 'penalties',
     header: '블랙리스트',
     sortKey: 'penaltyTotal',
+    sortLabel: '전체',
+    extraSort: { sortKey: 'penaltyRecent', label: '최근' },
     numeric: true,
     cell: (member) => <Penalties member={member} />,
   },
@@ -156,7 +158,10 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
   const query = useAdminMembers(params);
   const rows = query.data?.items;
 
-  const selectedMembers = rows?.filter((member) => selected.has(member.userId)) ?? [];
+  // 조건을 바꾼 뒤 새 목록이 오기 전(이전 목록)에는 고르기와 일괄 막대를 끈다.
+  const selectedMembers = query.isPlaceholderData
+    ? []
+    : (rows?.filter((member) => selected.has(member.userId)) ?? []);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-8 lg:p-12">
@@ -219,6 +224,7 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
             onSortChange={(sort) => update({ sort })}
             selected={selected}
             onSelectedChange={setSelected}
+            selectionDisabled={query.isPlaceholderData}
             empty="찾는 회원이 없어요 — 앱 닉네임이나 소모임 닉네임으로 찾을 수 있어요."
           />
         </div>
