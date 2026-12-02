@@ -7,7 +7,10 @@ import { MotionConfig } from 'motion/react';
 import { ToastProvider } from '@/components/admin/Toast';
 import { useApproveRequest } from '@/hooks/use-admin-requests';
 import { adminMembershipApi } from '@/lib/admin-membership-api';
-import type { MembershipRequestResponse, MembershipReviewItemResponse } from '@/types/api/membership';
+import type {
+  MembershipRequestResponse,
+  MembershipReviewItemResponse,
+} from '@/types/api/membership';
 
 afterEach(() => vi.restoreAllMocks());
 

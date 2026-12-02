@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CsvImport } from '@/components/admin/roster/CsvImport';
@@ -33,11 +33,19 @@ it('uploads the file as multipart and shows the result', async () => {
   renderAdmin(<CsvImport />);
   const file = csv();
 
+  const live = screen
+    .getByRole('region', { name: 'CSV로 명부 올리기' })
+    .querySelector('[aria-live="polite"]') as HTMLElement;
+  expect(live).toBeEmptyDOMElement();
+
   // when
   await pickAndUpload(file);
 
   // then
-  expect(await screen.findByText(/명을 추가했어요/)).toHaveTextContent('12명을 추가했어요');
+  expect(await within(live).findByText(/명을 추가했어요/)).toHaveTextContent('12명을 추가했어요');
+  const skipped = within(live).getByRole('table', { name: '건너뛴 줄' });
+  expect(skipped.querySelector('caption')).toBeNull();
+  expect(within(live).getByRole('table', { name: '오류' })).toBeInTheDocument();
   const sent = server.calls[0].body as FormData;
   expect(sent).toBeInstanceOf(FormData);
   expect(sent.get('file')).toBe(file);
@@ -146,4 +154,25 @@ it('sends again when the same file is chosen again after a failure', async () =>
 
   // then
   await waitFor(() => expect(server.calls).toHaveLength(2));
+});
+
+it('does not start a second upload when a file is picked while one is running', async () => {
+  // given
+  const importCsv = vi
+    .spyOn(adminRosterApi, 'importCsv')
+    .mockReturnValue(new Promise(() => undefined));
+  renderAdmin(<CsvImport />);
+  const user = userEvent.setup({ applyAccept: false });
+  await pickAndUpload(csv());
+  expect(screen.getByRole('button', { name: '올리는 중…' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+
+  // when
+  await user.upload(input(), csv('other.csv'));
+  await user.click(screen.getByRole('button', { name: '올리는 중…' }));
+
+  // then
+  expect(importCsv).toHaveBeenCalledTimes(1);
 });

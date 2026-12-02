@@ -22,15 +22,17 @@ function ResultTable({
   head: string[];
   rows: string[][];
 }) {
+  const headingId = useId();
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-semibold">{caption}</h3>
+      <h3 id={headingId} className="font-semibold">
+        {caption}
+      </h3>
       {rows.length === 0 ? (
         <p className="text-sm text-muted">{empty}</p>
       ) : (
         <div className="max-h-72 overflow-auto rounded-xl bg-background">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">{caption}</caption>
+          <table aria-labelledby={headingId} className="w-full text-left text-sm">
             <thead>
               <tr>
                 {head.map((name) => (
@@ -70,7 +72,10 @@ export function CsvImport() {
 
   function onPick(event: ChangeEvent<HTMLInputElement>) {
     const picked = event.target.files?.[0] ?? null;
-    upload.reset();
+    // 올리는 중에 지우면 isPending이 꺼져 두 번째 업로드가 나갈 수 있다.
+    if (!upload.isPending) {
+      upload.reset();
+    }
     if (!picked) {
       setFile(null);
       setFileError(null);
@@ -154,25 +159,28 @@ export function CsvImport() {
         </p>
       )}
 
-      {result && (
-        <div className="flex flex-col gap-4" aria-live="polite">
-          <p className="text-lg font-bold">
-            <span className="tabular-nums">{result.addedCount}</span>명을 추가했어요
-          </p>
-          <ResultTable
-            caption="건너뛴 줄"
-            empty="건너뛴 줄이 없어요"
-            head={['줄', '소모임 닉네임', '이유']}
-            rows={result.skipped.map((row) => [String(row.line), row.somoimNickname, row.reason])}
-          />
-          <ResultTable
-            caption="오류"
-            empty="오류가 없어요"
-            head={['줄', '이유']}
-            rows={result.errors.map((row) => [String(row.line), row.reason])}
-          />
-        </div>
-      )}
+      {/* 결과가 생기기 전부터 있어야 스크린 리더가 바뀐 내용을 읽는다. 비어 있을 땐 sr-only로 자리만 뺀다. */}
+      <div aria-live="polite" className="flex flex-col gap-4 empty:sr-only">
+        {result && (
+          <>
+            <p className="text-lg font-bold">
+              <span className="tabular-nums">{result.addedCount}</span>명을 추가했어요
+            </p>
+            <ResultTable
+              caption="건너뛴 줄"
+              empty="건너뛴 줄이 없어요"
+              head={['줄', '소모임 닉네임', '이유']}
+              rows={result.skipped.map((row) => [String(row.line), row.somoimNickname, row.reason])}
+            />
+            <ResultTable
+              caption="오류"
+              empty="오류가 없어요"
+              head={['줄', '이유']}
+              rows={result.errors.map((row) => [String(row.line), row.reason])}
+            />
+          </>
+        )}
+      </div>
     </section>
   );
 }

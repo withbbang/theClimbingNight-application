@@ -91,8 +91,8 @@ export function RosterTable() {
 
   return (
     <section aria-labelledby="roster-heading" className="flex flex-col gap-6">
-      <h2 id="roster-heading" className="text-2xl font-extrabold tracking-tight">
-        명부
+      <h2 id="roster-heading" className="text-xl font-extrabold tracking-tight">
+        명부 목록
         {query.data && (
           <>
             {' '}
