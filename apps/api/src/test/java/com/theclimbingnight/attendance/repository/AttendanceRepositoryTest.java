@@ -153,9 +153,28 @@ class AttendanceRepositoryTest {
 
 		// when
 		java.util.List<Attendance> found = attendanceRepository
-				.findAllByIdForUpdate(java.util.List.of(ids.get(2), ids.get(0)));
+				.findAllByIdForUpdate(m.getId(), java.util.List.of(ids.get(2), ids.get(0)));
 
 		// then
 		assertThat(found).extracting(Attendance::getId).containsExactly(ids.get(0), ids.get(2));
+	}
+
+	@Test
+	void 다른_벙의_참석은_잠금_조회에서_빠진다() {
+		// given
+		Meetup mine = meetup(FROM.plusSeconds(60), true);
+		Meetup other = meetup(FROM.plusSeconds(120), true);
+		attend(mine, roster("a"), AttendanceResult.ATTENDED);
+		attend(other, roster("b"), AttendanceResult.ATTENDED);
+		attendanceRepository.flush();
+		long mineId = attendanceRepository.findAllByMeetupId(mine.getId()).get(0).getId();
+		long otherId = attendanceRepository.findAllByMeetupId(other.getId()).get(0).getId();
+
+		// when
+		java.util.List<Attendance> found = attendanceRepository.findAllByIdForUpdate(mine.getId(),
+				java.util.List.of(mineId, otherId));
+
+		// then
+		assertThat(found).extracting(Attendance::getId).containsExactly(mineId);
 	}
 }

@@ -17,10 +17,13 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 	@Query("select a from Attendance a where a.id = :id")
 	Optional<Attendance> findByIdForUpdate(@Param("id") long id);
 
-	/** 여러 참석 행을 id 오름차순으로 잠근다. 일괄 보정이 다른 보정과 같은 순서로 잠그게 한다. */
+	/**
+	 * 한 벙의 참석 행 중 ids에 든 것만 id 오름차순으로 잠근다. 일괄 보정이 다른 보정과 같은 순서로 잠그게 하고, 다른 벙의 행은 잠그지
+	 * 않는다(그 id는 결과에서 빠진다).
+	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	@Query("select a from Attendance a where a.id in :ids order by a.id")
-	List<Attendance> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);
+	@Query("select a from Attendance a where a.meetup.id = :meetupId and a.id in :ids order by a.id")
+	List<Attendance> findAllByIdForUpdate(@Param("meetupId") long meetupId, @Param("ids") Collection<Long> ids);
 
 	/** 참석 엔티티를 영속성 컨텍스트에 올리지 않고 벙 ID만 얻는다. 벙을 먼저 잠근 뒤 참석을 잠금 조회하기 위해 쓴다. */
 	@Query("select a.meetup.id from Attendance a where a.id = :id")

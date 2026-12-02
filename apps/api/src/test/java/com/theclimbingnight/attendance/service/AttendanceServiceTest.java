@@ -225,7 +225,7 @@ class AttendanceServiceTest {
 	void 여러_명을_한_번에_노쇼로_바꾸면_블랙리스트가_각각_생긴다() {
 		// given
 		Attendance second = attendanceOf(meetup, 101L, 6L);
-		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L, 101L)))
+		given(attendanceRepository.findAllByIdForUpdate(10L, java.util.List.of(100L, 101L)))
 				.willReturn(java.util.List.of(attendance, second));
 		given(penaltyRepository.findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW)).willReturn(Optional.empty());
 		given(penaltyRepository.findActiveForUpdate(10L, 6L, PenaltyType.NO_SHOW)).willReturn(Optional.empty());
@@ -243,7 +243,7 @@ class AttendanceServiceTest {
 		InOrder order = inOrder(userRepository, meetupRepository, attendanceRepository, penaltyRepository);
 		order.verify(userRepository).findByIdForUpdate(ADMIN_ID);
 		order.verify(meetupRepository).findByIdForUpdate(10L);
-		order.verify(attendanceRepository).findAllByIdForUpdate(java.util.List.of(100L, 101L));
+		order.verify(attendanceRepository).findAllByIdForUpdate(10L, java.util.List.of(100L, 101L));
 		order.verify(penaltyRepository).findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW);
 	}
 
@@ -252,7 +252,7 @@ class AttendanceServiceTest {
 		// given
 		attendance.correct(AttendanceResult.NO_SHOW, admin);
 		Penalty penalty = Penalty.create(roster, meetup, PenaltyType.NO_SHOW, admin);
-		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L)))
+		given(attendanceRepository.findAllByIdForUpdate(10L, java.util.List.of(100L)))
 				.willReturn(java.util.List.of(attendance));
 		given(penaltyRepository.findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW)).willReturn(Optional.of(penalty));
 
@@ -267,13 +267,9 @@ class AttendanceServiceTest {
 
 	@Test
 	void 다른_벙의_기록이_섞이면_아무것도_바꾸지_않는다() {
-		// given
-		Meetup other = Meetup.create(new MeetupSpec("다른", null, "장소", NOW, NOW.plusSeconds(3600), 10, 24, true),
-				null);
-		ReflectionTestUtils.setField(other, "id", 11L);
-		Attendance foreign = attendanceOf(other, 101L, 6L);
-		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L, 101L)))
-				.willReturn(java.util.List.of(attendance, foreign));
+		// given: 101은 다른 벙의 기록이라 이 벙 조건의 잠금 조회에서 빠진다
+		given(attendanceRepository.findAllByIdForUpdate(10L, java.util.List.of(100L, 101L)))
+				.willReturn(java.util.List.of(attendance));
 
 		// when, then
 		assertThatThrownBy(() -> service.correctAll(10L, ADMIN_ID, java.util.List.of(100L, 101L),
@@ -287,7 +283,7 @@ class AttendanceServiceTest {
 	@Test
 	void 없는_id가_섞이면_아무것도_바꾸지_않는다() {
 		// given
-		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L, 999L)))
+		given(attendanceRepository.findAllByIdForUpdate(10L, java.util.List.of(100L, 999L)))
 				.willReturn(java.util.List.of(attendance));
 
 		// when, then
@@ -302,7 +298,7 @@ class AttendanceServiceTest {
 	void 같은_결과면_블랙리스트를_새로_만들지_않는다() {
 		// given
 		attendance.correct(AttendanceResult.NO_SHOW, admin);
-		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L)))
+		given(attendanceRepository.findAllByIdForUpdate(10L, java.util.List.of(100L)))
 				.willReturn(java.util.List.of(attendance));
 
 		// when
@@ -316,7 +312,7 @@ class AttendanceServiceTest {
 	@Test
 	void 중복_id는_한_번만_처리한다() {
 		// given
-		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L)))
+		given(attendanceRepository.findAllByIdForUpdate(10L, java.util.List.of(100L)))
 				.willReturn(java.util.List.of(attendance));
 		given(penaltyRepository.findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW)).willReturn(Optional.empty());
 

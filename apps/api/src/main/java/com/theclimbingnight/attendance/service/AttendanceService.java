@@ -71,9 +71,8 @@ public class AttendanceService {
 		meetupRepository.findByIdForUpdate(meetupId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 		List<Long> ids = attendanceIds.stream().distinct().sorted().toList();
-		List<Attendance> attendances = attendanceRepository.findAllByIdForUpdate(ids);
-		if (attendances.size() != ids.size()
-				|| attendances.stream().anyMatch(a -> a.getMeetup().getId() != meetupId)) {
+		List<Attendance> attendances = attendanceRepository.findAllByIdForUpdate(meetupId, ids);
+		if (attendances.size() != ids.size()) {
 			throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
 		}
 		attendances.forEach(a -> applyCorrection(a, meetupId, admin, result));
