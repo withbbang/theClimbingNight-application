@@ -72,3 +72,25 @@ it('keeps a polite live region before any toast', () => {
   act(() => screen.getByRole('button', { name: '알리기' }).click());
   expect(region).toHaveTextContent('동호회원으로 내렸어요');
 });
+
+it('keeps error toasts for 8 seconds', async () => {
+  // given
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  renderWithMotion(
+    <ToastProvider>
+      <Trigger message="권한이 없어요" tone="error" />
+    </ToastProvider>,
+  );
+
+  // when
+  act(() => screen.getByRole('button', { name: '알리기' }).click());
+
+  // then
+  act(() => vi.advanceTimersByTime(7_900));
+  // 이미 지워졌다면 나가는 움직임이 끝날 틈을 준 뒤 본다.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getByRole('alert')).toHaveTextContent('권한이 없어요');
+
+  act(() => vi.advanceTimersByTime(100));
+  await waitFor(() => expect(screen.queryByText('권한이 없어요')).not.toBeInTheDocument());
+});

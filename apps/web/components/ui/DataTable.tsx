@@ -40,10 +40,12 @@ const STAGGER_SECONDS = 0.025;
 const STAGGER_MAX = 16;
 
 const cellPad = 'px-3 py-2.5';
-const checkboxClass = 'size-4 cursor-pointer accent-accent align-middle';
+// 노랑(accent)은 흰 표면에서 1.5:1이라 비텍스트 대비 3:1에 못 미친다. 글자색은 라이트 15.5:1, 다크 13.8:1이다.
+const checkboxClass = 'size-4 cursor-pointer accent-text align-middle';
 
-function ariaSort(column: { sortKey?: string }, sort: SortState | undefined) {
-  if (!column.sortKey) {
+// 정렬을 바꿀 수 없는 머리글에는 정렬 상태를 알리지 않는다.
+function ariaSort(column: { sortKey?: string }, sort: SortState | undefined, sortable: boolean) {
+  if (!column.sortKey || !sortable) {
     return undefined;
   }
   if (sort?.key !== column.sortKey) {
@@ -137,7 +139,7 @@ export function DataTable<T>({
                 <th
                   key={column.key}
                   scope="col"
-                  aria-sort={ariaSort(column, sort)}
+                  aria-sort={ariaSort(column, sort, onSortChange !== undefined)}
                   className={`${cellPad} font-semibold whitespace-nowrap ${
                     column.numeric ? 'text-right tabular-nums' : ''
                   }`}

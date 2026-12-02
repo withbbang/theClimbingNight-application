@@ -1,16 +1,47 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
+
+import { MotionConfig } from 'motion/react';
 
 import { BulkBar } from '@/components/admin/BulkBar';
 import { renderWithMotion } from '@/test-utils/motion';
 
-it('renders nothing when count is 0', () => {
-  const { container } = renderWithMotion(
+it('hides the bar when count is 0', () => {
+  renderWithMotion(
     <BulkBar count={0}>
       <button type="button">자격 해제</button>
     </BulkBar>,
   );
 
-  expect(container).toBeEmptyDOMElement();
+  expect(screen.queryByRole('region', { name: '고른 줄 작업' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '자격 해제' })).not.toBeInTheDocument();
+});
+
+it('announces the first selection from an always-present live region', () => {
+  // given
+  const { container, rerender } = renderWithMotion(
+    <BulkBar count={0}>
+      <button type="button">자격 해제</button>
+    </BulkBar>,
+  );
+  const live = container.querySelector('[aria-live="polite"]');
+  expect(live).toBeInTheDocument();
+  expect(live).toHaveClass('sr-only');
+  expect(live).toBeEmptyDOMElement();
+
+  // when
+  act(() =>
+    rerender(
+      <MotionConfig skipAnimations>
+        <BulkBar count={1}>
+          <button type="button">자격 해제</button>
+        </BulkBar>
+      </MotionConfig>,
+    ),
+  );
+
+  // then
+  expect(container.querySelector('[aria-live="polite"]')).toBe(live);
+  expect(live).toHaveTextContent('1명 골랐어요');
 });
 
 it('shows the count', () => {

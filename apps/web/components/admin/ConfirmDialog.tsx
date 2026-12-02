@@ -16,13 +16,18 @@ interface ConfirmDialogProps {
   tone?: 'danger';
   /** 요청 중이면 확인 버튼을 막는다(초점은 그대로 둔다). */
   pending?: boolean;
+  /** 닫힐 때 연 버튼이 사라졌으면(예: 그 줄이 목록에서 빠짐) 대신 초점을 받을 요소. */
+  returnFocus?: () => HTMLElement | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 const noop = () => () => {};
 
-/** 되돌리기 어려운 작업 앞에 묻는다. 열면 취소에 초점, Esc로 닫힘, 닫으면 연 버튼으로 초점이 돌아간다. */
+/**
+ * 되돌리기 어려운 작업 앞에 묻는다. 열면 취소에 초점, Esc로 닫힘, 닫으면 연 버튼으로 초점이 돌아간다.
+ * 처리 중에는 뒷배경을 눌러도 닫히지 않는다(Esc·취소는 닫힘).
+ */
 export function ConfirmDialog({
   open,
   title,
@@ -30,10 +35,16 @@ export function ConfirmDialog({
   confirmLabel,
   tone,
   pending = false,
+  returnFocus,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const id = useId();
+  // 닫히는 순간의 최신 값을 쓰도록 effect 밖에서 붙잡아 둔다.
+  const returnFocusRef = useRef(returnFocus);
+  useEffect(() => {
+    returnFocusRef.current = returnFocus;
+  });
   const cancelRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   // 서버 렌더에는 document가 없어 포털을 열지 않는다.
@@ -49,7 +60,20 @@ export function ConfirmDialog({
     }
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelRef.current?.focus();
-    return () => opener?.focus();
+    return () => {
+      if (opener?.isConnected) {
+        opener.focus();
+        return;
+      }
+      const fallback = returnFocusRef.current?.();
+      if (!fallback) {
+        return;
+      }
+      if (!fallback.hasAttribute('tabindex')) {
+        fallback.tabIndex = -1;
+      }
+      fallback.focus();
+    };
   }, [open]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -89,7 +113,7 @@ export function ConfirmDialog({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            onClick={onCancel}
+            onClick={pending ? undefined : onCancel}
           />
           <motion.div
             ref={panelRef}

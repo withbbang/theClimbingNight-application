@@ -149,3 +149,93 @@ it('returns focus to the opener after closing', async () => {
   // then
   expect(opener).toHaveFocus();
 });
+
+function RemovingHarness() {
+  const [open, setOpen] = useState(false);
+  const [showOpener, setShowOpener] = useState(true);
+  return (
+    <>
+      <h1>회원 목록</h1>
+      {showOpener && (
+        <button type="button" onClick={() => setOpen(true)}>
+          강등
+        </button>
+      )}
+      <ConfirmDialog
+        open={open}
+        title="크림프장인을 동호회원으로 내릴까요?"
+        description="운영진 메뉴가 앱에서 사라져요."
+        confirmLabel="강등"
+        onConfirm={() => {
+          setShowOpener(false);
+          setOpen(false);
+        }}
+        onCancel={() => setOpen(false)}
+        returnFocus={() => document.querySelector('h1')}
+      />
+    </>
+  );
+}
+
+it('focuses returnFocus when the opener is gone', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<RemovingHarness />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // when
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '강등' }));
+
+  // then
+  const heading = screen.getByRole('heading', { name: '회원 목록' });
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(heading).toHaveAttribute('tabindex', '-1');
+});
+
+it('ignores backdrop clicks while pending', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<Harness pending />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+  const dialog = screen.getByRole('dialog');
+
+  // when
+  await user.click(dialog.previousElementSibling as HTMLElement);
+
+  // then
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('closes on a backdrop click when not pending', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<Harness />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+
+  // when
+  await user.click(screen.getByRole('dialog').previousElementSibling as HTMLElement);
+
+  // then
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('wraps Tab from the last button to the first', async () => {
+  // given
+  const user = userEvent.setup();
+  renderWithMotion(<Harness />);
+  await user.click(screen.getByRole('button', { name: '강등' }));
+  const dialog = screen.getByRole('dialog');
+  const cancel = within(dialog).getByRole('button', { name: '취소' });
+  const confirm = within(dialog).getByRole('button', { name: '강등' });
+
+  // when
+  await user.tab();
+  expect(confirm).toHaveFocus();
+  await user.tab();
+
+  // then
+  expect(cancel).toHaveFocus();
+
+  await user.tab({ shift: true });
+  expect(confirm).toHaveFocus();
+});

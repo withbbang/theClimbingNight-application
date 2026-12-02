@@ -41,7 +41,13 @@ function SortableTable({ onSortChange }: { onSortChange: (s: SortState) => void 
   );
 }
 
-function SelectableTable({ initial = [] }: { initial?: number[] }) {
+function SelectableTable({
+  initial = [],
+  onChange,
+}: {
+  initial?: number[];
+  onChange?: (next: Set<number>) => void;
+}) {
   const [selected, setSelected] = useState<Set<number>>(new Set(initial));
   return (
     <DataTable
@@ -50,7 +56,10 @@ function SelectableTable({ initial = [] }: { initial?: number[] }) {
       rows={members}
       rowKey={(m) => m.id}
       selected={selected}
-      onSelectedChange={setSelected}
+      onSelectedChange={(next) => {
+        onChange?.(next);
+        setSelected(next);
+      }}
       empty="회원이 없어요"
     />
   );
@@ -164,4 +173,41 @@ it('numeric columns use tabular-nums', () => {
   expect(screen.getByRole('cell', { name: '11' })).toHaveClass('tabular-nums');
   expect(screen.getByRole('columnheader', { name: '참석' })).toHaveClass('tabular-nums');
   expect(screen.getByRole('cell', { name: '크림프장인' })).not.toHaveClass('tabular-nums');
+});
+
+it('omits aria-sort when sorting is not wired', () => {
+  // when
+  renderWithMotion(
+    <DataTable
+      caption="회원"
+      columns={columns}
+      rows={members}
+      rowKey={(m) => m.id}
+      sort={{ key: 'nickname', dir: 'asc' }}
+      empty="회원이 없어요"
+    />,
+  );
+
+  // then
+  const header = screen.getByRole('columnheader', { name: '앱 닉네임' });
+  expect(header).not.toHaveAttribute('aria-sort');
+  expect(within(header).queryByRole('button')).not.toBeInTheDocument();
+});
+
+it('keeps selections from other pages when toggling the header checkbox', async () => {
+  // given
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  // 99는 다른 페이지에서 고른 줄이다.
+  renderWithMotion(<SelectableTable initial={[99]} onChange={onChange} />);
+  const all = screen.getByRole('checkbox', { name: '보이는 줄 모두 고르기' });
+
+  // when
+  await user.click(all);
+
+  // then
+  expect(onChange).toHaveBeenLastCalledWith(new Set([99, 1, 2, 3]));
+
+  await user.click(all);
+  expect(onChange).toHaveBeenLastCalledWith(new Set([99]));
 });

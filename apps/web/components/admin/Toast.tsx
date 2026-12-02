@@ -27,7 +27,8 @@ interface ToastApi {
   show(message: string, tone?: ToastTone): void;
 }
 
-const TOAST_MS = 4_000;
+// 오류는 읽고 대처할 시간이 더 필요하다.
+const TOAST_MS: Record<ToastTone, number> = { success: 4000, error: 8000 };
 
 const ToastContext = createContext<ToastApi | null>(null);
 
@@ -50,7 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       timers.current.delete(timer);
       setItems((prev) => prev.filter((item) => item.id !== id));
-    }, TOAST_MS);
+    }, TOAST_MS[tone]);
     timers.current.add(timer);
   }, []);
 
@@ -76,7 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, x: 24 }}
               transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-border/40 bg-surface px-4 py-3 text-sm font-medium text-text shadow-[0_12px_32px_-12px_rgb(16_26_46/0.45)]"
+              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-border/40 bg-surface px-4 py-3 text-sm font-medium text-text shadow-[0_12px_32px_-12px_var(--shadow-rail)]"
             >
               {item.tone === 'error' ? (
                 <WarningCircleIcon
@@ -102,7 +103,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** 짧은 결과 알림. 4초 뒤 사라지고 여러 개가 쌓인다. */
+/** 짧은 결과 알림. 성공은 4초, 오류는 8초 뒤 사라지고 여러 개가 쌓인다. */
 export function useToast(): ToastApi {
   const api = useContext(ToastContext);
   if (!api) {

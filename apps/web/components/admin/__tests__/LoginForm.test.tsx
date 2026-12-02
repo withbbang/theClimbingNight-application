@@ -113,3 +113,24 @@ it('clears the error once the code is edited', async () => {
   expect(field).toHaveAttribute('aria-invalid', 'false');
   expect(field).not.toHaveAttribute('aria-describedby');
 });
+
+it('accepts a pasted code with surrounding spaces', async () => {
+  // given
+  const server = mockServer({
+    'POST /web-sessions': ok({ id: 1, nickname: '관리', role: 'ADMIN' }),
+  });
+  const user = userEvent.setup();
+  renderWithQuery(<LoginForm />);
+  await user.click(screen.getByLabelText('로그인 코드'));
+
+  // when
+  await user.paste(' K7Q2-MX4P ');
+
+  // then
+  expect(screen.getByLabelText('로그인 코드')).toHaveValue(' K7Q2-MX4P ');
+  const button = screen.getByRole('button', { name: '로그인' });
+  expect(button).toBeEnabled();
+  await user.click(button);
+  await waitFor(() => expect(server.calls).toHaveLength(1));
+  expect(server.calls[0].body).toEqual({ code: 'K7Q2MX4P' });
+});

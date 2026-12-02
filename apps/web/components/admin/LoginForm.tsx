@@ -12,6 +12,8 @@ import { errorMessage } from '@/lib/error-message';
 import { safeNext } from '@/lib/safe-next';
 
 const CODE_LENGTH = 8;
+// 앞뒤 공백·하이픈이 섞인 붙여넣기도 받는다. 버튼은 정규화한 8자일 때만 켠다.
+const INPUT_MAX_LENGTH = 16;
 
 export function LoginForm() {
   const router = useRouter();
@@ -68,7 +70,7 @@ export function LoginForm() {
           autoCapitalize="characters"
           autoCorrect="off"
           spellCheck={false}
-          maxLength={9}
+          maxLength={INPUT_MAX_LENGTH}
           placeholder="K7Q2-MX4P"
           aria-invalid={login.isError}
           aria-describedby={login.isError ? 'admin-code-error' : undefined}
