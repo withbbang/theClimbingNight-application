@@ -139,4 +139,23 @@ class AttendanceRepositoryTest {
 		assertThat(meetupRepository.countHeld(FROM, TO)).isEqualTo(3);
 		assertThat(attendanceRepository.countAttended(me.getId(), FROM, TO)).isEqualTo(1);
 	}
+
+	@Test
+	void 여러_참석을_id_오름차순으로_잠그고_조회한다() {
+		// given
+		Meetup m = meetup(FROM.plusSeconds(60), true);
+		attend(m, roster("a"), AttendanceResult.ATTENDED);
+		attend(m, roster("b"), AttendanceResult.ATTENDED);
+		attend(m, roster("c"), AttendanceResult.ATTENDED);
+		attendanceRepository.flush();
+		java.util.List<Long> ids = attendanceRepository.findAllByMeetupId(m.getId()).stream()
+				.map(Attendance::getId).sorted().toList();
+
+		// when
+		java.util.List<Attendance> found = attendanceRepository
+				.findAllByIdForUpdate(java.util.List.of(ids.get(2), ids.get(0)));
+
+		// then
+		assertThat(found).extracting(Attendance::getId).containsExactly(ids.get(0), ids.get(2));
+	}
 }

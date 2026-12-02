@@ -212,4 +212,120 @@ class AttendanceServiceTest {
 				.extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.AUTH_REQUIRED);
 		verify(meetupRepository, never()).findByIdForUpdate(10L);
 	}
+
+	private Attendance attendanceOf(Meetup m, long id, long rosterId) {
+		RosterMember r = RosterMember.create("회원" + rosterId, null, RosterSource.APP);
+		ReflectionTestUtils.setField(r, "id", rosterId);
+		Attendance a = Attendance.auto(m, r);
+		ReflectionTestUtils.setField(a, "id", id);
+		return a;
+	}
+
+	@Test
+	void 여러_명을_한_번에_노쇼로_바꾸면_블랙리스트가_각각_생긴다() {
+		// given
+		Attendance second = attendanceOf(meetup, 101L, 6L);
+		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L, 101L)))
+				.willReturn(java.util.List.of(attendance, second));
+		given(penaltyRepository.findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW)).willReturn(Optional.empty());
+		given(penaltyRepository.findActiveForUpdate(10L, 6L, PenaltyType.NO_SHOW)).willReturn(Optional.empty());
+
+		// when
+		java.util.List<AttendanceResponse> responses = service.correctAll(10L, ADMIN_ID,
+				java.util.List.of(101L, 100L), AttendanceResult.NO_SHOW);
+
+		// then
+		assertThat(responses).extracting(AttendanceResponse::result)
+				.containsExactly(AttendanceResult.NO_SHOW, AttendanceResult.NO_SHOW);
+		ArgumentCaptor<Penalty> saved = ArgumentCaptor.forClass(Penalty.class);
+		verify(penaltyRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+		assertThat(saved.getAllValues()).extracting(p -> p.getRosterMember().getId()).containsExactly(5L, 6L);
+		InOrder order = inOrder(userRepository, meetupRepository, attendanceRepository, penaltyRepository);
+		order.verify(userRepository).findByIdForUpdate(ADMIN_ID);
+		order.verify(meetupRepository).findByIdForUpdate(10L);
+		order.verify(attendanceRepository).findAllByIdForUpdate(java.util.List.of(100L, 101L));
+		order.verify(penaltyRepository).findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW);
+	}
+
+	@Test
+	void 노쇼를_참석으로_되돌리면_블랙리스트가_취소된다() {
+		// given
+		attendance.correct(AttendanceResult.NO_SHOW, admin);
+		Penalty penalty = Penalty.create(roster, meetup, PenaltyType.NO_SHOW, admin);
+		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L)))
+				.willReturn(java.util.List.of(attendance));
+		given(penaltyRepository.findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW)).willReturn(Optional.of(penalty));
+
+		// when
+		service.correctAll(10L, ADMIN_ID, java.util.List.of(100L), AttendanceResult.ATTENDED);
+
+		// then
+		assertThat(penalty.isActive()).isFalse();
+		assertThat(penalty.getRevokeReason()).isEqualTo("참석 보정으로 취소");
+		verify(penaltyRepository, never()).save(any(Penalty.class));
+	}
+
+	@Test
+	void 다른_벙의_기록이_섞이면_아무것도_바꾸지_않는다() {
+		// given
+		Meetup other = Meetup.create(new MeetupSpec("다른", null, "장소", NOW, NOW.plusSeconds(3600), 10, 24, true),
+				null);
+		ReflectionTestUtils.setField(other, "id", 11L);
+		Attendance foreign = attendanceOf(other, 101L, 6L);
+		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L, 101L)))
+				.willReturn(java.util.List.of(attendance, foreign));
+
+		// when, then
+		assertThatThrownBy(() -> service.correctAll(10L, ADMIN_ID, java.util.List.of(100L, 101L),
+				AttendanceResult.NO_SHOW))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COMMON_NOT_FOUND));
+		assertThat(attendance.getResult()).isEqualTo(AttendanceResult.ATTENDED);
+		verify(penaltyRepository, never()).save(any(Penalty.class));
+	}
+
+	@Test
+	void 없는_id가_섞이면_아무것도_바꾸지_않는다() {
+		// given
+		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L, 999L)))
+				.willReturn(java.util.List.of(attendance));
+
+		// when, then
+		assertThatThrownBy(() -> service.correctAll(10L, ADMIN_ID, java.util.List.of(100L, 999L),
+				AttendanceResult.NO_SHOW))
+				.isInstanceOfSatisfying(BusinessException.class,
+						e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COMMON_NOT_FOUND));
+		verify(penaltyRepository, never()).save(any(Penalty.class));
+	}
+
+	@Test
+	void 같은_결과면_블랙리스트를_새로_만들지_않는다() {
+		// given
+		attendance.correct(AttendanceResult.NO_SHOW, admin);
+		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L)))
+				.willReturn(java.util.List.of(attendance));
+
+		// when
+		service.correctAll(10L, ADMIN_ID, java.util.List.of(100L), AttendanceResult.NO_SHOW);
+
+		// then
+		verify(penaltyRepository, never()).save(any(Penalty.class));
+		verify(penaltyRepository, never()).findActiveForUpdate(any(Long.class), any(Long.class), any());
+	}
+
+	@Test
+	void 중복_id는_한_번만_처리한다() {
+		// given
+		given(attendanceRepository.findAllByIdForUpdate(java.util.List.of(100L)))
+				.willReturn(java.util.List.of(attendance));
+		given(penaltyRepository.findActiveForUpdate(10L, 5L, PenaltyType.NO_SHOW)).willReturn(Optional.empty());
+
+		// when
+		java.util.List<AttendanceResponse> responses = service.correctAll(10L, ADMIN_ID,
+				java.util.List.of(100L, 100L, 100L), AttendanceResult.NO_SHOW);
+
+		// then
+		assertThat(responses).hasSize(1);
+		verify(penaltyRepository, org.mockito.Mockito.times(1)).save(any(Penalty.class));
+	}
 }

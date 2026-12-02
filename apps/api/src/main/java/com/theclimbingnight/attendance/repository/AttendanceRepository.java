@@ -3,6 +3,7 @@ package com.theclimbingnight.attendance.repository;
 import com.theclimbingnight.attendance.entity.Attendance;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,11 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from Attendance a where a.id = :id")
 	Optional<Attendance> findByIdForUpdate(@Param("id") long id);
+
+	/** 여러 참석 행을 id 오름차순으로 잠근다. 일괄 보정이 다른 보정과 같은 순서로 잠그게 한다. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select a from Attendance a where a.id in :ids order by a.id")
+	List<Attendance> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);
 
 	/** 참석 엔티티를 영속성 컨텍스트에 올리지 않고 벙 ID만 얻는다. 벙을 먼저 잠근 뒤 참석을 잠금 조회하기 위해 쓴다. */
 	@Query("select a.meetup.id from Attendance a where a.id = :id")
