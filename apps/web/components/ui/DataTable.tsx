@@ -7,7 +7,13 @@ import { CaretUpIcon } from '@phosphor-icons/react/dist/csr/CaretUp';
 import { CaretUpDownIcon } from '@phosphor-icons/react/dist/csr/CaretUpDown';
 import { motion } from 'motion/react';
 
-export interface Column<T> {
+type TwoSorts =
+  | { sortLabel?: undefined; extraSort?: undefined }
+  | { sortLabel: string; extraSort: { sortKey: string; label: string } };
+
+export type Column<T> = ColumnBase<T> & TwoSorts;
+
+interface ColumnBase<T> {
   key: string;
   header: string;
   cell: (row: T) => ReactNode;
@@ -17,8 +23,6 @@ export interface Column<T> {
    * 한 열에 정렬이 둘일 때. 머리글은 글자 하나와 정렬 버튼 둘("전체"·"최근")로 나뉜다.
    * 첫째는 sortKey와 sortLabel, 둘째는 이것이다.
    */
-  sortLabel?: string;
-  extraSort?: { sortKey: string; label: string };
   /** 오른쪽 정렬과 tabular-nums. */
   numeric?: boolean;
 }
@@ -154,6 +158,7 @@ export function DataTable<T>({
                     key={sortKey}
                     type="button"
                     aria-label={name}
+                    aria-pressed={name ? sorted : undefined}
                     onClick={() => changeSort(sortKey)}
                     className={`-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-text ${
                       sorted ? 'text-text' : ''

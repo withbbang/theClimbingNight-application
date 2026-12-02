@@ -252,6 +252,7 @@ it('renders two sort buttons for a column with an extra sort', async () => {
       ]}
       rows={members}
       rowKey={(m) => m.id}
+      sort={{ key: 'recent', dir: 'asc' }}
       onSortChange={onSortChange}
       empty="없음"
     />,
@@ -261,5 +262,13 @@ it('renders two sort buttons for a column with an extra sort', async () => {
   await user.click(screen.getByRole('button', { name: '블랙리스트 최근 정렬' }));
 
   // then
-  expect(onSortChange).toHaveBeenLastCalledWith({ key: 'recent', dir: 'asc' });
+  expect(onSortChange).toHaveBeenLastCalledWith({ key: 'recent', dir: 'desc' });
+  expect(screen.getByRole('button', { name: '블랙리스트 최근 정렬' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: '블랙리스트 전체 정렬' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
 });

@@ -139,10 +139,13 @@ it('keeps the dialog and the reason when the record is still active after a fail
   expect(screen.getByRole('textbox', { name: '취소 사유' })).toHaveValue('사유');
 });
 
-it('blocks the other rows revoke buttons while one revoke is running', async () => {
+it('keeps the second record from opening a dialog while the first revoke is still running', async () => {
   // given
   const server = mockServer({
-    [PATH]: rosterOf([penalty(1), penalty(2)]),
+    [PATH]: firstThen(
+      rosterOf([penalty(1), penalty(2)]),
+      rosterOf([penalty(1, { active: false, revokeReason: '사유' }), penalty(2)]),
+    ),
     'POST /penalties/1/revoke': ok(null),
   });
   const served = globalThis.fetch;
@@ -161,16 +164,25 @@ it('blocks the other rows revoke buttons while one revoke is running', async () 
   await user.click(await screen.findByRole('button', { name: '벙1 기록 취소' }));
   await user.type(screen.getByRole('textbox', { name: '취소 사유' }), '사유');
   await user.click(screen.getByRole('button', { name: '기록 취소 확정' }));
+  // 처리 중에도 Esc로 닫을 수 있다.
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   // when
   const other = screen.getByRole('button', { name: '벙2 기록 취소' });
-  await waitFor(() => expect(other).toHaveAttribute('aria-disabled', 'true'));
+  expect(other).toHaveAttribute('aria-disabled', 'true');
   await user.click(other);
 
   // then
-  expect(screen.queryByRole('textbox', { name: '취소 사유' })).toHaveValue('사유');
+  expect(screen.queryByRole('dialog')).toBeNull();
   release();
-  await waitFor(() => expect(server.calls.some((c) => c.method === 'POST')).toBe(true));
+  await waitFor(() => expect(server.calls.filter((c) => c.path === PATH)).toHaveLength(2));
+  await screen.findByText('취소됨 · 사유');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: '벙2 기록 취소' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
 });
 
 describe('not found', () => {

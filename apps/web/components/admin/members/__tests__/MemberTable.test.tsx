@@ -262,6 +262,8 @@ it('disables row checkboxes while the new list is pending, then enables them', a
   const user = userEvent.setup();
   renderMembers();
   await screen.findByText('회원1');
+  await user.click(within(rowOf('회원1')).getByRole('checkbox'));
+  expect(screen.getByRole('region', { name: '고른 줄 작업' })).toBeInTheDocument();
 
   // when
   await user.click(
