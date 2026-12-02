@@ -1,5 +1,6 @@
 package com.theclimbingnight.user.controller;
 
+import com.theclimbingnight.auth.web.AdminWebApi;
 import com.theclimbingnight.auth.web.AuthenticatedUser;
 import com.theclimbingnight.auth.web.CurrentUser;
 import com.theclimbingnight.common.ApiResponse;
@@ -30,6 +31,7 @@ public class UserController {
 		this.accountWithdrawalService = accountWithdrawalService;
 	}
 
+	@AdminWebApi
 	@GetMapping
 	public ApiResponse<UserResponse> getMe(@CurrentUser AuthenticatedUser user) {
 		return ApiResponse.success(userService.getMe(user.id()));
