@@ -39,9 +39,12 @@ function CopyFields({ meetup }: { meetup: MeetupResponse }) {
     },
   );
 
+  // 성공한 뒤 이동하기 전에 다시 누르면 하나 더 만들어진다.
+  const pending = copy.isPending || copy.isSuccess;
+
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (copy.isPending) {
+    if (pending) {
       return;
     }
     setTried(true);
@@ -62,11 +65,11 @@ function CopyFields({ meetup }: { meetup: MeetupResponse }) {
         value={schedule}
         onChange={(over) => setSchedule((old) => ({ ...old, ...over }))}
         errors={tried ? scheduleErrors(schedule) : {}}
-        disabled={copy.isPending}
+        disabled={pending}
       />
       <button
         type="submit"
-        aria-disabled={copy.isPending || undefined}
+        aria-disabled={pending || undefined}
         className={adminButtonClass}
       >
         이 날짜로 열기

@@ -149,3 +149,21 @@ it('shows not-found for a missing meetup', async () => {
     await screen.findByRole('heading', { level: 1, name: '벙을 찾을 수 없어요' }),
   ).toBeInTheDocument();
 });
+
+it('does not copy twice when pressed again before navigating', async () => {
+  // given
+  const server = mockServer({
+    '/meetups/7': detail(),
+    'POST /meetups/7/copy': { status: 201, body: { success: true, data: { id: 40 } } },
+  });
+  renderAdmin(<MeetupCopyForm meetupId={7} />);
+  const button = await screen.findByRole('button', { name: '이 날짜로 열기' });
+  await userEvent.click(button);
+  await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+
+  // when: 이동이 끝나기 전 다시 누른다
+  await userEvent.click(button);
+
+  // then
+  expect(server.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+});

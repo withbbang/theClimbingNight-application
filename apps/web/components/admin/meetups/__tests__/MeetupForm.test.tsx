@@ -230,3 +230,36 @@ it('shows not-found for a bad id or a missing meetup', async () => {
     '/admin/meetups',
   );
 });
+
+it('does not create twice when pressed again before navigating', async () => {
+  // given
+  const server = mockServer({
+    'POST /meetups': { status: 201, body: { success: true, data: meetup({ id: 31 }) } },
+  });
+  renderAdmin(<MeetupForm />);
+  await fillNew();
+  const button = screen.getByRole('button', { name: '벙 열기' });
+  await userEvent.click(button);
+  await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+
+  // when
+  await userEvent.click(button);
+
+  // then
+  expect(server.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+});
+
+it('does not save twice when pressed again before navigating', async () => {
+  // given
+  const server = mockServer({ '/meetups/7': detail(), 'PUT /meetups/7': ok(meetup()) });
+  renderAdmin(<MeetupForm meetupId={7} />);
+  const button = await screen.findByRole('button', { name: '저장' });
+  await userEvent.click(button);
+  await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+
+  // when
+  await userEvent.click(button);
+
+  // then
+  expect(server.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+});

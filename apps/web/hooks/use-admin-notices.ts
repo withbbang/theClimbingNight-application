@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import { NOTICES_KEY } from '@/hooks/use-notices';
 import { adminNoticeApi } from '@/lib/admin-notice-api';
 
 export const ADMIN_NOTICES_KEY = ['admin', 'notices'] as const;
 /** 앱 홈·공개 공지 화면이 쓰는 키(`use-notices.ts`). 쓰기가 함께 무효화한다. */
-export const PUBLIC_NOTICES_KEY = ['notices'] as const;
+export const PUBLIC_NOTICES_KEY = NOTICES_KEY;
 
 export const noticeKeys = {
   list: (page: number) => [...ADMIN_NOTICES_KEY, 'list', page] as const,

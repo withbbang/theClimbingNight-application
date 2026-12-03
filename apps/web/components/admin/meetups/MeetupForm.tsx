@@ -172,7 +172,7 @@ function CreateForm() {
       <Fields
         initial={newValues()}
         submitLabel="벙 열기"
-        pending={create.isPending}
+        pending={create.isPending || create.isSuccess}
         onSubmit={(body) => create.mutate(body)}
       />
     </div>
@@ -221,7 +221,7 @@ function EditForm({ id }: { id: number }) {
         <Fields
           initial={editValues(meetup)}
           submitLabel="저장"
-          pending={update.isPending}
+          pending={update.isPending || update.isSuccess}
           onSubmit={(body) => update.mutate(body)}
         />
       ) : (

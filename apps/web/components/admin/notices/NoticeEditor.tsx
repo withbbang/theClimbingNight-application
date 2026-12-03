@@ -165,7 +165,7 @@ function CreateNotice() {
         공지 목록으로
       </Link>
       <h1 className="text-2xl font-extrabold tracking-tight">새 공지</h1>
-      <Fields saving={create.isPending} locked={false} onSubmit={(body) => create.mutate(body)} />
+      <Fields saving={create.isPending || create.isSuccess} locked={false} onSubmit={(body) => create.mutate(body)} />
     </div>
   );
 }

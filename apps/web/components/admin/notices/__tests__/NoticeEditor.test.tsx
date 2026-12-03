@@ -85,6 +85,22 @@ describe('new notice', () => {
     expect(post?.body).toEqual({ title: '새 공지', body: '내용', pinned: true });
   });
 
+  it('does not post twice when pressed again before navigating', async () => {
+    // given
+    const server = mockServer({ 'POST /notices': created });
+    renderAdmin(<NoticeEditor />);
+    await fillNew();
+    const button = screen.getByRole('button', { name: '올리기' });
+    await userEvent.click(button);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+
+    // when: 이동이 끝나기 전 다시 누른다
+    await userEvent.click(button);
+
+    // then
+    expect(server.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
   it('warns it may already be posted when the response never came', async () => {
     // given: 없는 경로는 네트워크 오류
     mockServer({});
