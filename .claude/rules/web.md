@@ -42,3 +42,5 @@ paths:
 - 만든 뒤 다른 화면으로 넘어가는 쓰기는 `isPending || isSuccess`로 잠가, 이동 전에 다시 눌러도 두 번 보내지 않게 한다.
 - 5분짜리 presigned 이미지(격리본·DM 사진)는 `loading="eager"`로 받고, 그 목록은 만료 전에 다시 받는다(`refetchInterval`).
 - 시각이 지나면 바뀌는 버튼(벙 단계 등)은 `hooks/use-now-at-boundaries.ts`로 경계 시각에 다시 그린다.
+- 일괄 처리 중 줄 단위 버튼을 잠글 때는 일괄 쓰기에 `useAdminMutation`의 `mutationKey`를 주고, 줄 쪽에서 `useIsMutating({ mutationKey })`로 본다.
+- 마크다운 본문(공지 등)은 원문 그대로 보낸다. `trim()`은 빈 값 검사에만 쓰고, 제목만 다듬어 보낸다.

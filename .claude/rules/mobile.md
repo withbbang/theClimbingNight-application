@@ -42,3 +42,4 @@ paths:
 - import 순서: react → react-native → expo → 외부 패키지 → `@/` 절대경로 → 상대경로.
 - 플랫폼 분기는 `Platform.OS` 또는 `.ios.tsx`/`.android.tsx` 파일로. 한쪽에서만 확인하고 끝내지 않는다.
 - RN WebSocket을 연결 중(CONNECTING)에 닫으면 Android는 `close()`를 무시한다(네이티브 맵 등록이 onOpen 때). 버릴 소켓은 `lib/dm-socket.ts`의 `discard`처럼 `onopen`에서 바로 닫게 남긴다.
+- 마크다운 본문(공지 등)은 원문 그대로 보낸다. `trim()`은 빈 값 검사에만 쓰고, 제목만 다듬어 보낸다.
