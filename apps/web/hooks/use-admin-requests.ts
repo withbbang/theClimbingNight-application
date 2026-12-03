@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
+import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { adminMembershipApi } from '@/lib/admin-membership-api';
 import { ApiError } from '@/lib/api-error';
 import { errorMessage } from '@/lib/error-message';
@@ -13,7 +14,7 @@ import type {
 export const ADMIN_REQUESTS_KEY = ['admin', 'requests'] as const;
 // 승인하면 처리할 일 건수(레일 배지 포함)와 회원 표, 명부(새 항목·연결 상태)가 바뀐다.
 const AFFECTED_KEYS = [
-  ['admin', 'todo'],
+  ADMIN_TODO_KEY,
   ['admin', 'members'],
   ['admin', 'roster'],
   ['admin', 'roster-members'],

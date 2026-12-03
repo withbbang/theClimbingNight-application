@@ -17,7 +17,7 @@ const endedAt = (meetup: MeetupSummaryResponse) =>
 /** 승인을 기다리는 신청 수. 처리할 일 카드와 레일 배지가 같이 읽는다. */
 export function usePendingRequestCount() {
   return useQuery({
-    queryKey: ['admin', 'todo', 'pending'],
+    queryKey: [...ADMIN_TODO_KEY, 'pending'],
     queryFn: count('/membership-requests?status=PENDING&page=0&size=1'),
   });
 }
@@ -25,7 +25,7 @@ export function usePendingRequestCount() {
 /** 답을 기다리는 문의 수. 처리할 일 카드와 레일 배지가 같이 읽는다. */
 export function useOpenInquiryCount() {
   return useQuery({
-    queryKey: ['admin', 'todo', 'inquiries'],
+    queryKey: [...ADMIN_TODO_KEY, 'inquiries'],
     queryFn: count('/inquiries?status=OPEN&page=0&size=1'),
   });
 }
@@ -47,7 +47,7 @@ export function useAdminTodo() {
     openInquiries: useOpenInquiryCount(),
     reportTargets: useReportTargetCount(),
     recentMeetups: useQuery({
-      queryKey: ['admin', 'todo', 'meetups', from, today],
+      queryKey: [...ADMIN_TODO_KEY, 'meetups', from, today],
       queryFn: () => adminFetch<MeetupSummaryResponse[]>(`/meetups?from=${from}&to=${today}`),
       // 끝난 시각 비교는 받은 뒤 한다. 이미 끝난 것만, 늦게 끝난 순.
       select: (meetups) => {

@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
+import { ADMIN_MEETUPS_KEY } from '@/hooks/use-admin-meetups';
+import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { adminMemberApi, type MemberListParams } from '@/lib/admin-member-api';
 import { runEach, type RunEachResult } from '@/lib/run-each';
 import type { MemberResponse } from '@/types/api/member';
@@ -79,8 +81,8 @@ export function useMemberBulkWrite(
   return useAdminMutation(
     ({ kind, members }: MemberBulkVariables) =>
       runEach(members, (member) => writeOne(kind, member)),
-    // 처리할 일과 운영진 화면의 등급 변경 기록은 기다리지 않고 무효화만 한다.
-    [['admin', 'todo'], ADMIN_ROLE_CHANGES_KEY],
+    // 자격 해제는 다가오는 벙 신청을 취소하니 벙 화면도 다시 받는다. 처리할 일·등급 변경 기록·벙은 기다리지 않고 무효화만 한다.
+    [ADMIN_TODO_KEY, ADMIN_ROLE_CHANGES_KEY, ADMIN_MEETUPS_KEY],
     // runEach는 거부하지 않으니 401에서 멈춰도 다시 받는다. 그 401로 셸이 세션을 확인한다.
     { onSuccess, awaitInvalidate: [ADMIN_MEMBERS_KEY] },
   );

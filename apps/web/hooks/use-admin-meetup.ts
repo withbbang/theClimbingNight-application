@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { ADMIN_MEETUPS_KEY, meetupKeys } from '@/hooks/use-admin-meetups';
+import { ADMIN_MEMBERS_KEY } from '@/hooks/use-admin-members';
+import { ADMIN_PENALTIES_KEY } from '@/hooks/use-admin-penalties';
 import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { useAdminMutation, type AdminMutationOptions } from '@/hooks/use-admin-mutation';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
@@ -22,7 +24,13 @@ export function useMeetupWrite<TData, TVariables = void>(
   mutationFn: (variables: TVariables) => Promise<TData>,
   opts: Omit<AdminMutationOptions<TData, TVariables>, 'awaitInvalidate'> = {},
 ) {
-  return useAdminMutation(mutationFn, [[...ADMIN_MEETUPS_KEY, 'list'], ADMIN_TODO_KEY], {
+  return useAdminMutation(mutationFn, [
+    [...ADMIN_MEETUPS_KEY, 'list'],
+    ADMIN_TODO_KEY,
+    // 늦은 취소 기록·노쇼 보정·되돌리기는 블랙리스트(기록 화면)와 회원 표의 횟수를 바꾼다.
+    ADMIN_PENALTIES_KEY,
+    ADMIN_MEMBERS_KEY,
+  ], {
     ...opts,
     // 상세 키(['admin','meetups',id])가 신청자 키의 앞부분이라 하나로 둘 다 다시 받는다. 둘을 따로 주면 신청자를 두 번 받는다.
     awaitInvalidate: [meetupKeys.detail(meetupId)],
