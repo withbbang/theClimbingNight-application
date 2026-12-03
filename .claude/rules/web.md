@@ -38,3 +38,7 @@ paths:
 - 만드는 요청(벙 개설·복제, 공지 작성)의 실패 알림은 `lib/error-message.ts`의 `createErrorMessage`로 한다. 응답 없이 끝나면(`CLIENT_TIMEOUT`·`CLIENT_NETWORK`) "이미 올라갔을 수 있어요"라고 알려 두 번 만들지 않게 한다.
 - 표에서 고를 수 없는 줄(참석 기록이 없는 신청자 등)은 `DataTable`의 `isSelectable`로 막는다. 체크박스를 따로 숨기지 않는다.
 - 앱과 같은 화면 규칙(벙 단계에 따른 버튼, 신고 조치 종류·문구 등)은 앱 파일을 출처로 옮기고, 출처 파일을 주석에 적는다(예: `lib/meetup-stage.ts`는 앱 `meetupPhase`).
+- 쓰기가 다른 화면의 데이터도 바꾸면(블랙리스트 ↔ 벙 신청자 ↔ 회원 표, 자격 해제 → 벙 신청 취소) 그 화면의 쿼리 키도 무효화한다. 키는 각 훅이 export한 상수(`ADMIN_TODO_KEY` 등)로 쓴다.
+- 만든 뒤 다른 화면으로 넘어가는 쓰기는 `isPending || isSuccess`로 잠가, 이동 전에 다시 눌러도 두 번 보내지 않게 한다.
+- 5분짜리 presigned 이미지(격리본·DM 사진)는 `loading="eager"`로 받고, 그 목록은 만료 전에 다시 받는다(`refetchInterval`).
+- 시각이 지나면 바뀌는 버튼(벙 단계 등)은 `hooks/use-now-at-boundaries.ts`로 경계 시각에 다시 그린다.
