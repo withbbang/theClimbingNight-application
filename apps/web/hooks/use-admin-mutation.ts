@@ -8,8 +8,8 @@ export interface AdminMutationOptions<TData, TVariables> {
   /** 성공하면 보일 알림. */
   success?: string;
   onSuccess?: (data: TData, variables: TVariables) => void;
-  /** 실패 알림 문구. 응답을 받지 못한 경우처럼 화면마다 달리 알려야 할 때 준다. */
-  errorMessage?: (error: unknown) => string;
+  /** 실패 알림 문구. 응답을 받지 못한 경우나 누구의 일인지 붙일 때처럼 화면마다 달리 알려야 할 때 준다. */
+  errorMessage?: (error: unknown, variables: TVariables) => string;
   /**
    * 쓰기가 끝나면(성공·실패 모두) 이 키들을 무효화하고 다시 받기를 기다린 뒤에 끝낸다.
    * 확인 상자·편집이 새 목록을 받은 뒤 닫혀야 사라진 줄 대신 제목으로 초점이 가고 옛 값이 잠깐 보이지 않는다.
@@ -56,8 +56,8 @@ export function useAdminMutation<TData, TVariables = void>(
       }
       opts.onSuccess?.(data, variables);
     },
-    onError: (error) => {
-      toast.show((opts.errorMessage ?? defaultErrorMessage)(error), 'error');
+    onError: (error, variables) => {
+      toast.show(opts.errorMessage?.(error, variables) ?? defaultErrorMessage(error), 'error');
     },
     onSettled: (_data, error) => {
       if (isAuthRequired(error)) {

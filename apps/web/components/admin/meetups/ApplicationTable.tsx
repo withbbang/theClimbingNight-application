@@ -15,6 +15,7 @@ import { adminDangerButtonClass, adminGhostButtonClass } from '@/components/admi
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { useAdminMeetupApplications, useMeetupWrite } from '@/hooks/use-admin-meetup';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
+import { errorMessage } from '@/lib/error-message';
 import { formatDateTime } from '@/lib/kst';
 import type { MeetupStage } from '@/lib/meetup-stage';
 import type { AttendanceResult } from '@/types/api/attendance';
@@ -92,11 +93,21 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   // 보내는 중인 줄과 그 동작. 이 줄의 버튼만 막는다.
   const [pending, setPending] = useState<ReadonlyMap<number, RowAction>>(() => new Map());
+  // 닫히는 동안에도 문구가 비지 않게 물은 내용은 두고 열림(묻는 줄 id)만 끈다.
   const [asking, setAsking] = useState<{ row: Row; action: RowAction } | null>(null);
+  const [openFor, setOpenFor] = useState<number | null>(null);
 
-  const write = useMeetupWrite(meetupId, ({ row, action }: { row: Row; action: RowAction }) =>
-    request(row, action),
+  const write = useMeetupWrite(
+    meetupId,
+    ({ row, action }: { row: Row; action: RowAction }) => request(row, action),
+    // 앱 신청자 화면(`app/admin/meetups/[id]/applications.tsx`)처럼 누구의 일인지 붙인다.
+    { errorMessage: (error, { row }) => `${row.somoimNickname}: ${errorMessage(error)}` },
   );
+
+  function ask(row: Row, action: RowAction) {
+    setAsking({ row, action });
+    setOpenFor(row.id);
+  }
 
   function run(row: Row, action: RowAction) {
     if (pending.has(row.id)) {
@@ -114,7 +125,7 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
           return next;
         });
         // 다시 받은 뒤 닫는다. 그 사이 다른 줄의 확인을 열었으면 그대로 둔다.
-        setAsking((old) => (old?.row.id === row.id ? null : old));
+        setOpenFor((old) => (old === row.id ? null : old));
       });
   }
 
@@ -131,9 +142,9 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
   const rowButtons = (row: Row) => {
     const busy = pending.has(row.id);
     const active = row.status === 'CONFIRMED' || row.status === 'WAITLISTED';
-    const ask = (action: RowAction) => {
+    const askFor = (action: RowAction) => {
       if (!busy) {
-        setAsking({ row, action });
+        ask(row, action);
       }
     };
     const canPenalize = row.lateCancel && !row.lateCancelPenalized && stage !== 'CANCELED';
@@ -149,7 +160,7 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
             className={`${adminGhostButtonClass} ${smallButton}`}
             aria-disabled={busy || undefined}
             aria-label={`${row.somoimNickname} 블랙리스트에 기록`}
-            onClick={() => ask({ type: 'penalize' })}
+            onClick={() => askFor({ type: 'penalize' })}
           >
             블랙리스트에 기록
           </button>
@@ -160,7 +171,7 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
             className={`${adminDangerButtonClass} ${smallButton}`}
             aria-disabled={busy || undefined}
             aria-label={`${row.somoimNickname} 내보내기`}
-            onClick={() => ask({ type: 'remove' })}
+            onClick={() => askFor({ type: 'remove' })}
           >
             내보내기
           </button>
@@ -184,7 +195,7 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
             const action: RowAction = { type: 'correct', attendanceId, result };
             // 노쇼는 블랙리스트가 되므로 한 번 더 묻는다.
             if (result === 'NO_SHOW') {
-              setAsking({ row, action });
+              ask(row, action);
             } else {
               run(row, action);
             }
@@ -301,19 +312,19 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
         returnFocus={returnFocus}
       />
       <ConfirmDialog
-        open={asking !== null}
+        open={openFor !== null}
         title={copy?.title ?? ''}
         description={copy?.description ?? ''}
         confirmLabel={copy?.confirmLabel ?? ''}
         tone="danger"
-        pending={asking !== null && pending.has(asking.row.id)}
+        pending={openFor !== null && pending.has(openFor)}
         returnFocus={returnFocus}
         onConfirm={() => {
-          if (asking) {
+          if (asking && openFor === asking.row.id) {
             run(asking.row, asking.action);
           }
         }}
-        onCancel={() => setAsking(null)}
+        onCancel={() => setOpenFor(null)}
       />
     </section>
   );

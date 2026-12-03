@@ -126,6 +126,26 @@ it('uses a custom error message and falls back to the default', async () => {
   expect(await screen.findByText('이미 처리됐어요.')).toBeInTheDocument();
 });
 
+it('passes the variables to the error message', async () => {
+  // given
+  const { wrapper } = setup();
+  const { result } = renderHook(
+    () =>
+      useAdminMutation<void, string>(
+        () => Promise.reject(new ApiError('COMMON_CONFLICT', '이미 처리됐어요.', 409)),
+        keys,
+        { errorMessage: (error, name) => `${name}: ${errorMessage(error)}` },
+      ),
+    { wrapper },
+  );
+
+  // when
+  act(() => result.current.mutate('소모임31'));
+
+  // then
+  expect(await screen.findByText('소모임31: 이미 처리됐어요.')).toBeInTheDocument();
+});
+
 describe('awaitInvalidate', () => {
   function deferred() {
     let resolve: () => void = () => undefined;

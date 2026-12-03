@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { renderAdmin } from '@/components/admin/roster/__tests__/fixtures';
+import { ToastProvider } from '@/components/admin/Toast';
 import { fail, mockServer, ok } from '@/test-utils/server';
 
 import { TableHarness, application, holdFetch } from './detail-fixtures';
@@ -150,8 +152,34 @@ it('records a late cancel once', async () => {
   await userEvent.click(screen.getByRole('button', { name: '소모임31 블랙리스트에 기록' }));
   await userEvent.click(screen.getByRole('button', { name: '기록 확정' }));
 
-  // then
-  expect(await screen.findByText('이미 블랙리스트에 기록한 신청이에요.')).toBeInTheDocument();
+  // then: 앱처럼 누구의 일인지 붙인다
+  expect(
+    await screen.findByText('소모임31: 이미 블랙리스트에 기록한 신청이에요.'),
+  ).toBeInTheDocument();
+});
+
+it('keeps the dialog copy while it closes', async () => {
+  // given: 닫히는 움직임을 끄지 않는다
+  mockServer({ '/meetups/7/applications': ok([application(31)]) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <TableHarness stage="UPCOMING" />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: '소모임31 내보내기' }));
+  const dialog = screen.getByRole('dialog');
+
+  // when
+  await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+
+  // then: 사라지는 동안에도 문구가 그대로다
+  expect(dialog).toBeInTheDocument();
+  expect(dialog).toHaveTextContent('소모임31 — 내보내면 이 벙에 다시 신청할 수 없어요.');
+  expect(within(dialog).getByRole('button', { name: '내보내기 확정' })).toBeInTheDocument();
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
 });
 
 it('corrects one attendance and confirms no-show', async () => {
