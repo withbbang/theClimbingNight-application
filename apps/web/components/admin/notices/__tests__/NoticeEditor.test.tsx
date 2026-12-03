@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { NoticeEditor } from '@/components/admin/notices/NoticeEditor';
@@ -84,6 +84,39 @@ describe('new notice', () => {
     const post = server.calls.find((c) => c.method === 'POST');
     expect(post?.path).toBe('/notices');
     expect(post?.body).toEqual({ title: '새 공지', body: '내용', pinned: true });
+  });
+
+  it('posts the body exactly as typed, without trimming', async () => {
+    // given
+    const server = mockServer({ 'POST /notices': created });
+    renderAdmin(<NoticeEditor />);
+    await userEvent.type(screen.getByLabelText('제목'), ' 새 공지 ');
+    fireEvent.change(screen.getByLabelText('본문 (마크다운)'), {
+      target: { value: '    코드\n' },
+    });
+
+    // when
+    await userEvent.click(screen.getByRole('button', { name: '올리기' }));
+
+    // then
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(server.calls.find((c) => c.method === 'POST')?.body).toEqual({
+      title: '새 공지',
+      body: '    코드\n',
+      pinned: false,
+    });
+  });
+
+  it('keeps the button disabled for a whitespace-only body', async () => {
+    // given
+    renderAdmin(<NoticeEditor />);
+    await userEvent.type(screen.getByLabelText('제목'), '제목');
+
+    // when
+    fireEvent.change(screen.getByLabelText('본문 (마크다운)'), { target: { value: '  \n ' } });
+
+    // then
+    expect(screen.getByRole('button', { name: '올리기' })).toBeDisabled();
   });
 
   it('does not post twice when pressed again before navigating', async () => {

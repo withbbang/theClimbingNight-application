@@ -46,11 +46,24 @@ it('publishes a notice and returns to the refreshed list', async () => {
   await press('올리기');
   expect(server.calls.find((c) => c.method === 'POST')?.body).toEqual({
     title: '회비 안내',
-    body: '**월말**까지',
+    body: ' **월말**까지 ',
     pinned: false,
   });
   expect(app.getPathname()).toBe('/admin/notices');
   expect(screen.getByText('회비 안내')).toBeOnTheScreen();
+});
+
+it('sends the body exactly as typed', async () => {
+  const server = mockServer({ [LIST]: () => list([]), 'POST /notices': () => ok(notice()) });
+  await renderApp('/admin/notices/new');
+  await type('제목', '코드 공지');
+  await type('본문 (마크다운)', '    코드\n');
+  await press('올리기');
+  expect(server.calls.find((c) => c.method === 'POST')?.body).toEqual({
+    title: '코드 공지',
+    body: '    코드\n',
+    pinned: false,
+  });
 });
 
 it('limits the lengths and rejects blanks', async () => {

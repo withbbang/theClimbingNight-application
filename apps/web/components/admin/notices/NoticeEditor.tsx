@@ -62,8 +62,8 @@ function Fields({
   const [body, setBody] = useState(notice?.body ?? '');
   const [pinned, setPinned] = useState(notice?.pinned ?? false);
   const [mode, setMode] = useState<Mode>('write');
-  const request = { title: title.trim(), body: body.trim(), pinned };
-  const empty = !request.title || !request.body;
+  const request = { title: title.trim(), body, pinned };
+  const empty = !request.title || !request.body.trim();
   const busy = saving || locked;
 
   function submit(event: React.FormEvent) {
@@ -115,7 +115,7 @@ function Fields({
             role="region"
             className="min-h-40 rounded-xl border border-border/40 bg-background p-4"
           >
-            {request.body ? (
+            {request.body.trim() ? (
               <Markdown>{request.body}</Markdown>
             ) : (
               <p className="text-sm text-muted">본문을 쓰면 여기에 보여요.</p>

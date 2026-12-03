@@ -35,8 +35,8 @@ export function NoticeForm({ notice, save, locked = false }: NoticeFormProps) {
 
   async function submit() {
     setTried(true);
-    const request = { title: title.trim(), body: body.trim(), pinned };
-    if (request.title && request.body && (await save.submit(request)) && !left.current) {
+    const request = { title: title.trim(), body, pinned };
+    if (request.title && body.trim() && (await save.submit(request)) && !left.current) {
       router.dismissTo('/admin/notices');
     }
   }
