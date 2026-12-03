@@ -1,5 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import { ADMIN_MEETUPS_KEY } from '@/hooks/use-admin-meetups';
+import { ADMIN_MEMBERS_KEY } from '@/hooks/use-admin-members';
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminPenaltyApi } from '@/lib/admin-penalty-api';
 
@@ -32,7 +34,7 @@ export function useRevokePenalty() {
   return useAdminMutation(
     ({ id, reason }: { id: number; reason: string }) => adminPenaltyApi.revoke(id, reason),
     // 회원 표의 블랙리스트 횟수와 벙 상세의 참석 기록도 바뀐다.
-    [['admin', 'members'], ['admin', 'meetups']],
+    [ADMIN_MEMBERS_KEY, ADMIN_MEETUPS_KEY],
     { success: '블랙리스트 기록을 취소했어요.', awaitInvalidate: [ADMIN_PENALTIES_KEY] },
   );
 }
