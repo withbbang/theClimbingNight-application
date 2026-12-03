@@ -34,3 +34,7 @@ paths:
 - 위험 버튼은 `adminDangerButtonClass`(`bg-danger text-on-danger`). 위험색 위에 `text-surface`를 쓰지 않는다.
 - `ConfirmDialog`는 처리 중에도 확인 버튼을 포커스 가능하게 두고(`aria-disabled`) Esc·Tab이 동작하게 한다.
 - 토스트 컨테이너(`Toast`)가 polite 라이브 영역이고, 오류 토스트만 `role="alert"`.
+- 벙 시각은 서울 시각으로 보내고 보인다. 날짜·시각 입력의 변환은 `lib/kst.ts`의 `kstToIso`·`isoToKst`로만 한다(기기 시간대·`new Date(문자열)`·`Intl` 금지). 운영진 PC가 다른 시간대여도 같게 나와야 한다.
+- 만드는 요청(벙 개설·복제, 공지 작성)의 실패 알림은 `lib/error-message.ts`의 `createErrorMessage`로 한다. 응답 없이 끝나면(`CLIENT_TIMEOUT`·`CLIENT_NETWORK`) "이미 올라갔을 수 있어요"라고 알려 두 번 만들지 않게 한다.
+- 표에서 고를 수 없는 줄(참석 기록이 없는 신청자 등)은 `DataTable`의 `isSelectable`로 막는다. 체크박스를 따로 숨기지 않는다.
+- 앱과 같은 화면 규칙(벙 단계에 따른 버튼, 신고 조치 종류·문구 등)은 앱 파일을 출처로 옮기고, 출처 파일을 주석에 적는다(예: `lib/meetup-stage.ts`는 앱 `meetupPhase`).

@@ -183,7 +183,7 @@ A를 고른 이유: 소셜 키 없이 지금 바로 만들고 확인할 수 있�
 
 | 메서드·경로 | 권한 | 내용 |
 |---|---|---|
-| `POST /api/v1/web-login-codes` | ADMIN(Bearer) | `{ code, expiresAt }` 201 |
+| `POST /api/v1/web-login-codes` | ADMIN(Bearer) | `{ code, expiresAt, expiresInSeconds }` 201 (`expiresInSeconds`는 08에서 추가) |
 | `POST /api/v1/web-sessions` | 공개 + CSRF 조건 | `{ code }` → 201, 쿠키, `{ user }` |
 | `DELETE /api/v1/web-sessions/current` | ADMIN(쿠키) | 204, 쿠키 지움 |
 | `DELETE /api/v1/web-sessions` | ADMIN | 내 세션 전부 삭제 204 |
@@ -208,6 +208,8 @@ A를 고른 이유: 소셜 키 없이 지금 바로 만들고 확인할 수 있�
 | `USER_ROLE_NOT_MEMBER` | 409 | 명부에 연결된 동호회원만 운영진이 될 수 있어요. |
 | `USER_ROLE_UNCHANGED` | 409 | 이미 그 등급이에요. |
 | `USER_WITHDRAW_LAST_ADMIN` | 409 | 운영진이 한 명은 있어야 해요. 다른 회원을 운영진으로 지정한 뒤 탈퇴해 주세요. |
+
+08에서 공통 에러 코드 `COMMON_CONFLICT_RETRY`(409, "다른 처리와 겹쳤어요. 잠시 뒤 다시 시도해 주세요.")를 더했다(아래 "계획 08에서 정한 것").
 
 ## 8. 데이터 (제안, Flyway `V17__admin_web.sql`)
 
@@ -334,3 +336,15 @@ DM처럼 여러 계획으로 나눈다. 3단계 DM이 01~04를 썼으므로 관�
 - 로컬 ADMIN 시드 방법
 - 웹 화면의 세부 배치와 애니메이션 값(화면 작업 디자인 스킬 사용), 확인 대화상자·토스트 구현
 - 계획 05~08의 작업 순서와 쪼개기
+
+### 계획 08에서 정한 것
+
+- 잠금 충돌(교착·잠금 대기 초과, `PessimisticLockingFailureException`과 그 원인을 가진 예외)은 `GlobalExceptionHandler`가 409 `COMMON_CONFLICT_RETRY`로 응답하고 warn 로그를 남긴다(설계 결정 A). DB가 한쪽만 롤백하므로 데이터는 맞다. 자동 재시도는 하지 않는다(두 번 쓰일 수 있는 경로가 섞여 있음).
+- `GET /api/v1/meetups/{id}`에 `@AdminWebApi`를 붙여 관리자 웹 쿠키로 벙 상세를 읽는다. 웹 전용 빈 3개(`WebSessionCookies`·`AdminWebCsrfGuard`·`WebLoginRateLimiter`)는 `@ConditionalOnWebApplication(SERVLET)`로 서블릿 앱에만 등록한다.
+- 웹 로그인 코드 응답에 `expiresInSeconds`를 더해, 앱은 고정 상수 대신 이 값으로 받은 시각부터 센다(기기 시계가 틀려도 됨).
+- 벙 시각은 운영진 PC의 시간대와 상관없이 서울 시각으로 보내고 보인다(`2026-12-05` + `19:30` → `2026-12-05T19:30:00+09:00`, 종료가 시작보다 이르거나 같으면 다음 날). 웹은 `lib/kst.ts`로만 변환한다.
+- 만드는 요청(벙 개설·복제, 공지 작성)이 응답 없이 끝나면 다시 보내지 않게 "이미 올라갔을 수 있어요. 목록을 새로고침해 확인한 뒤 다시 해 주세요."를 보인다(앱 `createErrorMessage`와 같은 뜻).
+- 벙 단계(다가옴·진행 중·끝남·취소)에 따른 버튼과 신청자 줄 작업, 신고 조치 종류·문구는 앱 화면을 출처로 같은 규칙을 옮긴다. 최종 판정은 API가 하고, 409면 API 메시지를 보이고 다시 받는다. 신청자 줄 작업의 실패 알림은 앱처럼 "{소모임 닉네임}: {메시지}"로 한다.
+- 표 페이지 크기는 50, 신고 목록만 20(카드가 큼). 서버 정렬이 없는 표에는 정렬 머리글을 두지 않는다.
+- 신청자 "내보내기"는 신청에서 내보내는 동작(`POST /meetup-applications/{id}/remove`)이다. 신청자 CSV 파일 내보내기는 만들지 않는다(API·설계에 없음).
+- 운영 서버에서의 확인은 소셜 로그인 키를 채운 뒤에 `deploy/README.md` 1-6 "배포 뒤 확인" 목록으로 한다. 08에서 새 환경변수·컨테이너는 없다.

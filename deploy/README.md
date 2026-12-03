@@ -98,13 +98,17 @@ curl -sS -o /dev/null -w '%{http_code}\n' --http1.1 \
 - **api는 반드시 `SPRING_PROFILES_ACTIVE=prod`(워커는 `prod,worker`)로 띄운다.** 기본 프로필은 `local`이라, 빠뜨리면 쿠키 `Secure`가 꺼진다. 개발용 로그인 코드 발급(`POST /api/v1/dev/web-login-codes`, `DevWebLoginCodeController`)은 local 프로필과 `app.admin-web.dev-login-enabled=true`가 둘 다 있어야 뜨는데, 이 값은 `application-local.yml`에만 있고(기본 `false`) 환경변수로 받지 않는다. 운영 이미지에서 켜지 않는다. `compose.yml`은 이미 `prod`로 두었으니 바꾸지 않는다.
 - 첫 ADMIN은 DB에서 직접 지정한다: `UPDATE users SET role = 'ADMIN' WHERE id = <회원 번호>;` (명부에 연결된 동호회원이어야 한다). 그 뒤 운영진은 관리자 웹 `/admin/admins`·`/admin/members`에서 지정·해제한다. 마지막 운영진은 강등·탈퇴가 막힌다.
 - 로그인: 운영 앱(운영진 계정) → 마이 → 운영진 메뉴 → 웹 로그인에서 코드를 받아 PC의 `/admin/login`에 넣는다. 코드는 60초짜리이고 운영 앱에 로그인할 수 있어야 받는다. 개발용 코드 발급은 운영에 없다.
-- 배포 뒤 확인:
+- 배포 뒤 확인(계획 05~08 관리자 웹 전체. 운영 앱 로그인이 되어야 코드를 받으니 8장에서 소셜 로그인 키를 채운 뒤에 한다):
   1. 코드 교환 응답의 `Set-Cookie: tcn_admin`에 `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api`가 있다.
   2. 우리 화면에서의 쓰기는 통과한다: `Origin: https://<PUBLIC_HOST>`와 `X-Admin-Web: 1`을 붙여 보낸 쿠키 인증 쓰기 요청(예: 관리자 웹에서 명부 메모 저장, `PATCH /api/v1/roster-members/{id}`)이 200이다.
   3. 다른 출처에서의 쓰기가 막힌다: `X-Admin-Web: 1`을 붙이고 Origin만 `https://evil.example`로 바꿔 보낸 쿠키 인증 POST·PUT·DELETE는 403 `AUTH_CSRF_REJECTED`.
-  4. 운영 DB에서 Flyway V17(`web_sessions`, `role_change_logs`)이 `validate`를 통과해 api가 기동했다.
+  4. 운영 DB에서 Flyway V17(`web_sessions`, `role_change_logs`)·V18(`users (role, status)` 색인)이 `validate`를 통과해 api가 기동했다.
   5. `sudo docker stats --no-stream`에서 web이 256MB 안이다.
   6. `POST /api/v1/dev/web-login-codes`가 404다(prod 프로필 확인. local 프로필이어도 `dev-login-enabled`가 꺼져 있으면 404).
+  7. 관리자 화면 첫 로드: `curl -sI https://<PUBLIC_HOST>/admin`의 HTML 응답에 `X-Robots-Tag: noindex`와 `Cache-Control: no-store`가 있다. 로그인 뒤 처리할 일 카드 세 개(승인 대기·문의·신고)와 최근 끝난 벙 링크가 각 화면으로 열린다(404 없음).
+  8. 운영 화면(계획 08) 한 바퀴: 벙 목록·상세가 쿠키로 200(`GET /api/v1/meetups`, `GET /api/v1/meetups/{id}`), 공지·문의·신고·앱 설정 화면이 열린다. 운영 데이터에 쓰는 확인(벙 개설·공지 작성 등)은 하지 않거나 바로 되돌린다(공지 작성은 회원에게 푸시가 간다).
+  9. 잠금 충돌(교착·잠금 대기 초과)은 500이 아니라 409 `COMMON_CONFLICT_RETRY`로 온다. api 로그에서 본다: `sudo docker compose -f deploy/compose.yml --env-file deploy/.env logs api | grep '잠금 충돌'`이 WARN 줄이고(공통 처리기가 409를 보낼 때 남김), 같은 때에 `처리되지 않은 예외` ERROR 줄이 없다. 충돌은 드무니 줄이 없으면 정상이다.
+- 계획 08에서 새 환경변수·컨테이너는 없다(`compose.yml`·`.env.example`·`application.yml` 변경 없음).
 
 ## 2. Cloudflare Tunnel
 

@@ -251,7 +251,7 @@ k-drinker와 같은 패턴: `master` 푸시 → GitHub Actions가 이미지 빌�
 | [운영진] 신고 목록 (`/admin/reports`, 숨김·복원·기각) | 네이티브 | ADMIN | 2 |
 | DM (`/dm`, `/dm/new`, `/dm/[id]`, `/dm/[id]/info`, [설계](superpowers/specs/2026-11-30-phase3-dm-design.md)) | 네이티브 | USER 이상 | 3 |
 | [운영진] 웹 로그인 (`/admin/web-login`, 운영진 메뉴 항목, 코드를 받아 보여 주고 60초 카운트다운) | 네이티브 | ADMIN | 3 |
-| 관리자 웹 (`/admin/*`: login, 처리할 일, members, requests, roster, penalties, meetups, notices, inquiries, reports, admins, settings. [설계](superpowers/specs/2026-12-02-phase3-admin-web-design.md) 9장) | 웹 (`apps/web/app/admin`) | ADMIN | 3 |
+| 관리자 웹 (`/admin/*`: login, 처리할 일, members, requests, roster, penalties, meetups(new·`[id]`·`[id]/edit`·`[id]/copy`), notices(new·`[id]`), inquiries(`[id]`), reports, admins, settings. [설계](superpowers/specs/2026-12-02-phase3-admin-web-design.md) 9장) | 웹 (`apps/web/app/admin`) | ADMIN | 3 |
 
 탭 구성 (제안): 홈 / 벙 / (2단계) 피드 / 굿즈 / 마이. 벙 탭은 MEMBER가 아니면 "동호회원 인증" 안내를 보여준다. 운영진 화면은 마이 탭 안의 "운영진 메뉴"로 들어간다.
 
