@@ -150,3 +150,9 @@ it('counts down from expiresInSeconds in the response', async () => {
   expect(screen.getByText('시간이 지났어요')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '새 코드 받기' })).toBeOnTheScreen();
 });
+
+it('falls back to 60 seconds when the response has no lifetime', async () => {
+  mockServer({ [CODES]: () => ok({ code: 'K7Q2MX4P', expiresAt: new Date().toISOString() }) });
+  await renderApp('/admin/web-login');
+  expect(screen.getByText('60초 남았어요')).toBeOnTheScreen();
+});

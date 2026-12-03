@@ -31,8 +31,10 @@ export default function AdminWebLoginScreen() {
   const [ttlSeconds, setTtlSeconds] = useState(0);
   const issue = useAdminMutation(() => webLoginApi.create(), [], {
     success: (data) => {
-      setTtlSeconds(data.expiresInSeconds);
-      setExpiresAt(Date.now() + data.expiresInSeconds * 1000);
+      // 필드가 빠진 응답이어도 NaN으로 깨지지 않게 코드 수명(60초)으로 센다.
+      const ttl = data.expiresInSeconds ?? 60;
+      setTtlSeconds(ttl);
+      setExpiresAt(Date.now() + ttl * 1000);
     },
   });
   const requested = useRef(false);
