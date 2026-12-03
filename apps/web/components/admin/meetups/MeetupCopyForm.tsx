@@ -15,16 +15,20 @@ import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
 import { isNotFound } from '@/lib/api-error';
 import { createErrorMessage } from '@/lib/error-message';
-import { addDays, todayKst } from '@/lib/kst';
+import { addDays, kstToIso, todayKst } from '@/lib/kst';
 import { scheduleErrors, scheduleToIso, toSchedule, type Schedule } from '@/lib/meetup-form';
 import type { MeetupCopyRequest, MeetupResponse } from '@/types/api/meetup';
 
-/** 한 주 뒤 같은 시각. 이미 지난 날이면 오늘. */
+/** 한 주 뒤 같은 시각. 이미 지났으면 오늘, 오늘 그 시각도 지났으면 다음 날. */
 function nextSchedule(meetup: MeetupResponse): Schedule {
   const schedule = toSchedule(meetup.startsAt, meetup.endsAt);
   const nextWeek = addDays(schedule.date, 7);
   const today = todayKst();
-  return { ...schedule, date: nextWeek < today ? today : nextWeek };
+  if (nextWeek >= today) {
+    return { ...schedule, date: nextWeek };
+  }
+  const startedToday = Date.parse(kstToIso(today, schedule.startTime)) <= Date.now();
+  return { ...schedule, date: startedToday ? addDays(today, 1) : today };
 }
 
 function CopyFields({ meetup }: { meetup: MeetupResponse }) {
@@ -68,11 +72,7 @@ function CopyFields({ meetup }: { meetup: MeetupResponse }) {
         errors={tried ? scheduleErrors(schedule) : {}}
         disabled={pending}
       />
-      <button
-        type="submit"
-        aria-disabled={pending || undefined}
-        className={adminButtonClass}
-      >
+      <button type="submit" aria-disabled={pending || undefined} className={adminButtonClass}>
         이 날짜로 열기
       </button>
     </form>
@@ -114,6 +114,10 @@ export function MeetupCopyForm({ meetupId }: { meetupId: number | null }) {
       <h1 className="text-2xl font-extrabold tracking-tight">벙 복제</h1>
       {meetup.capacity === null ? (
         <p className="rounded-2xl bg-surface p-6 text-muted">가져온 벙은 복제할 수 없어요.</p>
+      ) : meetup.endsAt === null ? (
+        <p className="rounded-2xl bg-surface p-6 text-muted">
+          종료 시각이 없는 벙은 복제할 수 없어요.
+        </p>
       ) : (
         <CopyFields meetup={meetup} />
       )}

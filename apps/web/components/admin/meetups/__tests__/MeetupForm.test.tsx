@@ -180,6 +180,34 @@ it('fills the edit form from the meetup and saves with PUT', async () => {
   });
 });
 
+it('goes to the detail only after it has the saved values', async () => {
+  // given
+  let saved = false;
+  const server = mockServer({
+    '/meetups/7': () => detail(saved ? { title: '토요 벙' } : {}),
+    'PUT /meetups/7': () => {
+      saved = true;
+      return ok(meetup({ title: '토요 벙' }));
+    },
+  });
+  let detailGetsAtPush = 0;
+  push.mockImplementation(() => {
+    detailGetsAtPush = server.calls.filter(
+      (c) => c.method === 'GET' && c.path === '/meetups/7',
+    ).length;
+  });
+  renderAdmin(<MeetupForm meetupId={7} />);
+  await screen.findByLabelText('제목');
+
+  // when
+  await userEvent.click(screen.getByRole('button', { name: '저장' }));
+
+  // then: 처음 받은 한 번에 더해 저장 뒤 다시 받은 한 번이 끝난 뒤다
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/admin/meetups/7'));
+  expect(detailGetsAtPush).toBe(2);
+  push.mockReset();
+});
+
 it('does not offer the form once the meetup has started', async () => {
   // given
   mockServer({

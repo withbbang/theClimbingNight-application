@@ -16,7 +16,7 @@ import {
 } from '@/components/admin/meetups/MeetupShared';
 import { ScheduleFields } from '@/components/admin/meetups/ScheduleFields';
 import { adminButtonClass } from '@/components/admin/styles';
-import { ADMIN_MEETUPS_KEY, useAdminMeetup } from '@/hooks/use-admin-meetups';
+import { ADMIN_MEETUPS_KEY, meetupKeys, useAdminMeetup } from '@/hooks/use-admin-meetups';
 import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
@@ -186,7 +186,11 @@ function EditForm({ id }: { id: number }) {
   const update = useAdminMutation(
     (body: MeetupWriteRequest) => adminMeetupApi.update(id, body),
     INVALIDATE,
-    { onSuccess: () => router.push(`/admin/meetups/${id}`) },
+    {
+      // 상세가 새 값을 받은 뒤 이동해 옛 값이 잠깐 보이지 않게 한다.
+      awaitInvalidate: [meetupKeys.detail(id)],
+      onSuccess: () => router.push(`/admin/meetups/${id}`),
+    },
   );
 
   if (isNotFound(query.error)) {

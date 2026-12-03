@@ -6,7 +6,7 @@ import { renderAdmin } from '@/components/admin/roster/__tests__/fixtures';
 import { parseId } from '@/lib/parse-id';
 import { fail, mockServer, ok } from '@/test-utils/server';
 
-import { detail, meetup } from './detail-fixtures';
+import { application, detail, meetup } from './detail-fixtures';
 
 const BEFORE = new Date('2099-12-01T00:00:00Z');
 const AFTER = new Date('2099-12-06T00:00:00Z');
@@ -78,9 +78,7 @@ it('cancels after confirming', async () => {
   await userEvent.click(await screen.findByRole('button', { name: '벙 취소' }));
   const dialog = screen.getByRole('dialog');
   expect(
-    within(dialog).getByText(
-      '금요 벙 — 신청한 사람 모두에게 취소 알림이 가고 되돌릴 수 없어요.',
-    ),
+    within(dialog).getByText('금요 벙 — 신청한 사람 모두에게 취소 알림이 가고 되돌릴 수 없어요.'),
   ).toBeInTheDocument();
   expect(server.calls.some((c) => c.method === 'POST')).toBe(false);
 
@@ -142,4 +140,28 @@ it('shows not found for an invalid id', async () => {
     'href',
     '/admin/meetups',
   );
+});
+
+it('drops edit and remove actions once the start time passes, without a refetch', async () => {
+  // given: 시작이 곧이다
+  const startsAt = new Date(Date.now() + 1500).toISOString();
+  const endsAt = new Date(Date.now() + 3_600_000).toISOString();
+  mockServer({
+    '/meetups/7': detail({ startsAt, endsAt }),
+    '/meetups/7/applications': ok([application(1)]),
+  });
+  renderAdmin(<MeetupDetail meetupId={7} />);
+  expect(await screen.findByRole('link', { name: '수정' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '소모임1 내보내기' })).toBeInTheDocument();
+
+  // when: 시각이 지난다
+  // then
+  await waitFor(
+    () => expect(screen.queryByRole('link', { name: '수정' })).not.toBeInTheDocument(),
+    {
+      timeout: 3000,
+    },
+  );
+  expect(screen.queryByRole('button', { name: '소모임1 내보내기' })).not.toBeInTheDocument();
+  expect(screen.getByText('진행 중')).toBeInTheDocument();
 });

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 
 import { MeetupCopyForm } from '@/components/admin/meetups/MeetupCopyForm';
 import { renderAdmin } from '@/components/admin/roster/__tests__/fixtures';
-import { todayKst } from '@/lib/kst';
 import { fail, mockServer, ok, type Reply } from '@/test-utils/server';
 import type { MeetupDetailResponse, MeetupResponse } from '@/types/api/meetup';
 
@@ -53,17 +52,30 @@ it('defaults to a week later with the same times', async () => {
   expect(screen.getByText('다음 날 01:00에 끝나요.')).toBeInTheDocument();
 });
 
-it('uses today when a week later has already passed', async () => {
-  // given
-  mockServer({
-    '/meetups/7': detail({ startsAt: '2020-01-01T10:30:00Z', endsAt: '2020-01-01T12:30:00Z' }),
+describe('when a week later has passed', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('uses today if the start time is still ahead, else tomorrow', async () => {
+    // given: 서울 2026-12-03 12:00
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T03:00:00Z'));
+    const old = (startsAt: string) => detail({ startsAt, endsAt: '2020-01-01T15:00:00Z' });
+
+    // when: 19:30 시작이라 오늘은 아직 안 지났다
+    mockServer({ '/meetups/7': old('2020-01-01T10:30:00Z') });
+    const first = renderAdmin(<MeetupCopyForm meetupId={7} />);
+
+    // then
+    expect(await screen.findByLabelText('날짜')).toHaveValue('2026-12-03');
+    first.unmount();
+
+    // when: 09:00 시작이라 오늘은 이미 지났다
+    mockServer({ '/meetups/7': old('2020-01-01T00:00:00Z') });
+    renderAdmin(<MeetupCopyForm meetupId={7} />);
+
+    // then
+    expect(await screen.findByLabelText('날짜')).toHaveValue('2026-12-04');
   });
-
-  // when
-  renderAdmin(<MeetupCopyForm meetupId={7} />);
-
-  // then
-  expect(await screen.findByLabelText('날짜')).toHaveValue(todayKst());
 });
 
 it('copies with the chosen date and the original times, then goes to the new meetup', async () => {
@@ -134,6 +146,18 @@ it('refuses to copy an imported meetup', async () => {
 
   // then
   expect(await screen.findByText('가져온 벙은 복제할 수 없어요.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '이 날짜로 열기' })).toBeNull();
+});
+
+it('refuses to copy a meetup without an end time', async () => {
+  // given
+  mockServer({ '/meetups/7': detail({ endsAt: null }) });
+
+  // when
+  renderAdmin(<MeetupCopyForm meetupId={7} />);
+
+  // then
+  expect(await screen.findByText('종료 시각이 없는 벙은 복제할 수 없어요.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '이 날짜로 열기' })).toBeNull();
 });
 

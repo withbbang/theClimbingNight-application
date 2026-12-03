@@ -28,3 +28,11 @@ export const STAGE_LABEL: Record<MeetupStage, string> = {
   ONGOING: '진행 중',
   ENDED: '끝난 벙',
 };
+
+/** 단계가 바뀌는 시각들(앱 `phaseBoundaries`와 같다). */
+export function stageBoundaries({
+  startsAt,
+  endsAt,
+}: Pick<Schedule, 'startsAt' | 'endsAt'>): number[] {
+  return [startsAt, endsAt].flatMap((time) => (time === null ? [] : Date.parse(time)));
+}

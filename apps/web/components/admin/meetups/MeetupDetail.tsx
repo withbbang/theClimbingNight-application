@@ -13,12 +13,13 @@ import {
   adminDangerButtonClass,
   adminGhostButtonClass,
 } from '@/components/admin/styles';
+import { useNowAtBoundaries } from '@/hooks/use-now-at-boundaries';
 import { useMeetupWrite } from '@/hooks/use-admin-meetup';
 import { useAdminMeetup } from '@/hooks/use-admin-meetups';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
 import { isNotFound } from '@/lib/api-error';
 import { formatDateTime } from '@/lib/kst';
-import { STAGE_LABEL, meetupStage, type MeetupStage } from '@/lib/meetup-stage';
+import { STAGE_LABEL, meetupStage, stageBoundaries, type MeetupStage } from '@/lib/meetup-stage';
 import type { MeetupDetailResponse } from '@/types/api/meetup';
 
 const wrap = 'mx-auto flex max-w-6xl flex-col gap-6 p-8 lg:p-12';
@@ -51,6 +52,8 @@ export function MeetupDetail({ meetupId, now }: MeetupDetailProps) {
 function Detail({ id, now }: { id: number; now?: Date }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const query = useAdminMeetup(id);
+  // 시작·종료 시각이 지나면 수정·취소 같은 단계별 작업이 바뀌니 그때 다시 그린다.
+  const liveNow = useNowAtBoundaries(query.data ? stageBoundaries(query.data.meetup) : []);
 
   if (isNotFound(query.error)) {
     return <MeetupMissing />;
@@ -77,8 +80,8 @@ function Detail({ id, now }: { id: number; now?: Date }) {
     );
   }
 
-  // 다시 받을 때마다(쓰기 뒤 포함) 지금 시각으로 단계를 다시 정한다.
-  const stage = meetupStage(query.data.meetup, (now ?? new Date()).getTime());
+  // 다시 받을 때마다(쓰기 뒤 포함)와 단계 경계마다 지금 시각으로 단계를 다시 정한다.
+  const stage = meetupStage(query.data.meetup, now ? now.getTime() : liveNow);
   const focusHeading = () => headingRef.current;
 
   return (
