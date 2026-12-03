@@ -107,3 +107,19 @@ it('shows the open inquiry count as a badge on 문의', async () => {
   expect(badge).toHaveTextContent('2');
   expect(screen.getByRole('link', { name: /문의/ })).toHaveAttribute('href', '/admin/inquiries');
 });
+
+it('shows the report target count as a badge on 신고', async () => {
+  // given
+  mockServer({
+    [PENDING_COUNT_PATH]: countOf(0),
+    '/report-targets?page=0&size=1': countOf(4),
+  });
+
+  // when
+  renderRail();
+
+  // then
+  const badge = await screen.findByLabelText('신고 4건');
+  expect(badge).toHaveTextContent('4');
+  expect(screen.getByRole('link', { name: /신고/ })).toHaveAttribute('href', '/admin/reports');
+});

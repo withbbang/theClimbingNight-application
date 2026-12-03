@@ -3,8 +3,6 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { adminInquiryApi, type InquiryStatus } from '@/lib/admin-inquiry-api';
 
 export const ADMIN_INQUIRIES_KEY = ['admin', 'inquiries'] as const;
-/** 처리할 일 카드와 레일 배지가 읽는 건수(`use-admin-todo.ts`). 답변이 함께 무효화한다. */
-export const ADMIN_TODO_KEY = ['admin', 'todo'] as const;
 
 export const inquiryKeys = {
   list: (status: InquiryStatus, page: number) =>

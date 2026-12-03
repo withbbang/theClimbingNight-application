@@ -19,3 +19,15 @@ it('puts 문의 in the 운영 group right after 공지 with the inquiries badge'
   expect(index).toBe(items.findIndex((item) => item.href === '/admin/notices') + 1);
   expect(items[index].badge).toBe('inquiries');
 });
+
+it('puts 신고 in the 운영 group right after 문의 with the reports badge', () => {
+  const items = ADMIN_NAV.find((entry) => entry.group === '운영')?.items ?? [];
+  expect(items.map((item) => item.href)).toEqual([
+    '/admin/meetups',
+    '/admin/notices',
+    '/admin/inquiries',
+    '/admin/reports',
+    '/admin/admins',
+  ]);
+  expect(items[3].badge).toBe('reports');
+});
