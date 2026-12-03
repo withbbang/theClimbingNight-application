@@ -4,7 +4,7 @@ import { useToast } from '@/components/admin/Toast';
 import { isAuthRequired } from '@/lib/api-error';
 import { errorMessage as defaultErrorMessage } from '@/lib/error-message';
 
-interface AdminMutationOptions<TData, TVariables> {
+export interface AdminMutationOptions<TData, TVariables> {
   /** 성공하면 보일 알림. */
   success?: string;
   onSuccess?: (data: TData, variables: TVariables) => void;

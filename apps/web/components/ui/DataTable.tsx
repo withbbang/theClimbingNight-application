@@ -43,6 +43,8 @@ export interface DataTableProps<T> {
   onSelectedChange?: (next: Set<number>) => void;
   /** 고르기를 잠근다(목록이 바뀌는 중 등). 줄을 고르는 체크박스가 모두 꺼진다. */
   selectionDisabled?: boolean;
+  /** 없으면 모두 고를 수 있다. 고를 수 없는 줄은 체크박스가 꺼지고, 머리글 체크박스는 고를 수 있는 줄만 대상으로 한다. */
+  isSelectable?: (row: T) => boolean;
   empty: ReactNode;
 }
 
@@ -80,13 +82,15 @@ export function DataTable<T>({
   selected,
   onSelectedChange,
   selectionDisabled = false,
+  isSelectable,
   empty,
 }: DataTableProps<T>) {
   const id = useId();
   const selectable = selected !== undefined && onSelectedChange !== undefined;
   const span = columns.length + (selectable ? 1 : 0);
 
-  const visibleKeys = rows?.map(rowKey) ?? [];
+  const canPick = (row: T) => isSelectable?.(row) ?? true;
+  const visibleKeys = rows?.filter(canPick).map(rowKey) ?? [];
   const pickedCount = selectable ? visibleKeys.filter((k) => selected.has(k)).length : 0;
   const allPicked = visibleKeys.length > 0 && pickedCount === visibleKeys.length;
   const somePicked = pickedCount > 0 && !allPicked;
@@ -235,7 +239,8 @@ export function DataTable<T>({
           )}
           {rows?.map((row, index) => {
             const key = rowKey(row);
-            const picked = selectable && selected.has(key);
+            const pickable = canPick(row);
+            const picked = selectable && pickable && selected.has(key);
             const labelId = `${id}-row-${key}`;
             return (
               <motion.tr
@@ -257,7 +262,7 @@ export function DataTable<T>({
                       aria-labelledby={labelId}
                       className={checkboxClass}
                       checked={picked}
-                      disabled={selectionDisabled}
+                      disabled={selectionDisabled || !pickable}
                       onChange={() => toggleOne(key)}
                     />
                   </td>

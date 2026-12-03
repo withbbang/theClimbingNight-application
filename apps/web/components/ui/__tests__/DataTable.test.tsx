@@ -272,3 +272,33 @@ it('renders two sort buttons for a column with an extra sort', async () => {
     'false',
   );
 });
+
+it('skips rows that are not selectable', async () => {
+  // given
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  renderWithMotion(
+    <DataTable
+      caption="회원"
+      columns={columns}
+      rows={members}
+      rowKey={(m) => m.id}
+      selected={new Set()}
+      onSelectedChange={onChange}
+      isSelectable={(m) => m.id !== 2}
+      empty="없음"
+    />,
+  );
+  const row = (name: string) =>
+    within(screen.getByRole('row', { name: new RegExp(name) })).getByRole('checkbox');
+
+  // then
+  expect(row('슬랩요정')).toBeDisabled();
+  expect(row('크림프장인')).toBeEnabled();
+
+  // when
+  await user.click(screen.getByRole('checkbox', { name: '보이는 줄 모두 고르기' }));
+
+  // then
+  expect(onChange).toHaveBeenLastCalledWith(new Set([1, 3]));
+});
