@@ -243,19 +243,29 @@ describe('edit notice', () => {
   });
 });
 
-it('drops the deleted notice detail from the cache', async () => {
+it('does not refetch the deleted notice or flash not-found, and drops its cache after leaving', async () => {
   // given
   const remove = vi.spyOn(QueryClient.prototype, 'removeQueries');
-  mockServer({ '/notices/3': ok(notice()), 'DELETE /notices/3': { status: 204 } });
-  renderAdmin(<NoticeEditor noticeId={3} />);
+  const server = mockServer({ '/notices/3': ok(notice()), 'DELETE /notices/3': { status: 204 } });
+  const view = renderAdmin(<NoticeEditor noticeId={3} />);
   await screen.findByLabelText('제목');
 
   // when
   await userEvent.click(screen.getByRole('button', { name: '삭제' }));
   await userEvent.click(screen.getByRole('button', { name: '공지 삭제 확정' }));
 
-  // then
+  // then: 이동하는 동안 상세를 다시 받거나 지우지 않는다
   await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/notices'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(server.calls.filter((c) => c.method === 'GET' && c.path === '/notices/3')).toHaveLength(1);
+  expect(screen.queryByText('공지를 찾을 수 없어요')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('제목')).toBeInTheDocument();
+  expect(remove).not.toHaveBeenCalled();
+
+  // when: 화면이 사라진다
+  view.unmount();
+
+  // then
   expect(remove).toHaveBeenCalledWith({ queryKey: ['admin', 'notices', 3] });
   remove.mockRestore();
 });

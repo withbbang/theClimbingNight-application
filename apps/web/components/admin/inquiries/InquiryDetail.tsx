@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { SectionError } from '@/components/admin/SectionError';
 import { backClass, inputClass, wrapClass } from '@/components/admin/meetups/MeetupShared';
 import { adminButtonClass } from '@/components/admin/styles';
-import { ADMIN_INQUIRIES_KEY, inquiryKeys, useAdminInquiry } from '@/hooks/use-admin-inquiries';
+import { inquiryKeys, useAdminInquiry } from '@/hooks/use-admin-inquiries';
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { adminInquiryApi } from '@/lib/admin-inquiry-api';
@@ -35,7 +35,8 @@ function Answer({ inquiry }: { inquiry: InquiryAdminResponse }) {
   // 답한 뒤에도 이 화면에 머무르니, 다시 받은 문의가 ANSWERED가 되면 고치기 문구로 바뀐다.
   const answer = useAdminMutation(
     (value: string) => adminInquiryApi.answer(inquiry.id, value),
-    [ADMIN_INQUIRIES_KEY, ADMIN_TODO_KEY],
+    // 상세는 아래 awaitInvalidate가 받으니 목록만 더한다(상세 키를 포함하면 두 번 받는다).
+    [inquiryKeys.lists(), ADMIN_TODO_KEY],
     {
       success: '답변을 보냈어요',
       awaitInvalidate: [inquiryKeys.detail(inquiry.id)],

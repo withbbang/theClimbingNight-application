@@ -7,12 +7,16 @@ import type { ReportTargetAction, ReportTargetType } from '@/types/api/moderatio
 
 export const ADMIN_REPORTS_KEY = ['admin', 'reports'] as const;
 
+/** 목록의 사진 주소(presigned)는 5분이면 만료되니 그보다 짧게 다시 받는다. 창이 보일 때만 돈다. */
+export const REPORTS_REFETCH_MS = 4 * 60 * 1000;
+
 /** 신고 대상 한 페이지(0부터). 페이지를 넘기는 동안 이전 페이지를 그대로 보여 준다. */
 export function useAdminReports(page: number) {
   return useQuery({
     queryKey: [...ADMIN_REPORTS_KEY, page],
     queryFn: () => adminReportApi.list(page),
     placeholderData: keepPreviousData,
+    refetchInterval: REPORTS_REFETCH_MS,
   });
 }
 

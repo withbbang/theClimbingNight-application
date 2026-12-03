@@ -49,18 +49,38 @@ function dmStatusText(message: DmAdminMessageResponse): string | null {
   return message.status === 'HIDDEN' ? '운영진이 가린 메시지예요' : null;
 }
 
-/** R2 주소라 `next/image` 도메인 설정이 필요하다. 설정하지 않았으니 `<img>`를 쓴다. */
-function Thumb({ src, alt }: { src: string; alt: string }) {
-  // eslint-disable-next-line @next/next/no-img-element -- R2 도메인을 next/image에 설정하지 않았다
-  return <img src={src} alt={alt} width={64} height={64} loading="lazy" className={THUMB} />;
+/**
+ * R2 주소라 `next/image` 도메인 설정이 필요하다. 설정하지 않았으니 `<img>`를 쓴다.
+ * 격리본·DM 사진은 5분짜리 presigned 주소라 lazy로 늦게 받으면 만료되니 `presigned`로 바로 받는다.
+ */
+function Thumb({ src, alt, presigned = false }: { src: string; alt: string; presigned?: boolean }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- R2 도메인을 next/image에 설정하지 않았다
+    <img
+      src={src}
+      alt={alt}
+      width={64}
+      height={64}
+      loading={presigned ? 'eager' : 'lazy'}
+      className={THUMB}
+    />
+  );
 }
 
-function Photos({ urls, name }: { urls: string[]; name: string }) {
+function Photos({
+  urls,
+  name,
+  presigned = false,
+}: {
+  urls: string[];
+  name: string;
+  presigned?: boolean;
+}) {
   return (
     <ul className="flex gap-2 overflow-x-auto" aria-label={`${name} 사진`}>
       {urls.map((url, index) => (
         <li key={url} className="shrink-0">
-          <Thumb src={url} alt={`${name} 사진 ${index + 1}`} />
+          <Thumb src={url} alt={`${name} 사진 ${index + 1}`} presigned={presigned} />
         </li>
       ))}
     </ul>
@@ -96,7 +116,11 @@ function DmLine({ message, reported }: { message: DmAdminMessageResponse; report
           aria-label={`${senderName(message.sender)}의 사진 크게 보기`}
           className="mt-1 self-start"
         >
-          <Thumb src={message.image.smallUrl} alt={`${senderName(message.sender)}가 보낸 사진`} />
+          <Thumb
+            src={message.image.smallUrl}
+            alt={`${senderName(message.sender)}가 보낸 사진`}
+            presigned
+          />
         </a>
       )}
     </li>
@@ -163,7 +187,9 @@ function Content({ target, name }: { target: ReportTargetResponse; name: string 
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm font-semibold">{post.author.nickname}</p>
-      {urls.length > 0 && <Photos urls={urls} name={name} />}
+      {urls.length > 0 && (
+        <Photos urls={urls} name={name} presigned={target.quarantineUrls.length > 0} />
+      )}
       {post.body && <p className="whitespace-pre-wrap">{post.body}</p>}
     </div>
   );

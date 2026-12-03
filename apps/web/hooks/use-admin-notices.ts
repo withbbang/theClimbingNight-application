@@ -22,10 +22,11 @@ export function useAdminNotices(page: number) {
   });
 }
 
-export function useAdminNotice(id: number | null) {
+/** `active`가 false면 다시 받지 않는다(지운 공지가 404로 바뀌지 않게). */
+export function useAdminNotice(id: number | null, active = true) {
   return useQuery({
     queryKey: noticeKeys.detail(id ?? 0),
     queryFn: () => adminNoticeApi.get(id as number),
-    enabled: id !== null,
+    enabled: id !== null && active,
   });
 }

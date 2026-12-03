@@ -59,6 +59,11 @@ it('sends the trimmed answer, toasts, invalidates lists and switches to edit mod
   expect(await screen.findByRole('button', { name: '답변 고치기' })).toBeInTheDocument();
   expect(screen.getByText('답변을 고쳐도 알림은 다시 가지 않아요.')).toBeInTheDocument();
   expect(screen.getByLabelText('답변')).toHaveValue('확인해 볼게요');
+  // 처음 한 번과 답변 뒤 한 번뿐이다.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(server.calls.filter((c) => c.method === 'GET' && c.path === '/inquiries/9')).toHaveLength(
+    2,
+  );
 });
 
 it('fills the existing answer for an answered inquiry', async () => {

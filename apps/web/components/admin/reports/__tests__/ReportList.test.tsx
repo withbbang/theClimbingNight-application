@@ -5,6 +5,7 @@ import { MotionConfig } from 'motion/react';
 
 import { ToastProvider } from '@/components/admin/Toast';
 import { ReportList } from '@/components/admin/reports/ReportList';
+import { ADMIN_REPORTS_KEY, REPORTS_REFETCH_MS } from '@/hooks/use-admin-reports';
 import { fail, mockServer, ok, type Reply } from '@/test-utils/server';
 import type { DmAdminMessageResponse } from '@/types/api/dm';
 import type { ReportTargetResponse } from '@/types/api/moderation';
@@ -134,6 +135,57 @@ it('shows quarantine photos for a hidden post and warns when cleanup failed', as
     'https://q.test/2',
   ]);
   expect(screen.getByRole('listitem', { name: '달이의 게시물' })).toHaveClass('border-danger');
+  // 격리본 presigned 주소는 5분 뒤 만료되니 늦게 받지 않는다.
+  for (const img of screen.getAllByRole('img')) {
+    expect(img).toHaveAttribute('loading', 'eager');
+  }
+});
+
+it('refetches the list every 4 minutes so photo urls stay fresh', async () => {
+  mockServer({ [LIST]: pageOf([target()]) });
+
+  const { client } = renderList();
+  await screen.findByRole('listitem', { name: '달이의 게시물' });
+
+  const query = client.getQueryCache().find({ queryKey: [...ADMIN_REPORTS_KEY, 0] });
+  expect(query?.observers[0].options.refetchInterval).toBe(REPORTS_REFETCH_MS);
+  expect(REPORTS_REFETCH_MS).toBeLessThan(5 * 60 * 1000);
+});
+
+it('loads a DM photo eagerly because its url expires', async () => {
+  mockServer({
+    [LIST]: pageOf([
+      target({
+        targetType: 'DM_MESSAGE',
+        targetId: 77,
+        post: null,
+        dmMessage: {
+          roomId: 4,
+          roomType: 'DIRECT',
+          message: dmMsg(77, '달이', '', {
+            type: 'IMAGE',
+            image: {
+              mediaId: 1,
+              width: 10,
+              height: 10,
+              largeUrl: 'https://d.test/l',
+              smallUrl: 'https://d.test/s',
+              urlExpiresAt: '2026-12-01T10:05:00+09:00',
+            },
+          }),
+          before: [],
+          after: [],
+        },
+      }),
+    ]),
+  });
+
+  renderList();
+
+  expect(await screen.findByRole('img', { name: '달이가 보낸 사진' })).toHaveAttribute(
+    'loading',
+    'eager',
+  );
 });
 
 it('shows a comment with its author and body', async () => {

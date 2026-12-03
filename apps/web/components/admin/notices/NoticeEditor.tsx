@@ -1,20 +1,16 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { SectionError } from '@/components/admin/SectionError';
 import { Segmented } from '@/components/admin/Segmented';
-import {
-  Field,
-  backClass,
-  inputClass,
-  wrapClass,
-} from '@/components/admin/meetups/MeetupShared';
+import { Field, backClass, inputClass, wrapClass } from '@/components/admin/meetups/MeetupShared';
 import { adminButtonClass, adminDangerButtonClass } from '@/components/admin/styles';
 import { Markdown } from '@/components/notice/Markdown';
 import {
@@ -166,14 +162,17 @@ function CreateNotice() {
         공지 목록으로
       </Link>
       <h1 className="text-2xl font-extrabold tracking-tight">새 공지</h1>
-      <Fields saving={create.isPending || create.isSuccess} locked={false} onSubmit={(body) => create.mutate(body)} />
+      <Fields
+        saving={create.isPending || create.isSuccess}
+        locked={false}
+        onSubmit={(body) => create.mutate(body)}
+      />
     </div>
   );
 }
 
-function EditNotice({ notice }: { notice: NoticeResponse }) {
+function EditNotice({ notice, onDeleted }: { notice: NoticeResponse; onDeleted: () => void }) {
   const router = useRouter();
-  const client = useQueryClient();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [asking, setAsking] = useState(false);
   const save = useAdminMutation(
@@ -181,15 +180,14 @@ function EditNotice({ notice }: { notice: NoticeResponse }) {
     [ADMIN_NOTICES_KEY, PUBLIC_NOTICES_KEY],
     { success: '공지를 저장했어요' },
   );
-  // 지운 공지의 상세는 다시 받으면 404라 목록만 다시 받는다.
+  // 지운 공지의 상세는 다시 받으면 404라 목록만 다시 받고, 상세는 이동한 뒤에 버린다(`LoadNotice`).
   const remove = useAdminMutation(
     () => adminNoticeApi.remove(notice.id),
     [noticeKeys.lists(), PUBLIC_NOTICES_KEY],
     {
       success: '공지를 지웠어요',
       onSuccess: () => {
-        // 남은 상세 캐시가 다시 받아지면 404가 되니 버린다.
-        client.removeQueries({ queryKey: noticeKeys.detail(notice.id) });
+        onDeleted();
         router.replace('/admin/notices');
       },
     },
@@ -245,7 +243,26 @@ function EditNotice({ notice }: { notice: NoticeResponse }) {
 }
 
 function LoadNotice({ id }: { id: number }) {
-  const query = useAdminNotice(id);
+  const client = useQueryClient();
+  const [deleted, setDeleted] = useState(false);
+  const deletedRef = useRef(false);
+  const query = useAdminNotice(id, !deleted);
+
+  // 지운 뒤 상세를 다시 받으면 404 화면이 비치니 받기를 멈추고, 화면이 사라진 뒤에 캐시를 버린다.
+  useEffect(
+    () => () => {
+      if (deletedRef.current) {
+        client.removeQueries({ queryKey: noticeKeys.detail(id) });
+      }
+    },
+    [client, id],
+  );
+  const markDeleted = () => {
+    deletedRef.current = true;
+    setDeleted(true);
+    void client.cancelQueries({ queryKey: noticeKeys.detail(id) });
+  };
+
   if (isNotFound(query.error)) {
     return <NoticeMissing />;
   }
@@ -267,7 +284,7 @@ function LoadNotice({ id }: { id: number }) {
       </div>
     );
   }
-  return <EditNotice notice={query.data} />;
+  return <EditNotice notice={query.data} onDeleted={markDeleted} />;
 }
 
 /** 공지 작성(`noticeId` 생략)과 수정·삭제. `noticeId`가 null이면 잘못된 주소다. */

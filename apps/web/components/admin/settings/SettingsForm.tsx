@@ -2,6 +2,8 @@
 
 import { useId, useState } from 'react';
 
+import { useQuery } from '@tanstack/react-query';
+
 import { SectionError } from '@/components/admin/SectionError';
 import { Field, describedBy, inputClass, wrapClass } from '@/components/admin/meetups/MeetupShared';
 import { adminButtonClass } from '@/components/admin/styles';
@@ -9,7 +11,6 @@ import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { PUBLIC_APP_SETTINGS_KEY } from '@/hooks/use-app-settings';
 import { appSettingApi } from '@/lib/app-setting-api';
 import { ApiError } from '@/lib/api-error';
-import { useQuery } from '@tanstack/react-query';
 import type { AppSettingsResponse, AppSettingsUpdateRequest } from '@/types/api/app-setting';
 
 export const ADMIN_SETTINGS_KEY = ['admin', 'settings'] as const;

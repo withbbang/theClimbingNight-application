@@ -5,6 +5,7 @@ import { adminInquiryApi, type InquiryStatus } from '@/lib/admin-inquiry-api';
 export const ADMIN_INQUIRIES_KEY = ['admin', 'inquiries'] as const;
 
 export const inquiryKeys = {
+  lists: () => [...ADMIN_INQUIRIES_KEY, 'list'] as const,
   list: (status: InquiryStatus, page: number) =>
     [...ADMIN_INQUIRIES_KEY, 'list', status, page] as const,
   detail: (id: number) => [...ADMIN_INQUIRIES_KEY, id] as const,
