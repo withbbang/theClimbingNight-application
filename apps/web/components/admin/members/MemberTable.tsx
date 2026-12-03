@@ -159,7 +159,7 @@ export function MemberTable({ initialRole = null }: { initialRole?: MemberListPa
 
   // 자격 해제 등으로 마지막 페이지가 비면 앞 페이지로 간다.
   if (query.data && !query.isPlaceholderData && query.data.items.length === 0 && params.page > 0) {
-    setParams((prev) => ({ ...prev, page: prev.page - 1 }));
+    setParams({ ...params, page: params.page - 1 });
   }
 
   // 조건을 바꾼 뒤 새 목록이 오기 전(이전 목록)에는 고르기와 일괄 막대를 끈다.

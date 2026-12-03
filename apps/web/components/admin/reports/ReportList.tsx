@@ -30,7 +30,8 @@ export function ReportList() {
   const act = useReportAction();
   // 닫히는 동안에도 문구가 비지 않게 물은 내용은 두고 열림만 끈다.
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [open, setOpen] = useState(false);
+  // 열린 상자가 어느 대상의 것인지. 앞 요청이 늦게 끝나도 다른 대상의 새 상자는 닫지 않는다.
+  const [openFor, setOpenFor] = useState<string | null>(null);
 
   // 마지막 카드를 처리해 이 페이지가 비면 앞 페이지로 간다.
   if (query.data && !query.isPlaceholderData && query.data.items.length === 0 && page > 0) {
@@ -47,7 +48,7 @@ export function ReportList() {
     act.mutate(
       { targetType: target.targetType, targetId: target.targetId, action: spec.action },
       // 성공하든 실패하든 목록을 새로 받았다. 실패 알림은 훅이 띄운다.
-      { onSettled: () => setOpen(false) },
+      { onSettled: () => setOpenFor((current) => (current === cardKey(target) ? null : current)) },
     );
   }
 
@@ -94,7 +95,7 @@ export function ReportList() {
               sending={sendingKey === cardKey(target) ? (act.variables?.action ?? null) : null}
               onAct={(spec) => {
                 setAsking({ target, spec });
-                setOpen(true);
+                setOpenFor(cardKey(target));
               }}
             />
           ))}
@@ -106,7 +107,7 @@ export function ReportList() {
       )}
 
       <ConfirmDialog
-        open={open}
+        open={openFor !== null}
         title={asking ? `${targetName(asking.target)} ${asking.spec.label}` : ''}
         description={
           asking
@@ -118,7 +119,7 @@ export function ReportList() {
         pending={act.isPending}
         returnFocus={() => headingRef.current}
         onConfirm={confirm}
-        onCancel={() => setOpen(false)}
+        onCancel={() => setOpenFor(null)}
       />
     </div>
   );

@@ -45,6 +45,8 @@ export interface DataTableProps<T> {
   selectionDisabled?: boolean;
   /** 없으면 모두 고를 수 있다. 고를 수 없는 줄은 체크박스가 꺼지고, 머리글 체크박스는 고를 수 있는 줄만 대상으로 한다. */
   isSelectable?: (row: T) => boolean;
+  /** 줄을 고르는 체크박스의 접근 이름. 없으면 첫 열 전체를 이름으로 읽는다(첫 열에 링크 등이 있으면 이 값을 준다). */
+  rowLabel?: (row: T) => string;
   empty: ReactNode;
 }
 
@@ -82,6 +84,7 @@ export function DataTable<T>({
   selected,
   onSelectedChange,
   selectionDisabled = false,
+  rowLabel,
   isSelectable,
   empty,
 }: DataTableProps<T>) {
@@ -259,7 +262,8 @@ export function DataTable<T>({
                   <td className={cellPad}>
                     <input
                       type="checkbox"
-                      aria-labelledby={labelId}
+                      aria-label={rowLabel?.(row)}
+                      aria-labelledby={rowLabel ? undefined : labelId}
                       className={checkboxClass}
                       checked={picked}
                       disabled={selectionDisabled || !pickable}

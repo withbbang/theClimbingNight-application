@@ -139,3 +139,22 @@ it('reports an all-or-nothing failure', async () => {
   expect(box('크림프')).not.toBeChecked();
   expect(box('슬랩')).not.toBeChecked();
 });
+
+it('names each row checkbox by the nickname only', async () => {
+  // given
+  serve(ok([]), [
+    application(31, {
+      somoimNickname: '크림프',
+      attendanceId: 57,
+      attendanceResult: 'ATTENDED',
+      penaltyTotal: 2,
+      penaltyRecent: 1,
+    }),
+  ]);
+
+  // when
+  renderAdmin(<TableHarness stage="ENDED" />);
+
+  // then
+  expect(await screen.findByRole('checkbox', { name: '크림프 고르기' })).toBeInTheDocument();
+});

@@ -297,6 +297,7 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
                       selected,
                       onSelectedChange: setSelected,
                       isSelectable: (row: Row) => row.attendanceId !== null,
+                      rowLabel: (row: Row) => `${row.somoimNickname} 고르기`,
                     }
                   : {})}
                 empty=""

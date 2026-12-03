@@ -227,7 +227,9 @@ function EditForm({ id }: { id: number }) {
         />
       ) : (
         <p className="rounded-2xl bg-surface p-6 text-muted">
-          시작했거나 끝난 벙은 고칠 수 없어요.
+          {meetup.status === 'CANCELED'
+            ? '취소된 벙은 고칠 수 없어요.'
+            : '시작했거나 끝난 벙은 고칠 수 없어요.'}
         </p>
       )}
     </div>

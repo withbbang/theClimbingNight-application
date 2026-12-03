@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -240,4 +241,21 @@ describe('edit notice', () => {
     // then
     expect(screen.getByText('공지를 찾을 수 없어요')).toBeInTheDocument();
   });
+});
+
+it('drops the deleted notice detail from the cache', async () => {
+  // given
+  const remove = vi.spyOn(QueryClient.prototype, 'removeQueries');
+  mockServer({ '/notices/3': ok(notice()), 'DELETE /notices/3': { status: 204 } });
+  renderAdmin(<NoticeEditor noticeId={3} />);
+  await screen.findByLabelText('제목');
+
+  // when
+  await userEvent.click(screen.getByRole('button', { name: '삭제' }));
+  await userEvent.click(screen.getByRole('button', { name: '공지 삭제 확정' }));
+
+  // then
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin/notices'));
+  expect(remove).toHaveBeenCalledWith({ queryKey: ['admin', 'notices', 3] });
+  remove.mockRestore();
 });

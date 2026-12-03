@@ -263,3 +263,15 @@ it('does not save twice when pressed again before navigating', async () => {
   // then
   expect(server.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
 });
+
+it('says a canceled meetup cannot be edited', async () => {
+  // given
+  mockServer({ '/meetups/7': detail({ status: 'CANCELED' }) });
+
+  // when
+  renderAdmin(<MeetupForm meetupId={7} />);
+
+  // then
+  expect(await screen.findByText('취소된 벙은 고칠 수 없어요.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
+});

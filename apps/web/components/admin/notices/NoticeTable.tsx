@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import Link from 'next/link';
 
@@ -44,8 +44,16 @@ const columns: Column<NoticeSummaryResponse>[] = [
 
 /** 공지 표. 서버 정렬이 없으니(고정 먼저, 최신순) 정렬 머리글을 두지 않는다. */
 export function NoticeTable() {
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [page, setPage] = useState(0);
   const query = useAdminNotices(page);
+
+  // 공지를 지우고 이 화면으로 돌아오면 초점이 body에 남는다. 그때만 제목으로 옮긴다(레일 이동은 초점이 레일에 있어 그대로).
+  useEffect(() => {
+    if (document.activeElement === document.body || document.activeElement === null) {
+      headingRef.current?.focus();
+    }
+  }, []);
 
   // 마지막 줄을 지워 이 페이지가 비면 앞 페이지로 간다.
   if (query.data && !query.isPlaceholderData && query.data.items.length === 0 && page > 0) {
@@ -55,7 +63,11 @@ export function NoticeTable() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-8 lg:p-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 tabIndex={-1} className="text-2xl font-extrabold tracking-tight focus:outline-none">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-2xl font-extrabold tracking-tight focus:outline-none"
+        >
           공지
         </h1>
         <Link href="/admin/notices/new" className={adminButtonClass}>

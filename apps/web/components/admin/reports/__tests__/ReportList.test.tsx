@@ -357,3 +357,38 @@ it('goes back a page when the last page empties', async () => {
   await waitFor(() => expect(server.paths.at(-1)).toBe(LIST));
   expect(await screen.findByRole('button', { name: '달이의 게시물 숨기기' })).toBeInTheDocument();
 });
+
+it('keeps a dialog opened for another card when an earlier request settles', async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const other = target({
+    targetId: 13,
+    post: post({ id: 13, author: { id: 5, nickname: '해님', profileImageUrl: null } }),
+  });
+  globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      await gate;
+      return new Response(null, { status: 204 });
+    }
+    return new Response(
+      JSON.stringify({
+        success: true,
+        data: { items: [target(), other], page: 0, size: 20, totalElements: 2, totalPages: 1 },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  const user = userEvent.setup();
+  renderList();
+  await user.click(await screen.findByRole('button', { name: '달이의 게시물 기각' }));
+  await user.click(await screen.findByRole('button', { name: '기각 확정' }));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  await user.click(screen.getByRole('button', { name: '해님의 게시물 숨기기' }));
+  await screen.findByRole('dialog', { name: '해님의 게시물 숨기기' });
+  await act(async () => release());
+
+  await waitFor(() => expect(screen.queryByRole('button', { name: '숨기기 확정' })).not.toBeNull());
+  expect(screen.getByRole('dialog', { name: '해님의 게시물 숨기기' })).toBeInTheDocument();
+});

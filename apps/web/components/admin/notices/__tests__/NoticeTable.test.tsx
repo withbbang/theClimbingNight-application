@@ -67,3 +67,14 @@ it('pages by 50 and fetches the next page', async () => {
   await waitFor(() => expect(server.paths).toContain('/notices?page=1&size=50'));
   expect(await screen.findByRole('link', { name: '공지2' })).toBeInTheDocument();
 });
+
+it('moves focus to the heading when focus was lost on arrival', async () => {
+  // given
+  mockServer({ '/notices?page=0&size=50': pageOf([notice(3)]) });
+
+  // when
+  renderAdmin(<NoticeTable />);
+
+  // then
+  expect(await screen.findByRole('heading', { name: '공지', level: 1 })).toHaveFocus();
+});

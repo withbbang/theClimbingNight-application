@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 
 import Link from 'next/link';
@@ -172,6 +173,7 @@ function CreateNotice() {
 
 function EditNotice({ notice }: { notice: NoticeResponse }) {
   const router = useRouter();
+  const client = useQueryClient();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [asking, setAsking] = useState(false);
   const save = useAdminMutation(
@@ -183,7 +185,14 @@ function EditNotice({ notice }: { notice: NoticeResponse }) {
   const remove = useAdminMutation(
     () => adminNoticeApi.remove(notice.id),
     [noticeKeys.lists(), PUBLIC_NOTICES_KEY],
-    { success: '공지를 지웠어요', onSuccess: () => router.replace('/admin/notices') },
+    {
+      success: '공지를 지웠어요',
+      onSuccess: () => {
+        // 남은 상세 캐시가 다시 받아지면 404가 되니 버린다.
+        client.removeQueries({ queryKey: noticeKeys.detail(notice.id) });
+        router.replace('/admin/notices');
+      },
+    },
   );
 
   return (
