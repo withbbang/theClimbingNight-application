@@ -6,3 +6,9 @@ it('puts 블랙리스트 in the 동호회원 group and treats its detail path as
   expect(isCurrent('/admin/penalties', '/admin/penalties/5')).toBe(true);
   expect(isCurrent('/admin', '/admin/penalties/5')).toBe(false);
 });
+
+it('puts 공지 in the 운영 group right after 벙', () => {
+  const group = ADMIN_NAV.find((entry) => entry.group === '운영');
+  const hrefs = group?.items.map((item) => item.href);
+  expect(hrefs?.indexOf('/admin/notices')).toBe((hrefs?.indexOf('/admin/meetups') ?? -2) + 1);
+});

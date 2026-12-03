@@ -2,6 +2,7 @@ import type { Icon } from '@phosphor-icons/react';
 import { AddressBookIcon } from '@phosphor-icons/react/dist/csr/AddressBook';
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
+import { MegaphoneIcon } from '@phosphor-icons/react/dist/csr/Megaphone';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
 import { UserCheckIcon } from '@phosphor-icons/react/dist/csr/UserCheck';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
@@ -37,6 +38,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     group: '운영',
     items: [
       { href: '/admin/meetups', label: '벙', icon: CalendarDotsIcon },
+      { href: '/admin/notices', label: '공지', icon: MegaphoneIcon },
       { href: '/admin/admins', label: '운영진', icon: ShieldStarIcon },
     ],
   },
