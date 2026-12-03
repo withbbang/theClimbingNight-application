@@ -16,7 +16,8 @@ import {
 } from '@/components/admin/meetups/MeetupShared';
 import { ScheduleFields } from '@/components/admin/meetups/ScheduleFields';
 import { adminButtonClass } from '@/components/admin/styles';
-import { ADMIN_MEETUPS_KEY, ADMIN_TODO_KEY, useAdminMeetup } from '@/hooks/use-admin-meetups';
+import { ADMIN_MEETUPS_KEY, useAdminMeetup } from '@/hooks/use-admin-meetups';
+import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { useAdminMutation } from '@/hooks/use-admin-mutation';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
 import { isNotFound } from '@/lib/api-error';

@@ -3,6 +3,7 @@ import { AddressBookIcon } from '@phosphor-icons/react/dist/csr/AddressBook';
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
 import { ChatCircleTextIcon } from '@phosphor-icons/react/dist/csr/ChatCircleText';
 import { FlagIcon } from '@phosphor-icons/react/dist/csr/Flag';
+import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { MegaphoneIcon } from '@phosphor-icons/react/dist/csr/Megaphone';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
@@ -44,6 +45,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { href: '/admin/inquiries', label: '문의', icon: ChatCircleTextIcon, badge: 'inquiries' },
       { href: '/admin/reports', label: '신고', icon: FlagIcon, badge: 'reports' },
       { href: '/admin/admins', label: '운영진', icon: ShieldStarIcon },
+      { href: '/admin/settings', label: '앱 설정', icon: GearSixIcon },
     ],
   },
 ];

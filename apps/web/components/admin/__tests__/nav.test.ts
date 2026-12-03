@@ -28,6 +28,7 @@ it('puts 신고 in the 운영 group right after 문의 with the reports badge', 
     '/admin/inquiries',
     '/admin/reports',
     '/admin/admins',
+    '/admin/settings',
   ]);
   expect(items[3].badge).toBe('reports');
 });

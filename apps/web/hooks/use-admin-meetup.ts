@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { ADMIN_MEETUPS_KEY, ADMIN_TODO_KEY, meetupKeys } from '@/hooks/use-admin-meetups';
+import { ADMIN_MEETUPS_KEY, meetupKeys } from '@/hooks/use-admin-meetups';
+import { ADMIN_TODO_KEY } from '@/hooks/use-admin-todo';
 import { useAdminMutation, type AdminMutationOptions } from '@/hooks/use-admin-mutation';
 import { adminMeetupApi } from '@/lib/admin-meetup-api';
 

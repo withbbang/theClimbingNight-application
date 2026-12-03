@@ -4,8 +4,6 @@ import { adminMeetupApi } from '@/lib/admin-meetup-api';
 import { monthRange } from '@/lib/kst';
 
 export const ADMIN_MEETUPS_KEY = ['admin', 'meetups'] as const;
-/** 벙 쓰기가 함께 무효화한다(처리할 일의 최근 끝난 벙). */
-export const ADMIN_TODO_KEY = ['admin', 'todo'] as const;
 
 export const meetupKeys = {
   list: (month: string) => [...ADMIN_MEETUPS_KEY, 'list', month] as const,

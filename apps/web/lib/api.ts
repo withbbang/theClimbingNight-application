@@ -3,7 +3,11 @@ import { ApiError, badResponseError, networkError, timeoutError } from '@/lib/ap
 const TIMEOUT_MS = 15_000;
 
 type Envelope =
-  { success: true; data: unknown } | { success: false; error: { code: string; message: string } };
+  | { success: true; data: unknown }
+  | {
+      success: false;
+      error: { code: string; message: string; fields?: { field: string; reason: string }[] };
+    };
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -40,7 +44,12 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     return envelope.data as T;
   }
   if (envelope?.success === false && envelope.error) {
-    throw new ApiError(envelope.error.code, envelope.error.message, status);
+    throw new ApiError(
+      envelope.error.code,
+      envelope.error.message,
+      status,
+      envelope.error.fields ?? [],
+    );
   }
   throw badResponseError(status);
 }

@@ -1,3 +1,8 @@
+export interface ApiFieldError {
+  field: string;
+  reason: string;
+}
+
 export class ApiError extends Error {
   readonly name = 'ApiError';
 
@@ -6,6 +11,8 @@ export class ApiError extends Error {
     message: string,
     /** HTTP 상태. 응답을 받지 못했으면 0. */
     readonly status: number,
+    /** 400 COMMON_VALIDATION_FAILED의 입력별 사유. */
+    readonly fields: ApiFieldError[] = [],
   ) {
     super(message);
   }
