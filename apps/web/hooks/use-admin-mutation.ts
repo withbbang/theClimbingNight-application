@@ -5,6 +5,8 @@ import { isAuthRequired } from '@/lib/api-error';
 import { errorMessage as defaultErrorMessage } from '@/lib/error-message';
 
 export interface AdminMutationOptions<TData, TVariables> {
+  /** 같은 키로 `useIsMutating`을 걸어 다른 곳에서 진행 중인지 본다. */
+  mutationKey?: QueryKey;
   /** 성공하면 보일 알림. */
   success?: string;
   onSuccess?: (data: TData, variables: TVariables) => void;
@@ -35,6 +37,7 @@ export function useAdminMutation<TData, TVariables = void>(
     Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 
   return useMutation({
+    mutationKey: opts.mutationKey,
     mutationFn: awaitInvalidate
       ? async (variables: TVariables) => {
           let data: TData;

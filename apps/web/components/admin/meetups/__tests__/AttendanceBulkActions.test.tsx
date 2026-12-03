@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { renderAdmin } from '@/components/admin/roster/__tests__/fixtures';
 import { fail, mockServer, ok, type Reply } from '@/test-utils/server';
 
-import { TableHarness, application } from './detail-fixtures';
+import { TableHarness, application, holdFetch } from './detail-fixtures';
 
 // 표 순서와 참석 기록 id 순서를 일부러 다르게 둔다.
 const rows = [
@@ -157,4 +157,32 @@ it('names each row checkbox by the nickname only', async () => {
 
   // then
   expect(await screen.findByRole('checkbox', { name: '크림프 고르기' })).toBeInTheDocument();
+});
+
+it('locks the row attendance buttons while a bulk request is pending', async () => {
+  // given
+  serve(ok([]));
+  const held = holdFetch('/meetups/7/attendances');
+  renderAdmin(<TableHarness stage="ENDED" />);
+  await screen.findByText('크림프');
+  const group = screen.getByRole('group', { name: '슬랩 참석 결과' });
+  await userEvent.click(box('크림프'));
+
+  // when
+  await userEvent.click(screen.getByRole('button', { name: '불참으로 표시' }));
+
+  // then
+  for (const button of within(group).getAllByRole('button')) {
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+  }
+
+  // when
+  held.release();
+
+  // then
+  await waitFor(() =>
+    expect(within(group).getByRole('button', { name: '불참' })).not.toHaveAttribute(
+      'aria-disabled',
+    ),
+  );
 });

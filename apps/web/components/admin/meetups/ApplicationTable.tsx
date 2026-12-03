@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 
+import { useIsMutating } from '@tanstack/react-query';
 import Link from 'next/link';
 
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import {
   ATTENDANCE_LABEL,
   AttendanceBulkActions,
+  bulkAttendanceKey,
 } from '@/components/admin/meetups/AttendanceBulkActions';
 import { SectionError } from '@/components/admin/SectionError';
 import { Segmented } from '@/components/admin/Segmented';
@@ -90,6 +92,8 @@ interface ApplicationTableProps {
  */
 export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTableProps) {
   const query = useAdminMeetupApplications(meetupId);
+  // 일괄 처리가 끝나기 전에 줄 하나를 바꾸면 서로 덮어쓴다.
+  const bulkPending = useIsMutating({ mutationKey: bulkAttendanceKey(meetupId) }) > 0;
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   // 보내는 중인 줄과 그 동작. 이 줄의 버튼만 막는다.
   const [pending, setPending] = useState<ReadonlyMap<number, RowAction>>(() => new Map());
@@ -184,7 +188,7 @@ export function ApplicationTable({ meetupId, stage, returnFocus }: ApplicationTa
     const { attendanceId, attendanceResult } = row;
     if (attendanceId !== null && attendanceResult !== null) {
       const sending = pending.get(row.id);
-      const busy = sending !== undefined;
+      const busy = sending !== undefined || bulkPending;
       return (
         <Segmented
           label={`${row.somoimNickname} 참석 결과`}

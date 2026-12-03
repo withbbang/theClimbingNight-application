@@ -30,6 +30,10 @@ const TO_LABEL: Record<AttendanceResult, string> = {
   NO_SHOW: '노쇼로',
 };
 
+/** 일괄 처리가 진행 중인지 `useIsMutating`으로 볼 때 쓰는 키. */
+export const bulkAttendanceKey = (meetupId: number) =>
+  ['admin', 'meetups', meetupId, 'bulk-attendance'] as const;
+
 /** API가 한 번에 받는 참석 기록 수. */
 export const BULK_LIMIT = 100;
 
@@ -61,7 +65,9 @@ export function AttendanceBulkActions({
     meetupId,
     ({ ids, result }: { ids: number[]; result: AttendanceResult }) =>
       adminMeetupApi.correctMany(meetupId, ids, result),
-    { errorMessage: (error) => `아무도 바뀌지 않았어요. ${errorMessage(error)}` },
+    {
+      mutationKey: bulkAttendanceKey(meetupId),
+      errorMessage: (error) => `아무도 바뀌지 않았어요. ${errorMessage(error)}` },
   );
 
   const tooMany = selected.length > BULK_LIMIT;
