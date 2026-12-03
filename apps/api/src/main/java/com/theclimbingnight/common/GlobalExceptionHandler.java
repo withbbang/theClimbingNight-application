@@ -3,6 +3,7 @@ package com.theclimbingnight.common;
 import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.PessimisticLockException;
 import java.util.List;
+import org.hibernate.exception.LockAcquisitionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -106,7 +107,9 @@ public class GlobalExceptionHandler {
 	private static boolean hasLockConflictCause(Throwable e) {
 		for (Throwable t = e, i = null; t != null && t != i; i = t, t = t.getCause()) {
 			if (t instanceof PessimisticLockingFailureException || t instanceof PessimisticLockException
-					|| t instanceof LockTimeoutException) {
+					|| t instanceof LockTimeoutException || t instanceof LockAcquisitionException
+					|| t instanceof org.hibernate.PessimisticLockException
+					|| t instanceof org.hibernate.exception.LockTimeoutException) {
 				return true;
 			}
 		}

@@ -14,6 +14,8 @@ import com.theclimbingnight.common.config.ClockConfig;
 import com.theclimbingnight.common.config.WebConfig;
 import com.theclimbingnight.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -116,6 +118,16 @@ class GlobalExceptionHandlerTest {
 	void 원인_사슬에_잠금_충돌이_있는_JPA_예외도_409다() throws Exception {
 		// given, when, then
 		mockMvc.perform(get("/test/jpa-lock-cause"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error.code").value("COMMON_CONFLICT_RETRY"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"/test/hibernate-pessimistic-lock", "/test/hibernate-lock-acquisition",
+			"/test/hibernate-lock-timeout"})
+	void Hibernate_잠금_예외를_감싼_JPA_예외도_409다(String path) throws Exception {
+		// given, when, then
+		mockMvc.perform(get(path))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.error.code").value("COMMON_CONFLICT_RETRY"));
 	}

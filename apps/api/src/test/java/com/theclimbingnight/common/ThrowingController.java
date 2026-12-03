@@ -42,6 +42,21 @@ class ThrowingController {
 		throw new JpaSystemException(new RuntimeException("wrapper", new CannotAcquireLockException("inner")));
 	}
 
+	@GetMapping("/test/hibernate-pessimistic-lock")
+	void hibernatePessimisticLock() {
+		throw new JpaSystemException(new org.hibernate.PessimisticLockException("inner", null, "select"));
+	}
+
+	@GetMapping("/test/hibernate-lock-acquisition")
+	void hibernateLockAcquisition() {
+		throw new JpaSystemException(new org.hibernate.exception.LockAcquisitionException("inner", null));
+	}
+
+	@GetMapping("/test/hibernate-lock-timeout")
+	void hibernateLockTimeout() {
+		throw new JpaSystemException(new org.hibernate.exception.LockTimeoutException("inner", null, "select"));
+	}
+
 	@GetMapping("/test/jpa-other")
 	void jpaOther() {
 		throw new JpaSystemException(new RuntimeException("other secret"));
