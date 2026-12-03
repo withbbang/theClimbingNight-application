@@ -19,16 +19,21 @@ export function usePendingRequestCount() {
   });
 }
 
+/** 답을 기다리는 문의 수. 처리할 일 카드와 레일 배지가 같이 읽는다. */
+export function useOpenInquiryCount() {
+  return useQuery({
+    queryKey: ['admin', 'todo', 'inquiries'],
+    queryFn: count('/inquiries?status=OPEN&page=0&size=1'),
+  });
+}
+
 /** 처리할 일 첫 화면. 건수 셋과 최근 끝난 벙을 따로 받아, 하나가 실패해도 나머지는 보인다. */
 export function useAdminTodo() {
   const today = todayKst();
   const from = addDays(today, -7);
   return {
     pending: usePendingRequestCount(),
-    openInquiries: useQuery({
-      queryKey: ['admin', 'todo', 'inquiries'],
-      queryFn: count('/inquiries?status=OPEN&page=0&size=1'),
-    }),
+    openInquiries: useOpenInquiryCount(),
     reportTargets: useQuery({
       queryKey: ['admin', 'todo', 'reports'],
       queryFn: count('/report-targets?page=0&size=1'),

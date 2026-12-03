@@ -8,7 +8,7 @@ import { DevicesIcon } from '@phosphor-icons/react/dist/csr/Devices';
 import { SignOutIcon } from '@phosphor-icons/react/dist/csr/SignOut';
 import { motion } from 'motion/react';
 
-import { usePendingRequestCount } from '@/hooks/use-admin-todo';
+import { useOpenInquiryCount, usePendingRequestCount } from '@/hooks/use-admin-todo';
 import type { UserResponse } from '@/types/api/user';
 
 import { ConfirmDialog } from './ConfirmDialog';
@@ -53,8 +53,13 @@ function NavBadge({ label, count }: { label: string; count: number | undefined }
 export function Rail({ me, pathname, pending, onLogout, onLogoutAll }: RailProps) {
   const [askAll, setAskAll] = useState(false);
   const pendingRequests = usePendingRequestCount();
+  const openInquiries = useOpenInquiryCount();
   const badgeCount = (badge: AdminNavItem['badge']) =>
-    badge === 'requests' ? pendingRequests.data : undefined;
+    badge === 'requests'
+      ? pendingRequests.data
+      : badge === 'inquiries'
+        ? openInquiries.data
+        : undefined;
 
   return (
     <aside className="on-rail bg-rail text-rail-text sticky top-0 flex h-dvh w-20 shrink-0 flex-col lg:w-64">

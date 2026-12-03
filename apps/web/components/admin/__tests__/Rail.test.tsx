@@ -91,3 +91,19 @@ it('fits a 99+ badge inside the narrow rail', async () => {
   // jsdom은 배치를 재지 못해 좁은 레일(max-lg)에서 쓰는 클래스를 확인한다.
   expect(badge).toHaveClass('max-lg:text-[10px]', 'max-lg:px-1', 'max-lg:-right-1');
 });
+
+it('shows the open inquiry count as a badge on 문의', async () => {
+  // given
+  mockServer({
+    [PENDING_COUNT_PATH]: countOf(0),
+    '/inquiries?status=OPEN&page=0&size=1': countOf(2),
+  });
+
+  // when
+  renderRail();
+
+  // then
+  const badge = await screen.findByLabelText('문의 2건');
+  expect(badge).toHaveTextContent('2');
+  expect(screen.getByRole('link', { name: /문의/ })).toHaveAttribute('href', '/admin/inquiries');
+});

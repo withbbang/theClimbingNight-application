@@ -12,3 +12,10 @@ it('puts 공지 in the 운영 group right after 벙', () => {
   const hrefs = group?.items.map((item) => item.href);
   expect(hrefs?.indexOf('/admin/notices')).toBe((hrefs?.indexOf('/admin/meetups') ?? -2) + 1);
 });
+
+it('puts 문의 in the 운영 group right after 공지 with the inquiries badge', () => {
+  const items = ADMIN_NAV.find((entry) => entry.group === '운영')?.items ?? [];
+  const index = items.findIndex((item) => item.href === '/admin/inquiries');
+  expect(index).toBe(items.findIndex((item) => item.href === '/admin/notices') + 1);
+  expect(items[index].badge).toBe('inquiries');
+});

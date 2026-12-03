@@ -1,6 +1,7 @@
 import type { Icon } from '@phosphor-icons/react';
 import { AddressBookIcon } from '@phosphor-icons/react/dist/csr/AddressBook';
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
+import { ChatCircleTextIcon } from '@phosphor-icons/react/dist/csr/ChatCircleText';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { MegaphoneIcon } from '@phosphor-icons/react/dist/csr/Megaphone';
 import { ShieldStarIcon } from '@phosphor-icons/react/dist/csr/ShieldStar';
@@ -13,7 +14,7 @@ export interface AdminNavItem {
   label: string;
   icon: Icon;
   /** 건수 배지. 처리할 일 요약에서 읽는다. */
-  badge?: 'requests';
+  badge?: 'requests' | 'inquiries';
 }
 
 export interface AdminNavGroup {
@@ -39,6 +40,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { href: '/admin/meetups', label: '벙', icon: CalendarDotsIcon },
       { href: '/admin/notices', label: '공지', icon: MegaphoneIcon },
+      { href: '/admin/inquiries', label: '문의', icon: ChatCircleTextIcon, badge: 'inquiries' },
       { href: '/admin/admins', label: '운영진', icon: ShieldStarIcon },
     ],
   },
