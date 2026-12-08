@@ -27,6 +27,8 @@ pnpm lint
 pnpm typecheck
 pnpm test           # jest-expo
 pnpm expo install <패키지>   # 네이티브 의존성은 SDK 호환 버전으로 설치
+pnpm dlx eas-cli env:create --name X --value Y --environment production --environment preview --environment development --visibility plaintext|sensitive --type string|file --non-interactive
+# eas login·credentials 같은 대화형 명령은 Claude가 못 돌린다 → 사용자 터미널에서 (login은 --device --non-interactive 가능)
 
 # apps/web
 pnpm dev            # /api는 API_ORIGIN(기본 http://localhost:8080)으로 보냄
