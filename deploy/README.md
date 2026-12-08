@@ -261,17 +261,31 @@ cloudflared는 실제 터널 토큰이 있어야 하므로 로컬에서는 띄�
   - Identifiers에서 `com.theclimbingnight.app`에 Sign in with Apple 켜기.
   - Keys → 새 키에 Sign in with Apple 체크 → `.p8` 내려받기 (한 번만 받을 수 있다). `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`.
   - `APPLE_AUDIENCES=com.theclimbingnight.app`.
+- EAS Android 업로드 키(2026-12-07 생성, 지문은 비밀값이 아님. Play 앱 서명 키 지문은 Play Console에서 따로 받아 함께 등록한다):
+  - SHA-1 `FE:11:E3:2F:F7:96:35:50:1E:F1:D1:93:93:CB:43:3B:E0:CE:28:3E` (카카오 키 해시 `/hHjL/eWNVAe8dGTk8tDO+DOKD4=`)
+  - SHA-256 `EC:85:53:F4:D3:1B:B0:F2:DE:CD:A7:05:1C:B1:73:FC:94:7F:D4:11:C7:28:FF:87:AE:AD:E5:84:F4:15:03:D2`
 - [ ] **카카오**: 내 애플리케이션 → 플랫폼에 iOS 번들 ID, Android 패키지 `com.theclimbingnight.app`과 **스토어 서명 키 해시** 등록. 해시는 `pnpm dlx eas-cli credentials`에서 본 Android 키스토어 SHA-1을 base64로 바꾼 값. `KAKAO_APP_ID`.
+  - 2026-12-07: 앱 `벽헤는밤`(ID `1683111` → `KAKAO_APP_ID`) 생성, 네이티브 앱 키에 패키지·번들 ID와 키 해시 두 개(EAS 업로드 키, 로컬 개발용 debug 키 `Xo8WBi6jzSxKDVR4drqm84yr9iU=`) 등록, 카카오 로그인 ON. 동의항목은 없음(회원번호만 씀). NAS 배포 환경 파일에 `KAKAO_APP_ID` 넣음(2026-12-08). 남은 것: Play Console이 생기면 앱 서명 키 해시 추가.
+  - 연결 해제 웹훅은 설정하지 않았다(API에 받는 곳이 없음). 카카오 계정 쪽에서 연결을 끊은 회원 처리를 넣을지는 따로 정한다.
 - [ ] **구글**: Google Cloud 콘솔에 Android OAuth 클라이언트(스토어 서명 SHA-1)와 iOS 클라이언트 추가. `GOOGLE_CLIENT_IDS`에 웹·iOS·Android ID를 쉼표로. Play가 앱을 다시 서명하므로 Play Console의 앱 서명 키 SHA-1도 등록한다.
+  - 2026-12-08: Google Cloud 프로젝트 `theclimbingnight`(개발자 계정 소유) 생성, 동의 화면(외부, 앱 이름 `벽헤는밤`) 구성. 클라이언트 세 개를 만들었다.
+    - 웹 `1070335364133-q6o0hvguie4birla855cvel7j9bdnkik.apps.googleusercontent.com` → EAS `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+    - iOS `1070335364133-4uhen6bpbmcnv44oumg2gmeqptil0mi9.apps.googleusercontent.com` → EAS `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+    - Android `1070335364133-k4suiff391f0tpo8d5d7b4drro11aun7.apps.googleusercontent.com` (EAS 업로드 키 SHA-1). Play Console이 생기면 앱 서명 키 SHA-1로 Android 클라이언트를 하나 더 만든다.
+  - NAS 배포 환경 파일의 `GOOGLE_CLIENT_IDS`에 위 세 ID를 넣음(2026-12-08). 동의 화면이 "테스트" 상태라 테스트 사용자로 등록한 계정만 로그인된다. 출시 전에 Google 인증 플랫폼 → 대상에서 **앱 게시**를 눌러 프로덕션으로 바꾼다.
 - [ ] **네이버**: 개발자 센터 → 애플리케이션 → 서비스 환경에 iOS URL Scheme(`theclimbingnightnaver`)·번들 ID, Android 패키지 등록.
+  - 2026-12-07: 애플리케이션 `벽헤는밤`(Client ID `dAXxWLU_XQFlOhqsSfgJ`) 등록. 제공 정보는 고르지 않음(회원 ID만 씀). Android 패키지·iOS URL Scheme 등록, 다운로드 URL은 임시로 운영 웹 주소 → 출시 뒤 스토어 주소로 바꾼다. EAS에 `EXPO_PUBLIC_NAVER_CLIENT_ID`·`EXPO_PUBLIC_NAVER_CLIENT_SECRET`(sensitive) 세 환경 모두 등록함.
+  - 네이버 로그인은 **검수를 통과해야** 일반 회원이 쓸 수 있다. 그 전에는 멤버관리에 등록한 네이버 계정만 로그인된다. 검수는 앱 출시 준비가 되면 "네이버 로그인 검수상태" 탭에서 요청한다.
 - [ ] **Expo·푸시**
-  - expo.dev에서 프로젝트 생성 → ID를 EAS 환경변수 `EAS_PROJECT_ID`로.
-  - Project settings → Push security → **Enhanced push security** 켜기 → Access token 발급 → `EXPO_ACCESS_TOKEN`. 켠 뒤에는 토큰 없는 발송이 거부된다.
+  - [x] expo.dev 조직 `theclimbingnight`에 프로젝트 생성(2026-12-07). owner·projectId는 `apps/mobile/app.config.ts`에 고정한다(CLI가 프로젝트를 찾기 전에 EAS 환경변수를 못 읽으므로 환경변수로 두지 않는다).
+  - 계정 설정(expo.dev → theclimbingnight → Settings → Access tokens)에서 Robot user를 만들어 토큰 발급 → NAS `EXPO_ACCESS_TOKEN` → `docker compose up -d api` 뒤 같은 페이지 Additional settings의 **Enhanced security for push notifications** 켜기. 켠 뒤에는 토큰 없는 발송이 거부된다.
+    - 2026-12-08: Robot user `api-push`(Developer) 토큰 `nas-api-push`를 NAS `EXPO_ACCESS_TOKEN`에 넣고 api 재생성, Enhanced security 켬. 토큰을 바꿀 때는 새 토큰을 NAS에 넣고 `up -d api`한 뒤 옛 토큰을 지운다.
   - Credentials → Android → FCM V1 서비스 계정 키 업로드. `google-services.json`은 EAS 파일 환경변수 `GOOGLE_SERVICES_JSON`으로.
+    - 2026-12-08: GCP 프로젝트 `theclimbingnight`에 Firebase 추가(애널리틱스 끔), Android 앱 `com.theclimbingnight.app` 등록, `google-services.json`을 EAS `GOOGLE_SERVICES_JSON`(파일, sensitive, 세 환경)으로 올림. FCM V1 서비스 계정 키(firebase-adminsdk-fbsvc)를 EAS Credentials에 올림.
   - iOS 푸시 키는 첫 `eas build` 때 함께 만든다.
 - [ ] **EAS `production` 환경변수** (`pnpm dlx eas-cli env:create --environment production`)
-  - `EXPO_PUBLIC_API_URL=https://<PUBLIC_HOST>` (`EXPO_PUBLIC_WEB_URL`은 비움 — 같은 주소)
-  - `EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY`, `EXPO_PUBLIC_NAVER_CLIENT_ID`, `EXPO_PUBLIC_NAVER_CLIENT_SECRET`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `EAS_PROJECT_ID`, `GOOGLE_SERVICES_JSON`
+  - `EXPO_PUBLIC_API_URL=https://<PUBLIC_HOST>` (`EXPO_PUBLIC_WEB_URL`은 비움 — 같은 주소). 2026-12-07 등록함. `EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY`도 production·preview·development에 등록함
+  - `EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY`, `EXPO_PUBLIC_NAVER_CLIENT_ID`, `EXPO_PUBLIC_NAVER_CLIENT_SECRET`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `GOOGLE_SERVICES_JSON`
 - [ ] **사진 피드 (R2·NAS)**
   - R2 버킷 두 개: `media-incoming`(비공개)과 `media-public`. `media-incoming`에는 수명 주기 규칙으로 `uploads/` 접두사 객체를 1일 뒤 삭제 (`quarantine/`에는 규칙을 걸지 않는다). `dm/` 접두사에는 수명 주기 규칙을 걸지 않는다(DM 사진 변환본). 이름을 바꿨다면 `R2_MEDIA_INCOMING_BUCKET`, `R2_MEDIA_PUBLIC_BUCKET`에 그대로 넣는다.
   - `media-public`에 커스텀 도메인 `media.<도메인>` 연결 (Settings → Custom Domains). `MEDIA_PUBLIC_BASE_URL=https://media.<도메인>`. `r2.dev` 공개 주소는 켜지 않는다.

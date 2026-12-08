@@ -1,6 +1,9 @@
 import type { ExpoConfig } from 'expo/config';
 
 const APP_ID = 'com.theclimbingnight.app';
+/** expo.dev 조직 theclimbingnight의 EAS 프로젝트. 비밀값이 아니다. */
+const EAS_OWNER = 'theclimbingnight';
+const EAS_PROJECT_ID = '6e43f643-ead0-423c-91fe-cbe49f45ea22';
 const NAVER_URL_SCHEME = 'theclimbingnightnaver';
 const GOOGLE_CLIENT_ID_SUFFIX = '.apps.googleusercontent.com';
 
@@ -44,6 +47,7 @@ export default function createConfig(): ExpoConfig {
   return {
     name: '벽헤는밤',
     slug: 'theclimbingnight',
+    owner: EAS_OWNER,
     scheme: 'theclimbingnight',
     version: '1.0.0',
     orientation: 'portrait',
@@ -104,6 +108,6 @@ export default function createConfig(): ExpoConfig {
       ...socialPlugins(env),
     ],
     experiments: { typedRoutes: true, reactCompiler: true },
-    extra: { eas: { projectId: env.EAS_PROJECT_ID || undefined } },
+    extra: { eas: { projectId: EAS_PROJECT_ID } },
   };
 }
